@@ -1,0 +1,154 @@
+"""How the PHP code is organised, WordPress-aware: where data access, request
+input and outside calls live, and whether templates and bootstrap files stay
+thin.
+
+These are the signals a code map and phpmetrics miss in theme and procedural
+plugin code, which has few classes and so little to measure by coupling or
+cohesion. Every check reads production PHP files with regular expressions
+(comments stripped first); nothing is run. Output names files and counts,
+never source text.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+# Template files: WordPress's template hierarchy, template parts and views.
+TEMPLATE_NAME_RE = re.compile(
+    r"^(index|single|singular|page|archive|category|tag|taxonomy|author|date|search|404|front-page|home|header|footer"
+    r"|sidebar|comments|attachment|embed|privacy-policy)(-[\w-]+)?\.php$")
+TEMPLATE_DIRS = {"template-parts", "templates", "views", "partials", "parts", "template", "view"}
+TEMPLATE_HEADER_RE = re.compile(r"Template Name\s*:", re.I)
+
+DB_RE = re.compile(r"\$wpdb\s*->\s*(get_\w+|query|insert|update|delete|replace|prepare)\b|\bmysqli_query\b|\bnew\s+PDO\b|->\s*exec\s*\(")
+INPUT_RE = re.compile(r"\$_(GET|POST|REQUEST|COOKIE)\b")
+HTTP_RE = re.compile(r"\b(wp_remote_(get|post|request|head)|wp_safe_remote_\w+|curl_exec|file_get_contents\s*\(\s*['\"]https?:)")
+FUNC_DEF_RE = re.compile(r"^\s*function\s+&?\s*\w+\s*\(", re.M)
+CLASS_RE = re.compile(r"^\s*(?:abstract\s+|final\s+|readonly\s+)*class\s+(\w+)", re.M)
+CTOR_RE = re.compile(r"function\s+__construct\s*\([^)]*\)\s*(?::\s*\w+\s*)?\{")
+HOOK_RE = re.compile(r"\badd_(action|filter|shortcode)\s*\(")
+GLOBAL_RE = re.compile(r"^\s*global\s+([^;]+);", re.M)
+# WordPress core globals a theme or plugin is expected to read.
+WP_GLOBALS = {"wpdb", "post", "wp_query", "wp", "pagenow", "wp_rewrite", "wp_roles", "current_user", "wp_version",
+              "typenow", "taxnow", "wp_scripts", "wp_styles", "wp_filesystem", "menu", "submenu", "wp_admin_bar",
+              "wp_locale", "wp_embed", "allowedposttags", "allowedtags", "more", "page", "pages", "multipage",
+              "numpages", "authordata", "id", "comment", "wp_customize", "_wp_additional_image_sizes", "content_width",
+              "wp_meta_boxes", "hook_suffix", "plugin_page", "wp_registered_sidebars", "wp_object_cache", "blog_id",
+              "wp_the_query", "withcomments", "wp_settings_fields", "wp_settings_sections", "self", "parent_file",
+              "submenu_file", "title", "wp_list_table", "wp_post_types", "wp_taxonomies", "is_iphone", "is_IE"}
+
+COMMENT_RE = re.compile(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|^\s*#(?!\[)[^\n]*", re.S | re.M)
+BOOTSTRAP_LINES = 500
+BOOTSTRAP_FUNCS = 20
+BIG_FILE = 1000
+# Downloaded installers, samples and generated test data: big, but not code anyone maintains.
+NOT_OURS_RE = re.compile(r"^(composer-setup|wp-config(-sample)?)\.php$|test-?data|fixture|sample|seed", re.I)
+
+
+def strip_comments(text):
+    return COMMENT_RE.sub("", text)
+
+
+def is_template(rel, text):
+    parts = rel.split("/")
+    return (bool(TEMPLATE_NAME_RE.match(parts[-1])) or bool(TEMPLATE_DIRS & set(parts[:-1]))
+            or bool(TEMPLATE_HEADER_RE.search(text[:2000])))
+
+
+def is_bootstrap(rel, raw):
+    """A theme's functions.php, or a plugin's main file (it carries the Plugin Name header)."""
+    name = rel.split("/")[-1]
+    return name == "functions.php" or bool(re.search(r"^\s*\*?\s*Plugin Name\s*:", raw[:3000], re.M))
+
+
+def body_after(text, start):
+    """Text of the {...} block whose opening brace ends at `start`."""
+    depth, i = 1, start
+    while i < len(text) and depth:
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+        i += 1
+    return text[start:i]
+
+
+def top(counter, n=8):
+    return [{"file": f, "count": c} for f, c in counter.most_common(n)]
+
+
+def run_design(ctx):
+    php = [f for f in ctx.prod_files if f.suffix == ".php"]
+    if not php:
+        return {"status": "skipped", "reason": "no PHP files"}
+    # Template and bootstrap checks only mean something in WordPress code: a
+    # Slim app's index.php is a front controller, not a theme template.
+    texts = {}
+    for f in php:
+        try:
+            texts[f] = f.read_text(errors="replace")
+        except OSError:
+            pass
+    wp_files = sum(1 for t in texts.values() if HOOK_RE.search(t) or "get_header(" in t or "get_template_part(" in t)
+    is_wp = wp_files >= max(2, 0.1 * len(texts)) or any("wp-content" in ctx.rel(f) for f in texts)
+    db, inp, http = Counter(), Counter(), Counter()
+    tmpl_logic, bootstraps, big, ctor_hooks, globals_ = [], [], [], [], Counter()
+    templates = 0
+    for f, raw in texts.items():
+        rel = ctx.rel(f)
+        text = strip_comments(raw)
+        lines = sum(1 for line in text.splitlines() if line.strip())
+        n_db, n_in, n_http = len(DB_RE.findall(text)), len(INPUT_RE.findall(text)), len(HTTP_RE.findall(text))
+        if n_db:
+            db[rel] = n_db
+        if n_in:
+            inp[rel] = n_in
+        if n_http:
+            http[rel] = n_http
+        funcs = len(FUNC_DEF_RE.findall(text))
+        has_class = bool(CLASS_RE.search(text))
+        if is_wp and is_template(rel, raw) and not has_class:
+            templates += 1
+            what = [w for w, n in (("database queries", n_db), ("request input", n_in), ("HTTP calls", n_http),
+                                   ("function definitions", funcs)) if n]
+            if n_db or n_http or funcs >= 2:
+                tmpl_logic.append({"file": rel, "lines": lines, "has": what})
+        if is_wp and is_bootstrap(rel, raw) and (lines > BOOTSTRAP_LINES or funcs > BOOTSTRAP_FUNCS):
+            bootstraps.append({"file": rel, "lines": lines, "functions": funcs})
+        if lines > BIG_FILE and not NOT_OURS_RE.search(rel.split("/")[-1]):
+            big.append({"file": rel, "lines": lines})
+        for m in CTOR_RE.finditer(text):
+            hooks = len(HOOK_RE.findall(body_after(text, m.end())))
+            if hooks:
+                cls = CLASS_RE.findall(text[:m.start()])
+                ctor_hooks.append({"file": rel, "class": cls[-1] if cls else "?", "hooks": hooks})
+        for m in GLOBAL_RE.finditer(text):
+            for name in re.findall(r"\$(\w+)", m.group(1)):
+                if name not in WP_GLOBALS:
+                    globals_[rel] += 1
+
+    tmpl_logic.sort(key=lambda t: (-("database queries" in t["has"]), -("HTTP calls" in t["has"]), -t["lines"]))
+    big.sort(key=lambda b: -b["lines"])
+    ctor_hooks.sort(key=lambda c: -c["hooks"])
+    files = len(php)
+    return {
+        "tool": "regex scan of production PHP, comments stripped (WordPress-aware: templates, functions.php, hooks)",
+        "php_files": files,
+        "wordpress": is_wp,
+        "templates": templates if is_wp else None,
+        "db_files": len(db), "db_files_pct": round(100 * len(db) / files, 1),
+        "db_in_templates": sum(1 for t in tmpl_logic if "database queries" in t["has"]),
+        "db_top": top(db),
+        "input_files": len(inp), "input_files_pct": round(100 * len(inp) / files, 1), "input_top": top(inp),
+        "http_files": len(http), "http_top": top(http),
+        "templates_with_logic": len(tmpl_logic), "templates_with_logic_list": tmpl_logic[:10],
+        "bootstrap_bloat": bootstraps,
+        "big_files": len(big), "big_files_list": big[:10],
+        "constructors_with_hooks": len(ctor_hooks), "constructors_with_hooks_list": ctor_hooks[:10],
+        "custom_global_files": len(globals_), "custom_global_top": top(globals_),
+        "note": (f"Templates are WordPress template-hierarchy files, template parts and views (without classes). "
+                 f"A bootstrap file is functions.php or a plugin's main file; flagged over {BOOTSTRAP_LINES} lines or "
+                 f"{BOOTSTRAP_FUNCS} functions. Globals exclude WordPress's own ($wpdb, $post, $wp_query …)."),
+    }

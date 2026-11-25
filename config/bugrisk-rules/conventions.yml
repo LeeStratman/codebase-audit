@@ -1,0 +1,249 @@
+# Deviant-behaviour rules for bin/bugrisk (lib/risk/conventions.py).
+#
+# Rules come in pairs. <name>.site matches every instance of something;
+# <name>.ok matches the instances that follow the convention. Both report the
+# same span, so they line up by file and line. The message is the grouping
+# key (e.g. the function called), so "wp_remote_get's result is checked at 23
+# of 26 call sites" is one group. A site in a group the code mostly gets right
+# is a lead; a group the code mostly ignores is no convention and gives none.
+#
+# Rules named <name>.def / <name>.guard / <name>.hook are joined in Python
+# (handler hooks to the function bodies that do or don't verify a nonce).
+
+rules:
+# ---- PHP: a call's result is checked before it is used ----------------------
+- id: phpcall.site
+  languages: [php]
+  severity: INFO
+  message: "$F"
+  pattern-either:
+    - pattern: $X = $F(...);
+    - pattern: $X = $O->$F(...);
+    - pattern: $X = $C::$F(...);
+- id: phpcall.ok
+  languages: [php]
+  severity: INFO
+  message: "$F"
+  patterns:
+    - pattern-either:
+      - pattern: $X = $F(...);
+      - pattern: $X = $O->$F(...);
+      - pattern: $X = $C::$F(...);
+    # A check of the result itself, not any use of it in a condition: triage
+    # found "used in an if" counted in_array($y, $X) as a check.
+    - pattern-either:
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if ($X) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... !$X ...>) $S;
+      - patterns:
+        - pattern-inside: |
+            $X = $E;
+            ...
+            if (<... $CHK($X) ...>) $S;
+        - metavariable-regex:
+            metavariable: $CHK
+            regex: (?i)^(empty|isset|count|is_\w+|\w*error\w*|\w*valid\w*|\w*exists\w*|has_\w+)$
+      - patterns:
+        - pattern-inside: |
+            $X = $E;
+            ...
+            if (<... $CHK($X[$K]) ...>) $S;
+        - metavariable-regex:
+            metavariable: $CHK
+            regex: (?i)^(empty|isset|count|is_\w+|\w*error\w*|\w*valid\w*|\w*exists\w*|has_\w+)$
+      - patterns:
+        - pattern-either:
+          - pattern-inside: |
+              $X = $E;
+              ...
+              if (<... $CLS::$CHK($X) ...>) $S;
+          - pattern-inside: |
+              $X = $E;
+              ...
+              if (<... $OBJ->$CHK($X) ...>) $S;
+        - metavariable-regex:
+            metavariable: $CHK
+            regex: (?i)^(is_\w+|\w*error\w*|\w*valid\w*|\w*exists\w*|has_\w+)$
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X === $V ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X !== $V ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X == $V ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X != $V ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $V === $X ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $V !== $X ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $V == $X ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $V != $X ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X instanceof $T ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          if (<... $X && $B ...>) $S;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return $X;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          $Y = $X ? $A : $B;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return $X ? $A : $B;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          $Y = $X instanceof $T ? $A : $B;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return $X instanceof $T ? $A : $B;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return $X && $B;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return <... $X && $B ...> ? $C : $D;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          return <... $X instanceof $T ...>;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          $Y = <... $X ?: $B ...>;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          $Y = <... $X ?? $B ...>;
+      - pattern-inside: |
+          $X = $E;
+          ...
+          $Y = <... $X[$K] ?? $B ...>;
+
+# ---- PHP: REST routes that change data check permissions ------------------------
+- id: rest.site
+  languages: [php]
+  severity: INFO
+  message: "register_rest_route permission_callback"
+  pattern-either:
+    - pattern: register_rest_route($NS, $R, array(..., 'callback' => $C, ...), ...)
+    - pattern: register_rest_route($NS, $R, [..., 'callback' => $C, ...], ...)
+- id: rest.ok
+  languages: [php]
+  severity: INFO
+  message: "register_rest_route permission_callback"
+  patterns:
+    - pattern-either:
+      - pattern: register_rest_route($NS, $R, array(..., 'permission_callback' => $P, ...), ...)
+      - pattern: register_rest_route($NS, $R, [..., 'permission_callback' => $P, ...], ...)
+    - metavariable-pattern:
+        metavariable: $P
+        patterns:
+          - pattern-not: "'__return_true'"
+
+# ---- PHP: AJAX handlers verify a nonce (joined in Python) -------------------
+- id: ajax.hook
+  languages: [php]
+  severity: INFO
+  message: "$CB"
+  pattern: add_action("=~/^wp_ajax_/", $CB, ...)
+- id: ajax.def
+  languages: [php]
+  severity: INFO
+  message: "$N"
+  pattern: function $N(...) { ... }
+- id: ajax.guard
+  languages: [php]
+  severity: INFO
+  message: "nonce"
+  pattern-either:
+    - pattern: check_ajax_referer(...)
+    - pattern: wp_verify_nonce(...)
+    - pattern: check_admin_referer(...)
+
+# ---- JS: JSON.parse is guarded ----------------------------------------------
+- id: jsonparse.site
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "JSON.parse"
+  pattern: JSON.parse(...)
+- id: jsonparse.ok
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "JSON.parse"
+  patterns:
+    - pattern: JSON.parse(...)
+    - pattern-inside: try { ... } catch ($E) { ... }
+
+# ---- JS: a fetch response's status is checked --------------------------------
+- id: fetch.site
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "fetch"
+  pattern: $R = await fetch(...)
+- id: fetch.ok
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "fetch"
+  patterns:
+    - pattern: $R = await fetch(...)
+    - pattern-either:
+      - pattern-inside: |
+          $R = await fetch(...);
+          ...
+          <... $R.ok ...>;
+      - pattern-inside: |
+          $R = await fetch(...);
+          ...
+          <... $R.status ...>;
+      - pattern-inside: try { ... } catch ($E) { ... }
+
+# ---- JS: a fire-and-forget promise chain handles rejection -------------------
+- id: promise.site
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "promise chain"
+  pattern-either:
+    - pattern: $X.then(...);
+    - pattern: $X.catch(...);
+- id: promise.ok
+  languages: [javascript, typescript]
+  severity: INFO
+  message: "promise chain"
+  pattern-either:
+    - pattern: $X.catch(...);
+    - pattern: $X.then($A, $B);

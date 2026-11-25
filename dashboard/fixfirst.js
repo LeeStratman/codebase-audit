@@ -1,0 +1,619 @@
+// "Fix these first": a short, ranked list of what to improve in one
+// repository, written for the developer who works in it. Every item comes
+// from data the audit, the practices step and bin/bugrisk already hold; the
+// rules below only choose, rank and phrase. Loaded before app.js and uses its
+// helpers (step, esc, num, pct) at render time.
+'use strict';
+
+const FixFirst = (() => {
+  // The likely-bug feed, handed over by the data store (store.js) once it loads.
+  let BUGRISK = null;
+  const use = (d) => { BUGRISK = d; };
+  const ready = Promise.resolve();
+
+  const PRIORITY = {
+    1: { label: 'Now', cls: 'bad', help: 'A live security exposure. Fix before anything else.' },
+    2: { label: 'Next', cls: 'warn', help: 'Likely bugs, or nothing stopping broken code from shipping.' },
+    3: { label: 'Soon', cls: '', help: 'Code health that makes every change slower or riskier.' },
+    4: { label: 'Basics', cls: '', help: 'Repository setup: small, one-off fixes.' },
+  };
+  const EFFORT = { S: 'under an hour', M: 'about a day', L: 'several days; split it up' };
+
+  // How active each file is: changes in the last year (audit) and the bug-risk model.
+  function activity(s) {
+    const a = {};
+    for (const h of step(s, 'git_health')?.hotspots || []) a[h.file] = { changes: h.changes };
+    for (const h of BUGRISK?.hotspots?.by_target?.[s.target] || []) {
+      a[h.path] = { ...(a[h.path] || {}), changes: Math.max(a[h.path]?.changes || 0, h.churn_12m || 0), risk: h.risk, fixes: h.fixes_24m };
+    }
+    return a;
+  }
+  const activeNote = (act, file) => {
+    const x = act[file];
+    if (!x) return '';
+    const bits = [];
+    if (x.changes) bits.push(`changed ${x.changes}× this year`);
+    if (x.fixes) bits.push(`${x.fixes} fix${x.fixes === 1 ? '' : 'es'} in 2 years`);
+    return bits.join(', ');
+  };
+  const isActive = (act, file) => (act[file]?.changes || 0) >= 3;
+
+  // ---- rules: each returns an item or null --------------------------------
+  // item: { prio, area, title, why, where: [{ path, line, label, hot, notFile }], fix, effort, weight, link }
+  // notFile marks a where entry that names something other than a file (rule, class, branch, URL): it isn't linked.
+
+  // How often checked leads have turned out real so far, across all repositories.
+  function precisionNote() {
+    const p = Object.values(BUGRISK?.precision || {});
+    const checked = p.reduce((a, x) => a + (x.checked || 0), 0), real = p.reduce((a, x) => a + (x.real || 0), 0);
+    return checked >= 10 ? ` So far ${real} of ${checked} checked leads (${Math.round((100 * real) / checked)}%) were real, so expect most to be false alarms.` : '';
+  }
+
+  const LIB_FIX = {
+    jQuery: 'jQuery: delete the copy and `wp_enqueue_script( \'jquery\' )`, WordPress’s maintained one (or install it with npm in a non-WordPress app).',
+    PHPMailer: 'PHPMailer: use WordPress’s own (`wp_mail()`), or `composer require phpmailer/phpmailer` outside WordPress, and delete the copied folder.',
+    Braintree: 'Braintree: `composer require braintree/braintree_php` and load it through the autoloader instead of the copied folder.',
+    default: 'Install it with Composer or npm so updates and audit alerts reach you, then delete the copied folder.',
+  };
+
+  const RULES = [
+    function secrets(s) {
+      const r = step(s, 'secrets');
+      if (!r?.in_current_tree) return null;
+      const files = new Map();
+      for (const d of r.detail || []) if (d.in_current_tree && !files.has(d.file)) files.set(d.file, d.rule);
+      return {
+        prio: 1, area: 'Security', weight: 100 + r.in_current_tree,
+        title: `${num(r.in_current_tree)} secret${r.in_current_tree === 1 ? '' : 's'} still in the code`,
+        why: 'Anyone with read access to the repository, or a copy of it, has these credentials.',
+        where: [...files].map(([path, rule]) => ({ path, label: rule })),
+        fix: 'Rotate each one at its provider first: it is in git history, so deleting the line does not un-leak it. Then read it from the environment or a config file outside the repository.',
+        effort: 'S',
+      };
+    },
+    function webReachable(s) {
+      const r = step(s, 'webroot');
+      const high = (r?.detail || []).filter((x) => x.severity === 'high');
+      if (!high.length) return null;
+      const cli = high.filter((x) => x.kind === 'cli_script').length;
+      return {
+        prio: 1, area: 'Security', weight: 85 + high.length,
+        title: cli === high.length
+          ? `${num(cli)} command-line script${cli === 1 ? '' : 's'} can be run from a browser`
+          : `${num(high.length)} script${high.length === 1 ? '' : 's'} or private file${high.length === 1 ? '' : 's'} reachable from the web`,
+        why: cli ? 'Cron and command-line scripts sit in the web root with no check that they were started from the command line, so anyone who guesses the URL can run them.'
+          : 'Keys, logs, backups or .env files sit in the folder the server hands out.',
+        where: high.slice(0, 6).map((x) => ({ path: x.file, line: x.line ?? undefined, label: x.kind === 'cli_script' ? 'runs on request' : 'downloadable', notFile: !x.file.endsWith('.php') })),
+        fix: 'Move them out of the web root (cron/ at the repository root, next to src/) and update the crontab paths. Until then, start each script with `if (PHP_SAPI !== \'cli\') { http_response_code(404); exit; }`, or deny the folder in .htaccess (`Require all denied`). Confirm with a request to staging.',
+        effort: 'S',
+      };
+    },
+    function slimExposed(s) {
+      const high = (step(s, 'slim')?.detail || []).filter((x) => x.severity === 'high');
+      if (!high.length) return null;
+      const n = (kind) => high.filter((x) => x.kind === kind).length;
+      const [noAuth, errors, cors] = [n('app_without_auth'), n('error_details_shown'), n('cors_origin_reflected')];
+      const parts = [noAuth && `${num(noAuth)} app${noAuth === 1 ? '' : 's'} with no login check`,
+        errors && `error details shown in ${num(errors)} place${errors === 1 ? '' : 's'}`,
+        cors && `${num(cors)} CORS header${cors === 1 ? '' : 's'} copying the request's origin`].filter(Boolean);
+      const LABEL = { app_without_auth: 'no login check', error_details_shown: 'shows error details', cors_origin_reflected: 'CORS origin from the request' };
+      // Up to three of each kind, so every kind gets a location.
+      const where = Object.keys(LABEL).flatMap((k) => high.filter((x) => x.kind === k).slice(0, 3));
+      const fixes = [noAuth && 'For each app with no login check, confirm the server requires a login for its path; if not, add the same SAML check its siblings run in the bootstrap, or an auth middleware on the app.',
+        errors && 'Set displayErrorDetails from an environment variable and keep it false in production (addErrorMiddleware(false, true, true)).',
+        cors && 'In ResponseEmitter, send Access-Control-Allow-Origin only when the request\'s Origin is on a fixed allow-list, or drop the CORS headers if the API is same-origin.'].filter(Boolean);
+      return {
+        prio: 1, area: 'Security', weight: 80 + high.length,
+        title: `Slim: ${parts.join(', ')}`,
+        why: 'Each one hands data or internals to people who shouldn\'t have them: unauthenticated API calls, stack traces with paths and queries, or signed-in requests from other websites.',
+        where: where.map((x) => ({ path: x.file, line: x.line ?? undefined, label: LABEL[x.kind] })),
+        fix: fixes.join(' '),
+        effort: 'S',
+      };
+    },
+    function copiedLibs(s) {
+      const libs = (step(s, 'vendored_libs')?.libraries || []).filter((l) => (l.advisories || []).length);
+      if (!libs.length) return null;
+      return {
+        prio: 1, area: 'Security', weight: 90 + libs.length,
+        title: `${libs.length} copied-in librar${libs.length === 1 ? 'y has' : 'ies have'} known vulnerabilities`,
+        why: 'A library pasted into the repository never gets security updates, and no audit tool warns about it.',
+        where: libs.map((l) => ({ path: l.file, label: `${l.library} ${l.version}: ${l.advisories[0]}${l.advisories.length > 1 ? ` (+${l.advisories.length - 1} more)` : ''}` })),
+        fix: [...new Set(libs.map((l) => LIB_FIX[Object.keys(LIB_FIX).find((k) => l.library.includes(k))] || LIB_FIX.default))].join(' '),
+        effort: 'M',
+      };
+    },
+    function npmProd(s) {
+      const d = step(s, 'dependencies');
+      const n = d?.npm_audit_prod;
+      const count = n && n.status === undefined ? (n.critical || 0) + (n.high || 0) : 0;
+      if (!count) return null;
+      const where = Object.entries(d.by_component || {})
+        .map(([dir, c]) => ({ dir, n: (c.npm_audit_prod?.critical || 0) + (c.npm_audit_prod?.high || 0) }))
+        .filter((x) => x.n).map((x) => ({ path: `${x.dir}/package.json`.replace(/^\.\//, ''), label: `${x.n} critical/high` }));
+      return {
+        prio: n.critical ? 1 : 2, area: 'Security', weight: 80 + count,
+        title: `${num(count)} critical or high npm advisor${count === 1 ? 'y' : 'ies'} in shipped packages`,
+        why: 'These packages end up in the browser or on the server, so their known vulnerabilities are live.',
+        where, fix: 'In each folder run `npm audit --omit=dev`, then `npm audit fix`. Upgrade what it can’t fix by hand, starting with critical ones.',
+        effort: 'S',
+      };
+    },
+    function composerAudit(s) {
+      // Production packages when the audit has them; older reports only count all (incl. dev).
+      const d = step(s, 'dependencies');
+      const hasProd = d?.composer_audit_prod && d.composer_audit_prod.status === undefined;
+      const key = hasProd ? 'composer_audit_prod' : 'composer_audit';
+      const c = d?.[key];
+      const critHigh = (x) => (x?.by_severity?.critical || 0) + (x?.by_severity?.high || 0);
+      const bad = critHigh(c);
+      if (!bad) return null;
+      const dirs = Object.entries(d.by_component || {}).map(([dir, v]) => ({ dir, n: critHigh(v[key]) })).filter((x) => x.n);
+      return {
+        prio: c.by_severity.critical ? 1 : 2, area: 'Security', weight: 75 + bad,
+        title: `${num(bad)} critical or high Composer advisor${bad === 1 ? 'y' : 'ies'}${hasProd ? '' : ' (incl. dev)'}`,
+        why: 'Known vulnerabilities in PHP packages the code loads.',
+        where: dirs.length
+          ? dirs.map((x) => ({ path: `${x.dir}/composer.json`.replace(/^\.\//, ''), label: `${x.n} critical/high` }))
+          : (c.packages || []).slice(0, 6).map((p) => ({ path: p, label: 'composer package', notFile: true })),
+        fix: 'Run `composer audit`, then `composer update <package> --with-dependencies` for each. Check the changelog for majors.',
+        effort: 'S',
+      };
+    },
+    function envFiles(s) {
+      const k = (step(s, 'practices')?.checks || []).find((c) => c.id === 'env_ignored');
+      if (!k || k.ok !== false) return null;
+      const committed = k.evidence.startsWith('committed');
+      return {
+        prio: committed ? 1 : 2, area: 'Security', weight: committed ? 95 : 40,
+        title: committed ? '.env file committed to the repository' : '.env files are not ignored',
+        why: committed ? 'Whatever it holds is now in git history for everyone with access.' : 'The project reads .env files, so a real one is one `git add .` away from being committed.',
+        where: [{ path: '.gitignore', label: k.evidence }],
+        fix: committed ? 'Rotate every value in it, `git rm --cached` the file, and add `.env` to .gitignore.' : 'Add `.env` (and `.env.local`) to .gitignore.',
+        effort: 'S',
+      };
+    },
+    function likelyBugs(s, act) {
+      const leads = (BUGRISK?.leads || []).filter((l) => l.target === s.target && ['high', 'medium'].includes(l.confidence)
+        && !['not_a_bug', 'fixed'].includes(l.triage));
+      if (!leads.length) return null;
+      const order = { high: 0, medium: 1 };
+      leads.sort((a, b) => order[a.confidence] - order[b.confidence] || (isActive(act, b.path) - isActive(act, a.path)));
+      const high = leads.filter((l) => l.confidence === 'high').length;
+      return {
+        prio: 2, area: 'Correctness', weight: 70 + high * 2 + leads.length,
+        title: `${leads.length} likely bug${leads.length === 1 ? '' : 's'} to check${high ? ` (${high} high confidence)` : ''}`,
+        why: 'Code in production that static analysis, missed fixes or broken conventions say is probably wrong today.' + precisionNote(),
+        where: leads.slice(0, 4).map((l) => ({ path: l.path, line: l.line, label: l.title })),
+        fix: 'Open each lead in Bugs, check it, and record bug / not_a_bug / fixed in data/bugrisk-triage.json so the list shrinks.',
+        effort: leads.length > 10 ? 'M' : 'S', link: { href: `#/bugs?repo=${encodeURIComponent(s.target)}&source=likely`, text: 'Open these in Bugs' },
+      };
+    },
+    function ungatedDeploy(s) {
+      const p = step(s, 'practices');
+      if (!p || p.ci?.production_deploy_gated !== false) return null;
+      return {
+        prio: 2, area: 'Delivery', weight: 65,
+        title: `Production (${p.ci.production_branch}) deploys with no checks`,
+        why: 'Whatever reaches the branch goes live, including code that doesn’t parse.',
+        where: [{ path: (p.ci.systems[0] || {}).file || 'bitbucket-pipelines.yml', label: p.ci.production_deploy }],
+        fix: 'Add a step before the deploy that runs `composer install` and phpcs + phpstan with your shared PHPCS and PHPStan ruleset, for example as a `composer check` script. Start errors-only so existing code passes, then tighten.',
+        effort: 'M',
+      };
+    },
+    function semgrep(s, act) {
+      const r = step(s, 'semgrep');
+      const errs = (r?.findings_detail || []).filter((f) => f.severity === 'ERROR');
+      if (!errs.length) return null;
+      errs.sort((a, b) => isActive(act, b.file) - isActive(act, a.file));
+      const rules = [...new Set(errs.map((f) => f.rule))];
+      return {
+        prio: 2, area: 'Security', weight: 60 + errs.length,
+        title: `${errs.length} high-severity Semgrep finding${errs.length === 1 ? '' : 's'}`,
+        why: `Risky patterns such as ${rules.slice(0, 3).join(', ')}.`,
+        where: errs.slice(0, 4).map((f) => ({ path: f.file, line: f.line, label: f.rule })),
+        fix: 'Fix each at the line shown. The rule name says what is unsafe (curl-ssl-verifypeer-off: turn TLS verification back on; tainted-sql: use $wpdb->prepare).',
+        effort: errs.length > 8 ? 'M' : 'S',
+      };
+    },
+    function phpcsSecurity(s) {
+      const r = step(s, 'phpcs');
+      const n = r?.by_category?.security?.errors || 0;
+      if (n < 5) return null;
+      const sniffs = (r.top_sniffs || []).filter((x) => /Security|Escape|Nonce|Sanitiz|Validat|PreparedSQL|DirectDatabase/i.test(x.sniff));
+      return {
+        prio: n > 20 ? 2 : 3, area: 'Security', weight: 50 + Math.min(n, 40),
+        title: `${num(n)} escaping, sanitising or nonce errors (PHPCS)`,
+        why: 'Unescaped output and unchecked input are how cross-site scripting and CSRF get in.',
+        where: sniffs.slice(0, 4).map((x) => ({ path: x.sniff, label: `${num(x.count)}×`, notFile: true })),
+        fix: 'Escape on output (esc_html, esc_attr, wp_kses_post), sanitise on input, and check a nonce on every form or AJAX handler. Run `vendor/bin/phpcs --sniffs=WordPress.Security.EscapeOutput` to list them by file.',
+        effort: n > 50 ? 'L' : 'M',
+      };
+    },
+    function complexHotspots(s, act) {
+      const worst = (step(s, 'complexity')?.worst || []).filter((f) => f.ccn > 15);
+      if (!worst.length) return null;
+      const hot = worst.filter((f) => isActive(act, f.file));
+      const list = (hot.length ? hot : worst.filter((f) => f.ccn > 20)).slice(0, 4);
+      if (!list.length) return null;
+      return {
+        prio: hot.length ? 2 : 3, area: 'Maintainability', weight: hot.length ? 55 + hot.length : 30 + list.length,
+        title: hot.length ? `${hot.length} very complex function${hot.length === 1 ? '' : 's'} in files that change often` : 'Very complex functions',
+        why: hot.length ? 'Complex code that keeps being edited is where regressions come from: each change has dozens of paths to get wrong.'
+          : 'Each of these has more than 20 paths through it. They change rarely, so leave them until you need to touch them.',
+        where: list.map((f) => ({ path: f.file, line: f.line, label: `${f.function}(): complexity ${f.ccn}, ${f.nloc} lines` })),
+        fix: 'Before the next change, pin the current behaviour with a few tests. Then pull each branch of the big conditional into a named function, one decision per function.',
+        effort: 'L',
+      };
+    },
+    function phpstan(s, act) {
+      const r = step(s, 'phpstan');
+      const l = r?.by_level?.['6'];
+      const per = l ? (l.per_kloc_excl_unresolved ?? l.per_kloc) : null;
+      const total0 = l ? (l.errors_excl_unresolved ?? l.errors) : 0;
+      if (per == null || per < 30 || total0 < 30) return null;
+      const d = r.baseline_level_detail || {};
+      const top = (d.top_identifiers || [])[0];
+      const types = (d.top_identifiers || []).filter((x) => /^missingType/.test(x.identifier)).reduce((a, x) => a + x.count, 0);
+      const total = l.errors_excl_unresolved ?? l.errors;
+      const files = (d.top_files || []).slice().sort((a, b) => isActive(act, b.file) - isActive(act, a.file) || b.errors - a.errors);
+      return {
+        prio: 3, area: 'Correctness', weight: 35 + Math.min(per / 10, 15),
+        title: `${num(total)} PHPStan errors (${num(per, 0)} per 1,000 lines)`,
+        why: 'Real type bugs hide among the noise; nobody reads a list this long.',
+        where: files.slice(0, 3).map((f) => ({ path: f.file, label: `${num(f.errors)} errors` })),
+        fix: types > total / 2
+          ? `Most are missing type declarations (${num(types)} missingType.*). They’re mechanical: add parameter, return and array-shape types file by file, starting with the busiest file above, and the real errors will stand out.`
+          : `Start with the most common, ${top ? `${top.identifier} (${num(top.count)})` : 'the top identifier'}, in the files above.`,
+        effort: 'L',
+      };
+    },
+    function duplication(s, act) {
+      const blocks = (step(s, 'duplication')?.largest || []).filter((b) => b.copies >= 3 || b.lines >= 40);
+      if (!blocks.length) return null;
+      const diverged = (BUGRISK?.leads || []).filter((l) => l.target === s.target && l.kind === 'clone-divergence' && l.triage !== 'not_a_bug').length;
+      return {
+        prio: 3, area: 'Maintainability', weight: 30 + blocks.length + diverged * 3,
+        title: `Copy-pasted blocks${diverged ? `; ${diverged} cop${diverged === 1 ? 'y' : 'ies'} may have missed a fix` : ''}`,
+        why: 'A fix made in one copy has to be found and repeated in every other, and usually one is missed.',
+        where: blocks.slice(0, 3).map((b) => ({ path: b.locations[0].file, line: b.locations[0].start, label: `${b.lines} lines × ${b.copies} copies` })),
+        fix: 'Extract each block into one shared function or include, and call it from every copy. Do the block with the most copies first.',
+        effort: 'M',
+      };
+    },
+    function eslint(s) {
+      const r = step(s, 'js_lint');
+      if (!r || (r.per_kloc || 0) < 10 || (r.findings || 0) < 20) return null;
+      return {
+        prio: 3, area: 'Correctness', weight: 25 + Math.min(r.per_kloc / 5, 10),
+        title: `${num(r.findings)} ESLint findings (${num(r.per_kloc, 0)} per 1,000 lines)`,
+        why: 'Unused variables, undefined names and unreachable code: small bugs, cheap to fix.',
+        where: (r.top_rules || []).slice(0, 4).map((x) => ({ path: x.rule, label: `${num(x.count)}×`, notFile: true })),
+        fix: 'Run ESLint with the project’s config and `--fix` for what it can do. Treat no-undef and no-unreachable as bugs, the rest as clean-up.',
+        effort: 'M',
+      };
+    },
+    function noTests(s, act) {
+      const t = step(s, 'tests');
+      const commits = step(s, 'git_health')?.window_stats?.commits || 0;
+      const ratio = metric('tests')(s); // undefined when there's no production code to test
+      if (!t || ratio == null || ratio >= 0.02 || !commits) return null;
+      const hottest = Object.entries(act).sort((a, b) => (b[1].changes || 0) - (a[1].changes || 0))[0];
+      return {
+        prio: 3, area: 'Testing', weight: 28,
+        title: 'No automated tests to speak of',
+        why: 'Every change is checked by hand, or not at all. Tests on the busiest file pay back fastest.',
+        where: hottest ? [{ path: hottest[0], label: 'the file changed most this year' }] : [],
+        fix: 'Add PHPUnit (or Jest) and write one test for the file above, covering what it does today. For WordPress, wp-env or the WordPress core test suite gives a ready test setup.',
+        effort: 'M',
+      };
+    },
+    function noChecks(s) {
+      const p = step(s, 'practices');
+      if (!p || p.ci?.production_deploy_gated === false || p.ci?.ci_check_count) return null;
+      if (!(step(s, 'git_health')?.window_stats?.commits > 0)) return null;
+      return {
+        prio: 3, area: 'Delivery', weight: 27,
+        title: 'Nothing checks a change automatically',
+        why: 'No CI runs lint, static analysis or tests, so problems surface in production or in review.',
+        where: [{ path: 'bitbucket-pipelines.yml', label: (p.ci.systems || []).length ? 'present, but runs no checks' : 'not present', notFile: !(p.ci.systems || []).length }],
+        fix: 'Add a `pull-requests` pipeline that runs phpcs and phpstan with your shared ruleset (and ESLint if there’s JavaScript).',
+        effort: 'M',
+      };
+    },
+    function unreleased(s) {
+      const u = step(s, 'git_health')?.unreleased || {};
+      const [branch, v] = Object.entries(u).sort((a, b) => b[1].commits_not_in_audited_ref - a[1].commits_not_in_audited_ref)[0] || [];
+      if (!v || v.commits_not_in_audited_ref < 50) return null;
+      return {
+        prio: 3, area: 'Delivery', weight: 20,
+        title: `${num(v.commits_not_in_audited_ref)} commits waiting on ${branch}`,
+        why: 'The longer work waits, the bigger and riskier the eventual release, and the harder to tell what broke.',
+        where: [{ path: `origin/${branch}`, label: `last commit ${v.last_commit}`, notFile: true }],
+        fix: 'Release what is ready, or delete what was abandoned, so the branches agree again. Then release in smaller batches.',
+        effort: 'M',
+      };
+    },
+    function knowledge(s) {
+      const w = step(s, 'git_health')?.window_stats;
+      if (!w || w.bus_factor_lines !== 1 || (w.commits || 0) < 20 || Object.keys(w.authors || {}).length < 2) return null;
+      return {
+        prio: 3, area: 'Team', weight: 15,
+        title: 'One person wrote over half of this year’s changes',
+        why: 'If they’re away, changes stall or get made without the context.',
+        where: [],
+        fix: 'Pair on or review the next few changes with someone else, and write the non-obvious parts into the README.',
+        effort: 'S',
+      };
+    },
+
+    // ---- architecture: the code map (architecture), phpmetrics and the design scan
+    function cycles(s, act) {
+      const a = step(s, 'architecture');
+      if (!a?.cycles) return null;
+      const loops = (a.top_issues || []).filter((i) => i.kind === 'cycle').map((i) => {
+        const group = Number((i.message.match(/group of (\d+)/) || [])[1]) || null;
+        const chain = i.message.replace(/^[^:]*:\s*/, '').replace(/\s*\(part of a group.*\)\s*$/, '').split(' → ');
+        return { chain, group, level: i.level };
+      }).sort((x, y) => (y.level === 'module') - (x.level === 'module') || (y.group || 0) - (x.group || 0));
+      const jsIndex = loops.some((l) => l.chain.some((f) => /\/index\.[jt]sx?$/.test(f)));
+      const name = (f) => f.split('/').pop();
+      return {
+        prio: 3, area: 'Architecture', weight: 33 + Math.min(a.cycles, 10) + (a.module_cycles || 0) * 5,
+        title: `${num(a.cycles)} circular dependenc${a.cycles === 1 ? 'y' : 'ies'}${a.module_cycles ? ` (${a.module_cycles} between modules)` : ''}`,
+        why: 'Files that depend on each other in a loop can’t be understood, tested or changed one at a time: a change in one ripples round the loop (the acyclic-dependencies principle).',
+        where: loops.slice(0, 4).map((l) => ({ path: l.chain[0], label: `${l.chain.slice(1, -1).map(name).join(' → ')} → back${l.group ? `; part of a group of ${l.group}` : ''}` })),
+        fix: (jsIndex ? 'Several loops run through a folder’s index.js: a component importing its own folder’s index is the usual cause, so import the sibling file directly. ' : '')
+          + 'In each loop find the dependency that points the wrong way, usually a lower-level file (model, repository, shared component) reaching up into a service, controller or entry file, and cut it: pass the value in, or move the shared piece into a file both can use.',
+        effort: 'M',
+      };
+    },
+    function bigClasses(s, act) {
+      const pm = step(s, 'phpmetrics');
+      const big = (pm?.lowest_mi || []).filter((c) => (c.wmc || 0) >= 50 || (c.loc || 0) >= 500);
+      if (!big.length) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 32 + big.length,
+        title: `${big.length} class${big.length === 1 ? '' : 'es'} doing too much`,
+        why: 'This much logic in one class means it has several jobs (single responsibility): each change risks the others, and it can’t be tested in parts.'
+          + (pm.efferent_coupling_max >= 15 ? ` Separately, the most coupled class depends on ${pm.efferent_coupling_max} others.` : ''),
+        where: big.slice(0, 4).map((c) => ({ path: c.class, notFile: true, label: `${num(c.loc)} lines, complexity ${num(c.wmc)}, maintainability ${num(c.mi, 0)}` })),
+        fix: 'Group its methods by the data and collaborators they use. Each group becomes its own class and the original delegates to it. Move one group at a time, with a test around it first.',
+        effort: 'L',
+      };
+    },
+    function logicInTemplates(s) {
+      const d = step(s, 'design');
+      const list = (d?.templates_with_logic_list || []).filter((t) => t.has.includes('database queries') || t.has.includes('HTTP calls'));
+      if (!d?.wordpress || !list.length) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 34 + list.length,
+        title: `${list.length} template${list.length === 1 ? ' runs its' : 's run their'} own queries or outside calls`,
+        why: 'Templates should only display data. A query or API call inside one can’t be reused, cached or tested, and gets copied into the next template.',
+        where: list.slice(0, 4).map((t) => ({ path: t.file, label: t.has.join(', ') })),
+        fix: 'Move each query into a function in the theme’s includes/ (or a small class) that returns the data, and call that from the template. Build the query with WP_Query or $wpdb->prepare() there, never by string concatenation.',
+        effort: 'M',
+      };
+    },
+    function scatteredData(s) {
+      const d = step(s, 'design');
+      if (!d) return null;
+      const spread = d.db_files >= 8 && d.db_files_pct >= 5;
+      const input = d.input_files >= 10 && d.input_files_pct >= 8;
+      if (!spread && !input) return null;
+      const bits = [];
+      if (spread) bits.push(`database queries in ${d.db_files} files`);
+      if (input) bits.push(`raw request input read in ${d.input_files} files`);
+      return {
+        prio: 3, area: 'Architecture', weight: 30,
+        title: bits.join('; ').replace(/^./, (c) => c.toUpperCase()),
+        why: 'With data access and input handling everywhere, there’s no single place to validate input, change a table or check for SQL injection.',
+        where: [...(spread ? d.db_top.slice(0, 2) : []), ...(input ? d.input_top.slice(0, 2) : [])]
+          .map((f) => ({ path: f.file, label: `${f.count} ${d.db_top.includes(f) ? 'queries' : 'input reads'}` })),
+        fix: 'Put database access behind a few repository or model classes, and read and validate request input once, in the controller or route handler, passing plain values on.',
+        effort: 'L',
+      };
+    },
+    function bloatedBootstrap(s) {
+      const d = step(s, 'design');
+      if (!d) return null;
+      const boot = d.bootstrap_bloat || [];
+      const bootFiles = new Set(boot.map((b) => b.file));
+      const big = (d.big_files_list || []).filter((b) => !bootFiles.has(b.file));
+      if (!boot.length && !big.length) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 24 + boot.length * 2 + big.length,
+        title: boot.length ? `${boot.map((b) => b.file.split('/').pop()).filter((v, i, a) => a.indexOf(v) === i).join(', ')} doing too much` : `${big.length} file${big.length === 1 ? '' : 's'} over 1,000 lines`,
+        why: 'Everything lands in one file, so unrelated changes collide and nothing can be found without searching.',
+        where: [...boot.map((b) => ({ path: b.file, label: `${num(b.lines)} lines, ${b.functions} functions` })), ...big.map((b) => ({ path: b.file, label: `${num(b.lines)} lines` }))].slice(0, 4),
+        fix: boot.length
+          ? 'Split it by concern into includes/ (setup, enqueue, shortcodes, ACF, admin …) and require them. Move anything that isn’t presentation, such as custom post types and integrations, into a plugin so it survives a theme change.'
+          : 'Split each file by concern into smaller files with one job each.',
+        effort: 'M',
+      };
+    },
+    function unmatchedRoutes(s) {
+      const a = step(s, 'architecture');
+      const missing = (a?.top_issues || []).filter((i) => i.kind === 'unmatched-endpoint' && /is called but/.test(i.message));
+      if (!missing.length) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 31,
+        title: `${missing.length} REST call${missing.length === 1 ? '' : 's'} to a route this code doesn’t register`,
+        why: 'Either the route lives in another plugin (a hidden dependency worth writing down) or the call fails in production.',
+        where: missing.slice(0, 4).map((i) => ({ path: i.message.replace(/ is called but.*$/, ''), label: 'called, no matching register_rest_route()', notFile: true })),
+        fix: 'For each route, find where it’s registered. If it’s another plugin, note the dependency in the README; if nowhere, fix or remove the call.',
+        effort: 'S',
+      };
+    },
+    function deadCode(s) {
+      const a = step(s, 'architecture');
+      if (!a || (a.dead_code || 0) < 20) return null;
+      const untuned = /no config\/architecture/.test(a.config_source || '');
+      return {
+        prio: 3, area: 'Architecture', weight: 14 + Math.min(a.dead_code / 20, 10),
+        title: `${num(a.dead_code)} functions, methods or classes nothing references`,
+        why: 'Unused code still has to be read, kept compatible and security-patched.'
+          + (untuned ? ' The code map isn’t tuned for this repository (no config/architecture file), so entry points it doesn’t know about can look unused: check before deleting.' : ''),
+        where: (a.top_issues || []).filter((i) => i.kind === 'dead-code').slice(0, 4)
+          .map((i) => ({ path: i.message.replace(/ is never referenced$/, ''), label: 'never referenced', notFile: true })),
+        fix: 'Check each isn’t called by name (a hook or REST callback string, a template, a cron job, another repository), then delete it. Commit deletions separately so they’re easy to revert.',
+        effort: 'M',
+      };
+    },
+    function hooksInConstructors(s) {
+      const d = step(s, 'design');
+      if (!d || d.constructors_with_hooks < 5) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 12,
+        title: `${d.constructors_with_hooks} classes register hooks in their constructor`,
+        why: 'Creating the object changes how WordPress behaves, so it can’t be built in a test, or twice, without side effects (dependency inversion).',
+        where: d.constructors_with_hooks_list.slice(0, 4).map((c) => ({ path: c.file, label: `${c.class}: ${c.hooks} hooks` })),
+        fix: 'Move the add_action/add_filter calls into a register() method that the plugin’s bootstrap calls once; the constructor only stores what the class needs.',
+        effort: 'M',
+      };
+    },
+    function customGlobals(s) {
+      const d = step(s, 'design');
+      if (!d || d.custom_global_files < 4) return null;
+      return {
+        prio: 3, area: 'Architecture', weight: 10,
+        title: `Shared state through global variables in ${d.custom_global_files} files`,
+        why: 'Any file can change a global, so a bug in one place shows up somewhere else.',
+        where: d.custom_global_top.slice(0, 3).map((f) => ({ path: f.file, label: `${f.count} custom global${f.count === 1 ? '' : 's'}` })),
+        fix: 'Pass the value as a parameter, or keep it in one small class with a getter, so there’s one place that writes it.',
+        effort: 'S',
+      };
+    },
+
+    // The axe crawl of the live site (a11y step), when it has run.
+    function accessibility(s) {
+      const a = step(s, 'a11y');
+      if (!a || !(a.critical_serious > 0 || a.keyboard_traps > 0)) return null;
+      const IMPACT = { critical: 0, serious: 1, moderate: 2, minor: 3 };
+      const rules = (a.rules || []).filter((r) => r.impact === 'critical' || r.impact === 'serious')
+        .sort((x, y) => IMPACT[x.impact] - IMPACT[y.impact] || y.pages - x.pages || y.issues - x.issues);
+      const example = (rule) => (a.top_issues || []).find((t) => t.rule === rule);
+      const critical = rules.some((r) => r.impact === 'critical');
+      const bits = [`${num(a.critical_serious)} critical or serious issue${a.critical_serious === 1 ? '' : 's'}`];
+      if (a.keyboard_traps) bits.push(`${num(a.keyboard_traps)} keyboard trap${a.keyboard_traps === 1 ? '' : 's'}`);
+      const sitewide = rules.filter((r) => a.pages_scanned && r.pages >= a.pages_scanned * 0.8);
+      return {
+        prio: critical || a.keyboard_traps ? 2 : 3, area: 'Accessibility', weight: 45 + Math.min(a.critical_serious, 30),
+        title: `Live site: ${bits.join(', ')} (axe crawl of ${num(a.pages_scanned)} pages)`,
+        why: (a.keyboard_traps ? 'A keyboard trap stops anyone not using a mouse from leaving part of the page. ' : '')
+          + 'Critical and serious issues shut some visitors out entirely, and are the legal exposure.',
+        where: rules.slice(0, 4).map((r) => {
+          const ex = example(r.rule);
+          return { path: ex?.example_page || r.rule, notFile: true, label: `${r.help} (${r.impact}): ${num(r.issues)} on ${num(r.pages)} page${r.pages === 1 ? '' : 's'}${ex?.selector ? `, e.g. ${ex.selector}` : ''}` };
+        }),
+        fix: (sitewide.length
+          ? `Start with ${sitewide.map((r) => r.rule).join(', ')}: ${sitewide.length === 1 ? 'it appears' : 'they appear'} on nearly every page, so ${sitewide.length === 1 ? 'it lives' : 'they live'} in the theme’s header, footer or shared templates, and one fix clears every page. `
+          : '')
+          + (a.keyboard_traps ? 'Fix keyboard traps before anything else. ' : '')
+          + (a.pages_with_skip_link_pct === 0 ? 'Add a “Skip to content” link as the first focusable element. ' : '')
+          + 'Each rule’s help page says exactly what to change.',
+        effort: 'M',
+        link: rules[0]?.help_url ? { href: rules[0].help_url, text: `How to fix “${rules[0].rule}”` } : null,
+      };
+    },
+    function liveSite(s) {
+      const w = step(s, 'web');
+      if (!w) return null;
+      // With an axe crawl, accessibility has its own item; only performance is left here.
+      const a11y = step(s, 'a11y') ? undefined : w.accessibility, perf = w.performance;
+      if (!(a11y < 90) && !(perf < 50)) return null;
+      const bits = [];
+      if (a11y < 90) bits.push(`accessibility ${a11y}`);
+      if (perf < 50) bits.push(`performance ${perf}`);
+      return {
+        prio: 3, area: 'Live site', weight: 22,
+        title: `Live site scores ${bits.join(', ')} (Lighthouse)`,
+        why: a11y < 90 ? 'Failed accessibility checks shut some visitors out, and are a legal exposure.' : 'Slow pages on phones lose visitors before the content appears.',
+        where: (w.pages || []).slice(0, 2).map((p) => ({ path: p.url, notFile: true, label: `a11y ${p.scores?.accessibility}, perf ${p.scores?.performance}` })),
+        fix: 'See the Live site card below for the failed checks and the largest savings; fix the ones that appear on every page first (they live in the theme’s templates).',
+        effort: 'M',
+      };
+    },
+    function basics(s) {
+      const p = step(s, 'practices');
+      if (!p) return null;
+      const FIX = {
+        lockfiles: 'commit the lockfile (`composer install` / `npm install` creates it)',
+        runtime_pinned: 'add `"php": ">=8.x"` to composer.json `require`, and a `.nvmrc`',
+        deps_not_committed: 'add vendor/ and node_modules/ to .gitignore and `git rm -r --cached` them; install in CI',
+        readme_setup: 'add a "Local setup" section with the commands to run it',
+        standards_config: 'add a phpcs.xml.dist that references your shared PHPCS ruleset',
+        local_env: 'add a docker-compose or wp-env setup, or a Makefile with the usual commands',
+        git_hooks: 'add a pre-commit hook (Husky or lefthook) that runs phpcs on staged files',
+        editorconfig: 'add an .editorconfig (tabs for PHP, as WordPress does)',
+        ci_on_change: 'run the CI checks on pull requests too, not only on deploy branches',
+      };
+      const missing = (p.checks || []).filter((k) => k.graded && k.ok === false && FIX[k.id]);
+      if (!missing.length) return null;
+      return {
+        prio: 4, area: 'Basics', weight: 10 + missing.length,
+        title: `${missing.length} repository basic${missing.length === 1 ? '' : 's'} missing`,
+        why: 'Each is a one-off change that makes builds repeatable and onboarding faster.',
+        where: missing.map((k) => ({ path: k.label, label: FIX[k.id], notFile: true })),
+        fix: 'Do them in one small pull request; none changes how the code behaves.',
+        effort: 'S',
+      };
+    },
+  ];
+
+  function items(s) {
+    const act = activity(s);
+    const out = [];
+    for (const rule of RULES) {
+      try {
+        const it = rule(s, act);
+        if (it) {
+          it.where = (it.where || []).map((w) => ({ ...w, hot: activeNote(act, w.path) }));
+          out.push(it);
+        }
+      } catch (e) { console.warn('fix-first rule failed', rule.name, e); }
+    }
+    return out.sort((a, b) => a.prio - b.prio || b.weight - a.weight);
+  }
+
+  const SHOW = 5;
+
+  function section(s) {
+    const all = items(s);
+    const idle = !(step(s, 'git_health')?.window_stats?.commits > 0) && s.ref !== 'working-tree';
+    const list = idle ? all.filter((i) => i.prio <= 2) : all;
+    const hidden = all.length - list.length;
+    if (!list.length) {
+      return `<section class="card wide ff"><h2>Fix these first</h2><p class="note">Nothing stands out: no security exposures, likely bugs or delivery gaps found.${hidden ? ` ${hidden} lower-priority items are hidden because the repository has had no commits in a year.` : ''}</p></section>`;
+    }
+    const row = (it, i) => `<li class="ff-item${i >= SHOW ? ' ff-more' : ''}"${i >= SHOW ? ' hidden' : ''}>
+      <div class="ff-head"><span class="badge ${PRIORITY[it.prio].cls}" title="${esc(PRIORITY[it.prio].help)}">${esc(PRIORITY[it.prio].label)}</span>
+        <span class="ff-area">${esc(it.area)}</span><b>${esc(it.title)}</b>
+        <span class="note ff-effort" title="${esc(EFFORT[it.effort])}">effort ${esc(it.effort)}</span></div>
+      <p class="ff-why">${esc(it.why)}</p>
+      ${it.where.length ? `<ul class="ff-where">${it.where.map((w) => `<li>${path(w.path, w.line, { link: !w.notFile })}${w.label ? ` <span class="note">${esc(w.label)}</span>` : ''}${w.hot ? ` <span class="badge warn">${esc(w.hot)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+      <p class="ff-fix"><b>First step:</b> ${fmt(it.fix)}${it.link ? ` <a href="${esc(it.link.href)}">${esc(it.link.text)} →</a>` : ''}</p>
+    </li>`;
+    return `<section class="card wide ff" id="fixfirst"><h2>Fix these first <span class="note">${list.length} item${list.length === 1 ? '' : 's'}, most urgent first</span></h2>
+      <ol class="ff-list">${list.map(row).join('')}</ol>
+      ${list.length > SHOW ? `<button type="button" class="ff-toggle" data-ff-toggle>Show all ${list.length}</button>` : ''}
+      <p class="note">Ranked by priority (Now: live security exposure; Next: likely bugs or nothing stopping broken code shipping; Soon: code health; Basics: setup), then by size, with code that changed often this year first. Built from this page’s audit, the practices checks and the Likely bugs report.${idle ? ` No commits in a year, so only Now and Next items are shown${hidden ? ` (${hidden} hidden)` : ''}.` : ''}</p>
+    </section>`;
+  }
+
+  // Backticks in rule text become inline code.
+  const fmt = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  function bind() {
+    const btn = document.querySelector('[data-ff-toggle]');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const more = document.querySelectorAll('#fixfirst .ff-more');
+      const show = more[0]?.hidden;
+      more.forEach((li) => { li.hidden = !show; });
+      btn.textContent = show ? 'Show fewer' : `Show all ${document.querySelectorAll('#fixfirst .ff-item').length}`;
+    });
+  }
+
+  return { ready, use, items, section, bind };
+})();

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Serve the report dashboard on http://127.0.0.1:8765 (local only). See README.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -f targets.json ] || { echo "No targets.json yet: copy targets.example.json to targets.json and list your repositories (see README.md)." >&2; exit 1; }
+exec .venv/bin/python lib/dashboard.py "$@"

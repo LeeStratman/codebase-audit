@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<ruleset name="codebase-audit PHPCS base">
+    <description>
+        The default PHPCS rules for WordPress targets. The audit adds each
+        target's PHP floor (testVersion), global prefixes and text domain.
+        To hold your code to your own shared ruleset instead, set
+        php.phpcs_base in targets.json to its path. Plain PHP targets
+        ("standard": "psr12") use PSR-12 and don't read this file.
+    </description>
+
+    <arg name="extensions" value="php"/>
+
+    <!-- WordPress Coding Standards 3.x. -->
+    <rule ref="WordPress-Core"/>
+    <rule ref="WordPress-Extra"/>
+    <rule ref="WordPress-Docs"/>
+
+    <!-- In the full WordPress standard but not in Core, Extra or Docs. -->
+    <rule ref="WordPress.Security.ValidatedSanitizedInput"/>
+    <rule ref="WordPress.DB.DirectDatabaseQuery"/>
+    <rule ref="WordPress.DB.SlowDBQuery"/>
+
+    <!-- PHP version compatibility, checked against the target's testVersion. -->
+    <rule ref="PHPCompatibility"/>
+</ruleset>

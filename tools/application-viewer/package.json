@@ -1,0 +1,35 @@
+{
+  "name": "application-viewer",
+  "version": "0.1.0",
+  "description": "Deterministic codebase analyzer that renders a clickable, UML-inspired map of a PHP + JS/TS repository as a static HTML report.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "application-viewer": "dist/cli/main.js"
+  },
+  "files": [
+    "dist",
+    "grammars"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/build-viewer.mjs",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.viewer.json",
+    "analyze": "node src/cli/main.ts",
+    "smoke": "node scripts/smoke-viewer.mjs",
+    "sync:php-builtins": "php scripts/sync-php-builtins.php"
+  },
+  "dependencies": {
+    "web-tree-sitter": "0.27.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "elkjs": "0.12.1",
+    "esbuild": "0.28.2",
+    "typescript": "^5.9.0"
+  }
+}

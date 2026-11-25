@@ -1,0 +1,114 @@
+import { posix } from 'node:path';
+
+export type ModuleTarget =
+  | { kind: 'file'; path: string }
+  | { kind: 'package'; name: string }
+  /** relative or absolute path not among the analyzed files, e.g. a stylesheet */
+  | { kind: 'unresolved'; path: string };
+
+export interface AliasPath { pattern: string; targets: readonly string[]; }
+
+/**
+ * Aliases a bundler applies only to the files under its config's folder, e.g. webpack's `resolve.alias`.
+ * Targets are relative to the analysis root.
+ */
+export interface ScopedAliases { root: string; paths: readonly AliasPath[]; }
+
+/** `compilerOptions.baseUrl` and `paths` from tsconfig/jsconfig, relative to the analysis root, plus bundler aliases */
+export interface TsModuleAliases {
+  baseUrl?: string;
+  paths: readonly AliasPath[];
+  /** checked before `paths`; for a file under several roots, the deepest root is tried first */
+  scoped?: readonly ScopedAliases[];
+}
+
+const NO_ALIASES: TsModuleAliases = { paths: [] };
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+
+/** TS projects import compiled names ('./util.js') that live on disk as sources ('./util.ts') */
+const COMPILED_TO_SOURCE: Readonly<Record<string, readonly string[]>> = {
+  '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'],
+};
+
+export function resolveModule(
+  fromPath: string,
+  specifier: string,
+  knownPaths: ReadonlySet<string>,
+  aliases: TsModuleAliases = NO_ALIASES,
+): ModuleTarget {
+  if (specifier.startsWith('/')) return { kind: 'unresolved', path: specifier };
+  if (isRelative(specifier)) return findFile(posix.join(posix.dirname(fromPath), specifier), knownPaths);
+  const aliased = scopedTargets(fromPath, specifier, aliases.scoped ?? []);
+  if (aliased.length === 0) aliased.push(...aliasTargets(specifier, aliases));
+  if (aliased.length > 0) return firstFile(aliased, knownPaths) ?? { kind: 'unresolved', path: posix.normalize(aliased[0]!) };
+  const fromBaseUrl = aliases.baseUrl === undefined ? undefined : firstFile([posix.join(aliases.baseUrl, specifier)], knownPaths);
+  return fromBaseUrl ?? { kind: 'package', name: packageName(specifier) };
+}
+
+function isRelative(specifier: string): boolean {
+  return specifier === '.' || specifier === '..' || specifier.startsWith('./') || specifier.startsWith('../');
+}
+
+/** Scopes holding the importing file, deepest first; when none matches the specifier, tsconfig `paths` are tried */
+function scopedTargets(fromPath: string, specifier: string, scopes: readonly ScopedAliases[]): string[] {
+  const holding = scopes
+    .filter((scope) => scope.root === '' || fromPath.startsWith(`${scope.root}/`))
+    .sort((a, b) => b.root.length - a.root.length);
+  for (const scope of holding) {
+    for (const { pattern, targets } of scope.paths) {
+      const captured = matchPattern(pattern, specifier);
+      if (captured !== undefined) return targets.map((target) => posix.normalize(target.replace('*', captured)));
+    }
+  }
+  return [];
+}
+
+/** `paths` patterns with at most one '*'; targets are relative to baseUrl (or the root without one) */
+function aliasTargets(specifier: string, aliases: TsModuleAliases): string[] {
+  for (const { pattern, targets } of aliases.paths) {
+    const captured = matchPattern(pattern, specifier);
+    if (captured === undefined) continue;
+    return targets.map((target) => posix.join(aliases.baseUrl ?? '.', target.replace('*', captured)));
+  }
+  return [];
+}
+
+function matchPattern(pattern: string, specifier: string): string | undefined {
+  const star = pattern.indexOf('*');
+  if (star === -1) return pattern === specifier ? '' : undefined;
+  const prefix = pattern.slice(0, star);
+  const suffix = pattern.slice(star + 1);
+  const fits = specifier.length >= prefix.length + suffix.length && specifier.startsWith(prefix) && specifier.endsWith(suffix);
+  return fits ? specifier.slice(prefix.length, specifier.length - suffix.length) : undefined;
+}
+
+function firstFile(bases: readonly string[], knownPaths: ReadonlySet<string>): ModuleTarget | undefined {
+  for (const base of bases) {
+    const found = findFile(base, knownPaths);
+    if (found.kind === 'file') return found;
+  }
+  return undefined;
+}
+
+function findFile(unnormalized: string, knownPaths: ReadonlySet<string>): ModuleTarget {
+  const base = posix.normalize(unnormalized);
+  const found = candidatePaths(base).find((candidate) => knownPaths.has(candidate));
+  return found === undefined ? { kind: 'unresolved', path: base } : { kind: 'file', path: found };
+}
+
+/** '@scope/pkg/sub' → '@scope/pkg'; 'lodash/map' → 'lodash'; 'node:fs' → 'node:fs' */
+function packageName(specifier: string): string {
+  const segments = specifier.split('/');
+  return (specifier.startsWith('@') ? segments.slice(0, 2) : segments.slice(0, 1)).join('/');
+}
+
+function candidatePaths(base: string): string[] {
+  const extension = posix.extname(base);
+  const sourceSwaps = (COMPILED_TO_SOURCE[extension] ?? []).map((swap) => base.slice(0, -extension.length) + swap);
+  return [
+    base,
+    ...sourceSwaps,
+    ...SOURCE_EXTENSIONS.map((ext) => base + ext),
+    ...SOURCE_EXTENSIONS.map((ext) => `${base}/index${ext}`),
+  ];
+}

@@ -1,0 +1,60 @@
+{
+  "_doc": "Copy to targets.json (git-ignored) and list the repositories to audit. workspace_root is where the repos live, relative to this folder; each target's repo is relative to that. See README.md, Adding a target.",
+  "workspace_root": "..",
+  "defaults": {
+    "ref": "origin/main",
+    "exclude": ["vendor", "node_modules", "build", "dist", ".cache", "wordpress", "wp-admin", "wp-includes"],
+    "php": {
+      "test_version": "8.3-",
+      "phpstan_levels": [6, 8]
+    },
+    "web": {
+      "runs": 3,
+      "form_factor": "mobile"
+    }
+  },
+  "targets": {
+    "example-plugin": {
+      "repo": "example-plugin",
+      "tier": "team",
+      "note": "A WordPress plugin: WordPress Coding Standards, with its own prefixes and text domain.",
+      "paths": ["example-plugin.php", "includes", "src"],
+      "test_paths": ["tests"],
+      "php": {
+        "prefixes": ["Example_Plugin", "example_plugin"],
+        "text_domain": "example-plugin",
+        "phpstan_bootstrap": ["phpstan-bootstrap.php"]
+      }
+    },
+    "example-app": {
+      "repo": "example-app",
+      "tier": "team",
+      "note": "A PHP app that isn't WordPress: PSR-12. Its dependencies are installed so PHPStan can see them.",
+      "paths": ["src", "public"],
+      "test_paths": ["tests"],
+      "prod_exclude": ["e2e"],
+      "php": {
+        "standard": "psr12",
+        "test_version": "8.2-",
+        "composer_install": true
+      }
+    },
+    "example-site": {
+      "repo": "example-site",
+      "ref": "origin/production",
+      "tier": "maintenance",
+      "note": "A live site: Lighthouse and the accessibility crawl run against its URL.",
+      "paths": ["wp-content/themes/example-theme"],
+      "web": {
+        "urls": ["https://www.example.org/"]
+      }
+    },
+    "example-scripts": {
+      "repo": "example-scripts",
+      "tier": "dormant",
+      "note": "Not much code to measure: run only the steps that mean something here.",
+      "paths": ["."],
+      "steps": ["size", "secrets", "dependencies", "git_health"]
+    }
+  }
+}

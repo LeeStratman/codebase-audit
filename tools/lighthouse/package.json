@@ -1,0 +1,8 @@
+{
+  "name": "codebase-audit-lighthouse",
+  "private": true,
+  "description": "Lighthouse, pinned, for the audit's web step: performance and accessibility scores of each target's live pages.",
+  "devDependencies": {
+    "lighthouse": "13.6.0"
+  }
+}

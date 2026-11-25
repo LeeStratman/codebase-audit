@@ -1,0 +1,7 @@
+{
+	"apiVersion": 3,
+	"name": "shop/cart",
+	"title": "Cart",
+	"editorScript": "file:./index.js",
+	"viewScript": "file:./view.js"
+}

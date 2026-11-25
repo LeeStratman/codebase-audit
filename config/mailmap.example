@@ -1,0 +1,10 @@
+# Canonical identities for commit-health metrics. Copy to config/mailmap (git-ignored:
+# it names people) and add a line for each alias. Several people commit under more
+# than one name or address; without this, one person counts as many and the
+# ownership and bus-factor numbers are wrong. Format: see `git help mailmap`.
+#
+# Proper Name <proper@example.org> <alias@example.com>
+# Proper Name <proper@example.org> Old Name <old@example.net>
+
+Jane Developer <jane.developer@example.org> <jdev@example.com>
+Jane Developer <jane.developer@example.org> jdev <jdev@users.noreply.github.com>

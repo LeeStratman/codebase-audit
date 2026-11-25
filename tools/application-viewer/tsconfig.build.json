@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "exclude": ["src/viewer", "src/**/*.test.ts", "src/**/test-support/**", "src/**/test-fixtures/**"]
+}

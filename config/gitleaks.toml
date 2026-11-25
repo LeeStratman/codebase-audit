@@ -1,0 +1,43 @@
+# Gitleaks config for the audit: the default rules plus allowlists for matches
+# that were checked by hand and are not credentials. Allowlists for your own
+# repositories go in config/gitleaks.local.toml (git-ignored; the audit appends
+# it to this file), so this one stays generic.
+#
+# Keep every entry narrow (a path, a value shape, or a line pattern tied to a
+# known public key). Never allowlist a real credential to quiet the report:
+# rotate it and leave the finding visible.
+
+title = "codebase-audit"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder keys in tests (e.g. 'previous-key-0123456789abcdef…')"
+regexes = ['''^(?:[a-z]+-key-)?(?:0123456789abcdef)+$''']
+
+[[allowlists]]
+description = "Vendor test suites copied into repos (Authorize.net SDK, phpMyAdmin, google2fa)"
+paths = [
+  '''(^|/)(sdk-php-master|anet_php_sdk)/tests/''',
+  '''(^|/)pma/test/''',
+  '''(^|/)pma/vendor/[^/]+/[^/]+/tests/''',
+]
+
+[[allowlists]]
+description = "php-saml Utils.php: PEM header strings in library code, not keys"
+targetRules = ["private-key"]
+paths = ['''(^|/)lib/Saml2/Utils\.php$''']
+
+[[allowlists]]
+description = "ACF field-group JSON keys (taxonomy_/field_/group_ + 13 hex)"
+regexes = ['''^(?:field|group|taxonomy|post_type|ui_options_page|layout)_[0-9a-f]{13}$''']
+
+[[allowlists]]
+description = "Public-by-design client keys: Zendesk widget, reCAPTCHA site keys, GTM environment"
+regexTarget = "line"
+regexes = [
+  '''static\.zdassets\.com/ekr/snippet\.js\?key=''',
+  '''data-sitekey=''',
+  '''\bgtm(?:Auth|Preview)\s*:''',
+]

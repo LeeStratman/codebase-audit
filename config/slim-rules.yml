@@ -1,0 +1,128 @@
+# Slim 4 rules for the audit's `slim` step (lib/slim.py).
+#
+# Run only on targets that use Slim (slim/slim in composer.json, or an
+# AppFactory::create call). The route and middleware checks need to follow a
+# bootstrap's require chain, so they live in lib/slim_scan.php instead.
+#
+# "In a handler" means inside a function or closure that takes a PSR-7 request
+# (a parameter typed ServerRequestInterface, Request or RequestInterface):
+# a route handler, a controller action or a middleware.
+
+rules:
+# ---- errors shown to visitors ----------------------------------------------
+- id: slim.error-details-shown
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Slim shows error details (exception message, stack trace, file paths) in
+    the response. Read the flag from the environment and keep it false in
+    production.
+  pattern-either:
+    - pattern: $APP->addErrorMiddleware(true, ...)
+    - pattern: "[..., 'displayErrorDetails' => true, ...]"
+    - pattern: "[..., \"displayErrorDetails\" => true, ...]"
+
+# ---- CORS -------------------------------------------------------------------
+- id: slim.cors-origin-from-variable
+  languages: [php]
+  severity: WARNING
+  message: >-
+    Access-Control-Allow-Origin is set from a variable. Slim's skeleton
+    ResponseEmitter copies the request's Origin header here and also allows
+    credentials, which lets any website make signed-in requests. Check the
+    origin against a fixed allow-list first.
+  pattern-either:
+    - patterns:
+      - pattern: $R->withHeader('Access-Control-Allow-Origin', $X)
+      - pattern-not: $R->withHeader('Access-Control-Allow-Origin', "...")
+    - patterns:
+      - pattern: $R->withHeader("Access-Control-Allow-Origin", $X)
+      - pattern-not: $R->withHeader("Access-Control-Allow-Origin", "...")
+    - pattern: |
+        header("Access-Control-Allow-Origin: " . $X, ...)
+    - pattern: |
+        header("Access-Control-Allow-Origin: $X", ...)
+- id: slim.cors-any-origin
+  languages: [php]
+  severity: INFO
+  message: >-
+    Access-Control-Allow-Origin is '*': any website can read these responses.
+    Fine for public data, wrong for anything behind a login.
+  pattern-either:
+    - pattern: $R->withHeader('Access-Control-Allow-Origin', '*')
+    - pattern: |
+        header('Access-Control-Allow-Origin: *', ...)
+
+# ---- request handling that skips PSR-7 -------------------------------------
+- id: slim.superglobal-in-handler
+  languages: [php]
+  severity: WARNING
+  message: >-
+    A Slim handler reads a superglobal instead of the request object. Use
+    $request->getQueryParams(), getParsedBody(), getCookieParams() or
+    getUploadedFiles() so middleware, validation and tests see the same input.
+  patterns:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_FILES
+    - pattern-either:
+      - pattern-inside: |
+          function $F(..., $T $REQ, ...) { ... }
+      - pattern-inside: |
+          function (..., $T $REQ, ...) { ... }
+    - metavariable-regex:
+        metavariable: $T
+        regex: ^\\?([\w\\]*\\)?(ServerRequestInterface|Request|RequestInterface|ServerRequest)$
+- id: slim.exit-in-handler
+  languages: [php]
+  severity: WARNING
+  message: >-
+    exit or die inside a Slim handler. The rest of the middleware chain, the
+    error handler and the response emitter never run, so headers, logging and
+    cleanup are skipped. Return a response instead.
+  patterns:
+    - pattern-either:
+      - pattern: exit
+      - pattern: exit(...)
+      - pattern: die
+      - pattern: die(...)
+    - pattern-either:
+      - pattern-inside: |
+          function $F(..., $T $REQ, ...) { ... }
+      - pattern-inside: |
+          function (..., $T $REQ, ...) { ... }
+    - metavariable-regex:
+        metavariable: $T
+        regex: ^\\?([\w\\]*\\)?(ServerRequestInterface|Request|RequestInterface|ServerRequest)$
+- id: slim.session-start-in-handler
+  languages: [php]
+  severity: INFO
+  message: >-
+    session_start() inside a Slim handler. Start the session once, in a
+    middleware, so every route gets the same session handling.
+  patterns:
+    - pattern: session_start(...)
+    - pattern-either:
+      - pattern-inside: |
+          function $F(..., $T $REQ, ...) { ... }
+      - pattern-inside: |
+          function (..., $T $REQ, ...) { ... }
+    - metavariable-regex:
+        metavariable: $T
+        regex: ^\\?([\w\\]*\\)?(ServerRequestInterface|Request|RequestInterface|ServerRequest)$
+
+# ---- responses --------------------------------------------------------------
+- id: slim.json-entities-decoded
+  languages: [php]
+  severity: WARNING
+  message: >-
+    html_entity_decode() over json_encode() output turns encoded entities back
+    into raw <, > and &. If the response goes out as text/html (the default
+    when no Content-Type is set), data in it can run as script. Write the
+    json_encode() output as it is, with Content-Type: application/json.
+  pattern-either:
+    - pattern: html_entity_decode(json_encode(...), ...)
+    - pattern: htmlspecialchars_decode(json_encode(...), ...)

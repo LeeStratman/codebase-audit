@@ -1,0 +1,53 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "dashboard-bugrisk",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open",
+        "--port",
+        "8777"
+      ],
+      "port": 8777
+    },
+    {
+      "name": "dashboard-web",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open",
+        "--port",
+        "8788"
+      ],
+      "port": 8788
+    },
+    {
+      "name": "dashboard-practices",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open",
+        "--port",
+        "8799"
+      ],
+      "port": 8799
+    },
+    {
+      "name": "dashboard-trend",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open",
+        "--port",
+        "8811"
+      ],
+      "port": 8811
+    }
+  ]
+}

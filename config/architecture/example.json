@@ -1,0 +1,30 @@
+{
+	"include": ["example-plugin.php", "includes/**/*.php", "src/**/*.{ts,tsx}"],
+	"exclude": ["src/types/**"],
+	"entryPoints": ["Plugin::uninstall", "Cron::run"],
+	"compositionRoots": ["Plugin"],
+	"modules": {
+		"depth": 2,
+		"by": "namespace",
+		"groups": []
+	},
+	"rules": [
+		{
+			"id": "domain-has-no-ui",
+			"from": "Domain",
+			"mustNotDependOn": ["Admin", "REST"],
+			"description": "the domain decides and stores; admin and REST render and read the request"
+		}
+	],
+	"mmi": {
+		"domainModules": [
+			{ "name": "Orders", "include": ["includes/domain/orders/**"] },
+			{ "name": "Billing", "include": ["includes/domain/billing/**"] }
+		],
+		"layers": [
+			{ "name": "Browser UI", "include": ["src/**"] },
+			{ "name": "Surfaces", "include": ["includes/admin/**", "includes/rest/**"] },
+			{ "name": "Domain", "include": ["includes/domain/**"] }
+		]
+	}
+}

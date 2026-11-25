@@ -1,0 +1,197 @@
+# Logging and error-handling rules for the audit's `logging` step (lib/audit.py).
+#
+# Two kinds of rule:
+#   logging.site.*  every log call, by kind. Counted to show how a repo logs
+#                   (bare error_log, a PSR-3 logger, console.*); never findings.
+#   everything else a finding: what a log or the page could leak, debug output
+#                   left in, errors shown to visitors, and errors dropped.
+#
+# The sensitive-data rules are taint rules: a superglobal, or a variable,
+# array key or property named like a credential or personal identifier, that
+# reaches a log call through any chain of assignments and string building.
+# They find a name, not a value, so a hit is a lead to read, not proof.
+
+rules:
+# ---- inventory: how the code logs ------------------------------------------
+- id: logging.site.error_log
+  languages: [php]
+  severity: INFO
+  message: error_log
+  pattern-either:
+    - pattern: error_log(...)
+    - pattern: trigger_error(...)
+    - pattern: user_error(...)
+    - pattern: syslog(...)
+- id: logging.site.logger
+  languages: [php]
+  severity: INFO
+  message: PSR-3 / WooCommerce / Monolog logger
+  patterns:
+    - pattern-either:
+      - pattern: $L->$M(...)
+      - pattern: $C::$M(...)
+    - metavariable-regex:
+        metavariable: $M
+        regex: ^(debug|info|notice|warning|error|critical|alert|emergency)$
+    - metavariable-regex:
+        metavariable: $L
+        regex: (?i).*log
+- id: logging.site.console
+  languages: [javascript, typescript]
+  severity: INFO
+  message: console
+  pattern-either:
+    - pattern: console.log(...)
+    - pattern: console.debug(...)
+    - pattern: console.info(...)
+    - pattern: console.warn(...)
+    - pattern: console.error(...)
+    - pattern: console.dir(...)
+    - pattern: console.table(...)
+
+# ---- what a log could leak --------------------------------------------------
+- id: logging.sensitive-data-in-log
+  languages: [php]
+  severity: WARNING
+  message: >-
+    Request data or a credential/personal-data field reaches a log call. Logs
+    are kept, copied and read by more people than the database; log an ID or
+    an outcome instead.
+  mode: taint
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_GET
+      - pattern: $_COOKIE
+      - pattern: $_FILES
+      - pattern: getallheaders()
+      - pattern: $_SERVER['HTTP_AUTHORIZATION']
+      - pattern: $_SERVER['PHP_AUTH_PW']
+      - pattern: file_get_contents('php://input')
+    - patterns:
+      - pattern: $V
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i)^\$\w*(passw|passwd|pwd\b|secret|token|api_?key|apikey|auth_?key|private_?key|cookie|session_?id|card_?(num|no)|cc_?num|cvv|cvc|ssn|social_sec|routing|acct_?num|account_?num|iban|date_?of_?birth|\bdob\b|birth_?date)
+    - patterns:
+      - pattern: $A[$K]
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^['"]\w*(passw|passwd|pwd|secret|token|api_?key|apikey|auth_?key|private_?key|card_?(num|no)|cc_?num|cvv|cvc|ssn|routing|acct_?num|account_?num|iban|date_?of_?birth|dob|birth_?date)\w*['"]$
+    - patterns:
+      - pattern: $O->$P
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^\w*(passw|passwd|secret|token|api_?key|apikey|private_?key|card_?(num|no)|cvv|ssn|routing|account_?num|iban)\w*$
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: empty(...)
+      - pattern: isset(...)
+      - pattern: count(...)
+      - pattern: strlen(...)
+      - pattern: is_wp_error(...)
+      - pattern: (bool) $X
+      - pattern: md5(...)
+      - pattern: hash(...)
+      - pattern: wp_hash(...)
+  pattern-sinks:
+    - pattern-either:
+      - pattern: error_log(...)
+      - pattern: trigger_error(...)
+      - pattern: user_error(...)
+      - pattern: syslog($P, ...)
+      - patterns:
+        - pattern-either:
+          - pattern: $L->$M(...)
+          - pattern: $C::$M(...)
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(debug|info|notice|warning|error|critical|alert|emergency|log)$
+        - metavariable-regex:
+            metavariable: $L
+            regex: (?i).*log
+- id: logging.sensitive-data-in-console
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    A credential or personal-data field reaches console output, which anyone
+    with the browser's dev tools (or a log shipper on the server) can read.
+  mode: taint
+  pattern-sources:
+    - patterns:
+      - pattern: $V
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i)^\w*(passw|passwd|secret|token|api_?key|apikey|private_?key|card_?(num|no)|cvv|cvc|ssn|routing|account_?num|iban)\w*$
+    - patterns:
+      - pattern: $O.$P
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^\w*(passw|passwd|secret|token|api_?key|apikey|private_?key|card_?(num|no)|cvv|cvc|ssn|routing|account_?num|iban)\w*$
+  pattern-sinks:
+    - pattern-either:
+      - pattern: console.$M(...)
+- id: logging.structure-dump-in-log
+  languages: [php]
+  severity: INFO
+  message: >-
+    Logs a whole array or object. Every field goes to the log, including any
+    added later; log the fields you need.
+  pattern-either:
+    - pattern: error_log(<... print_r(...) ...>, ...)
+    - pattern: error_log(<... var_export(...) ...>, ...)
+    - pattern: error_log(<... json_encode(...) ...>, ...)
+    - pattern: error_log(<... wp_json_encode(...) ...>, ...)
+    - pattern: error_log(<... serialize(...) ...>, ...)
+
+# ---- debug output and error display -----------------------------------------
+- id: logging.debug-output
+  languages: [php]
+  severity: WARNING
+  message: >-
+    Debug output written straight to the page. Visitors can see it, and it
+    can show internal data and file paths.
+  pattern-either:
+    - pattern: var_dump(...)
+    - pattern: debug_zval_dump(...)
+    - pattern: debug_print_backtrace(...)
+    - pattern: phpinfo(...)
+    - pattern: print_r($X)
+    - pattern: print_r($X, false)
+    - pattern: var_export($X)
+    - pattern: var_export($X, false)
+- id: logging.display-errors-on
+  languages: [php]
+  severity: WARNING
+  message: >-
+    Turns on showing PHP errors in the page. Error text reveals file paths,
+    queries and sometimes data; production should log errors, not show them.
+  pattern-either:
+    - patterns:
+      - pattern: ini_set('display_errors', $V)
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i)^['"]?(1|on|true|stdout|stderr)['"]?$
+    - pattern: define('WP_DEBUG_DISPLAY', true)
+    # WP_DEBUG_DISPLAY defaults to true, so WP_DEBUG on its own shows errors.
+    - pattern: define('WP_DEBUG', true)
+- id: logging.swallowed-exception
+  languages: [php]
+  severity: INFO
+  message: >-
+    An empty catch block: the error is dropped with no log and no handling,
+    so a failure here is invisible in production.
+  pattern: |
+    try { ... } catch ($T $E) {}
+- id: logging.swallowed-exception-js
+  languages: [javascript, typescript]
+  severity: INFO
+  message: >-
+    An empty catch block: the error is dropped with no log and no handling,
+    so a failure here is invisible in production.
+  pattern-either:
+    - pattern: |
+        try { ... } catch ($E) {}
+    - pattern: |
+        try { ... } catch {}

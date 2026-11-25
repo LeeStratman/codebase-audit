@@ -1,0 +1,26 @@
+/vendor/
+/node_modules/
+/.venv/
+/work/
+# Audit reports stay on this machine: they name contributors (with email
+# addresses), list security findings and say which files held secrets.
+/reports/
+__pycache__/
+# Contributor pipeline output: per-person data, never committed.
+/data/
+/tools/js-lint/node_modules/
+/tools/lighthouse/node_modules/
+/tools/a11y/node_modules/
+# Names contributors and their addresses; config/mailmap.example shows the format.
+/config/mailmap
+# Your own setup: which repositories to audit and how. Each has an example
+# beside it (targets.example.json, config/architecture/example.json, and the
+# generic config/contributors.json and config/gitleaks.toml it extends).
+/targets.json
+/config/architecture/*.json
+!/config/architecture/example.json
+/config/contributors.local.json
+/config/gitleaks.local.toml
+# AI working notes for this machine's projects.
+/.lattice/
+/tools/application-viewer/.lattice/

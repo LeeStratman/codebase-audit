@@ -1,0 +1,8 @@
+# The default PHPStan base for every target. The audit adds paths, PHP version,
+# stubs and levels. Set php.phpstan_base in targets.json to use your own.
+includes:
+    # WordPress core stubs and WordPress-aware rules. Relative to this file.
+    - ../../vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+    level: 6

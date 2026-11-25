@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Install the audit's tools locally (nothing global except gitleaks via brew).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+composer install --no-interaction
+
+python3 -m venv .venv
+.venv/bin/pip install --quiet --upgrade -r requirements.txt
+
+# semgrep fetches its rules from semgrep.dev through Python's TLS stack, which
+# ignores the macOS keychain. On a network with a TLS-inspecting proxy that
+# fails verification, so hand it the system's trusted roots (the same set the
+# OS already trusts, no more).
+security find-certificate -a -p \
+    /System/Library/Keychains/SystemRootCertificates.keychain \
+    /Library/Keychains/System.keychain > .venv/system-ca.pem 2>/dev/null || true
+
+# ESLint with the audit's neutral rule set. Falls back to the local npm cache
+# when the registry can't be reached (e.g. blocked by a proxy).
+(cd tools/js-lint && { npm install --no-audit --no-fund || npm install --offline --no-audit --no-fund; }) || echo "ESLint not installed: the js_lint step will be skipped"
+
+# Lighthouse for the web step (runs on the installed Google Chrome, headless).
+(cd tools/lighthouse && npm install --no-audit --no-fund) || echo "Lighthouse not installed: the web step will be skipped"
+
+# Playwright + axe-core for the a11y crawl, on the installed Chrome (no browser download).
+(cd tools/a11y && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund) || echo "Playwright not installed: the a11y step will be skipped"
+
+# application-viewer for the architecture step (tools/application-viewer, Node 24+).
+# Set APPLICATION_VIEWER to use a build somewhere else instead.
+viewer="${APPLICATION_VIEWER:-tools/application-viewer}"
+node_major=$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || true)
+if [ "${node_major:-0}" -lt 24 ]; then
+  echo "application-viewer needs Node 24+ (found ${node_major:-none}): the architecture step will be skipped"
+else
+  (cd "$viewer" && npm install --no-audit --no-fund && npm run build) \
+    || echo "application-viewer not built at $viewer: the architecture step will be skipped"
+fi
+
+command -v gitleaks >/dev/null || brew install gitleaks
+
+echo "Setup complete. Run: bin/audit <target>"

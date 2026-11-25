@@ -1,0 +1,3 @@
+lizard>=1.17
+semgrep>=1.90
+ruamel.yaml>=0.18

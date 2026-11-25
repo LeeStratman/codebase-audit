@@ -1,0 +1,39 @@
+{
+ "_note": "Modularity Maturity Index (Lilienthal). bands are the bounds for scores 1-10: higher_better scores how many bounds the value is above, lower_better how many it is below. Limits are this audit's starting values, to calibrate. min_boundary_references: a violation share (1.2.1, 2.1.1, 2.1.2, 3.2) is taken of at least this many references, so a few stray references in a small graph don't read as 100%.",
+ "limits": {
+  "large_class_lines": 300,
+  "large_method_lines": 50,
+  "large_package_units": 20,
+  "high_ccn": 10,
+  "min_boundary_references": 50
+ },
+ "weights": {
+  "modularity": 45, "hierarchy": 30, "patterns": 25,
+  "1.1": 25, "1.2": 10, "1.3": 10,
+  "2.1": 15, "2.2": 15
+ },
+ "criteria": [
+  {"id": "1.1.1", "title": "Code allocated to domain modules", "category": "modularity", "subcategory": "1.1", "source": "measured", "unit": "%", "direction": "higher_better", "bands": [54, 58, 62, 66, 70, 74, 78, 82, 86, 90]},
+  {"id": "1.1.2", "title": "Code allocated to technical layers", "category": "modularity", "subcategory": "1.1", "source": "measured", "unit": "%", "direction": "higher_better", "bands": [75, 77.5, 80, 82.5, 85, 87.5, 90, 92.5, 95, 97.5]},
+  {"id": "1.1.3", "title": "Size balance of domain modules", "category": "modularity", "subcategory": "1.1", "source": "measured", "unit": "ratio", "direction": "lower_better", "bands": [7.5, 5, 3.5, 2.5, 2, 1.5, 1.1, 0.85, 0.65, 0.5]},
+  {"id": "1.1.4", "title": "Size balance of technical layers", "category": "modularity", "subcategory": "1.1", "source": "measured", "unit": "ratio", "direction": "lower_better", "bands": [16.5, 11, 7.5, 5, 3.5, 2.5, 2, 1.5, 1.1, 0.85]},
+  {"id": "1.1.5", "title": "Modules, layers, packages and classes have clear responsibilities", "category": "modularity", "subcategory": "1.1", "source": "judgment", "unit": "verdict", "direction": "higher_better", "bands": []},
+  {"id": "1.1.6", "title": "Layers and domain modules are visible in packages, namespaces or projects", "category": "modularity", "subcategory": "1.1", "source": "judgment", "unit": "verdict", "direction": "higher_better", "bands": []},
+  {"id": "1.2.1", "title": "References that bypass a module's interface", "category": "modularity", "subcategory": "1.2", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]},
+  {"id": "1.2.2", "title": "Interfaces are visible in packages, namespaces or projects", "category": "modularity", "subcategory": "1.2", "source": "judgment", "unit": "verdict", "direction": "higher_better", "bands": []},
+  {"id": "1.3.1", "title": "Code in large classes", "category": "modularity", "subcategory": "1.3", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [23, 18, 13.5, 10.5, 8, 6, 4.75, 3.5, 2.75, 2]},
+  {"id": "1.3.2", "title": "Code in large methods", "category": "modularity", "subcategory": "1.3", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [23, 18, 13.5, 10.5, 8, 6, 4.75, 3.5, 2.75, 2]},
+  {"id": "1.3.3", "title": "Classes in large packages", "category": "modularity", "subcategory": "1.3", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [23, 18, 13.5, 10.5, 8, 6, 4.75, 3.5, 2.75, 2]},
+  {"id": "1.3.4", "title": "Methods with high cyclomatic complexity", "category": "modularity", "subcategory": "1.3", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [3.6, 2.6, 1.9, 1.4, 1, 0.75, 0.5, 0.4, 0.3, 0.2]},
+  {"id": "2.1.1", "title": "References that break the technical layering", "category": "hierarchy", "subcategory": "2.1", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]},
+  {"id": "2.1.2", "title": "References that break the layering of domain modules", "category": "hierarchy", "subcategory": "2.1", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [14, 9.6, 6.5, 4.5, 3.2, 2.25, 1.5, 1.1, 0.75, 0.5]},
+  {"id": "2.2.1", "title": "Classes in cycles", "category": "hierarchy", "subcategory": "2.2", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [25, 22.5, 20, 17.5, 15, 12.5, 10, 7.5, 5, 2.5]},
+  {"id": "2.2.2", "title": "Packages in cycles", "category": "hierarchy", "subcategory": "2.2", "source": "measured", "unit": "%", "direction": "lower_better", "bands": [50, 45, 40, 35, 30, 25, 20, 15, 10, 5]},
+  {"id": "2.2.3", "title": "Classes in the largest cycle", "category": "hierarchy", "subcategory": "2.2", "source": "measured", "unit": "count", "direction": "lower_better", "bands": [106, 82, 62, 48, 37, 29, 22, 17, 13, 10]},
+  {"id": "2.2.4", "title": "Packages in the largest cycle", "category": "hierarchy", "subcategory": "2.2", "source": "measured", "unit": "count", "direction": "lower_better", "bands": [37, 30, 24, 19, 15, 12, 10, 8, 6, 5]},
+  {"id": "3.1", "title": "Code allocated to patterns", "category": "patterns", "subcategory": null, "source": "measured", "unit": "%", "direction": "higher_better", "bands": [54.5, 59, 63.5, 68, 72.5, 77, 81.5, 86, 90.5, 95]},
+  {"id": "3.2", "title": "References that break the pattern order", "category": "patterns", "subcategory": null, "source": "measured", "unit": "%", "direction": "lower_better", "bands": [7.5, 5, 3.5, 2.5, 2, 1.5, 1.1, 0.85, 0.65, 0.5]},
+  {"id": "3.3", "title": "Patterns are named explicitly (class names, inheritance, annotations)", "category": "patterns", "subcategory": null, "source": "judgment", "unit": "verdict", "direction": "higher_better", "bands": []},
+  {"id": "3.4", "title": "Domain and technical code are kept apart (DDD, Quasar, Hexagonal)", "category": "patterns", "subcategory": null, "source": "judgment", "unit": "verdict", "direction": "higher_better", "bands": []}
+ ]
+}

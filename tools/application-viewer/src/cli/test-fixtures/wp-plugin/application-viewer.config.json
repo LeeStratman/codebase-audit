@@ -1,0 +1,13 @@
+{
+  "modules": { "depth": 2, "groups": [] },
+  "rules": [
+    { "id": "templates-use-api-only", "from": "templates", "mustNotDependOn": ["inc/pricing"] }
+  ],
+  "entryPoints": ["my-plugin.php", "templates/**", "blocks/*/index.js", "blocks/*/view.js"],
+  "system": {
+    "externalSystems": [
+      { "name": "Shop Hub", "description": "Staff app that reads orders", "calls": ["shop/v1/hub/**"] }
+    ]
+  },
+  "output": "reports/map.html"
+}

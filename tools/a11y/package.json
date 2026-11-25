@@ -1,0 +1,10 @@
+{
+  "name": "codebase-audit-a11y",
+  "private": true,
+  "type": "module",
+  "description": "Playwright + axe-core crawl of each target's live site for the audit's a11y step. Uses the installed Google Chrome; no browser download.",
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.0",
+    "playwright": "1.56.1"
+  }
+}

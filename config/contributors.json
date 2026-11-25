@@ -1,0 +1,135 @@
+{
+  "jira": {
+    "_doc": "Set these in config/contributors.local.json (git-ignored). projects: Jira project keys commits mention (e.g. ABC-123); empty skips Jira. story_points_field: the custom field holding story points, or null. client_lib: a folder with an atlassian_common module providing make_api(load_credentials()) for read-only Jira calls. test_case_project: a test-management project whose done issues count per person, or null. production_bugs.bug_projects: projects whose Bug issues are production bugs (empty: any project); change_request_project: the change-request project whose likely_rfc_types count as likely bugs.",
+    "projects": [],
+    "story_points_field": null,
+    "client_lib": null,
+    "test_case_project": null
+  },
+  "integration_branches": [
+    "main",
+    "master",
+    "development",
+    "develop",
+    "dev",
+    "test",
+    "stage",
+    "staging",
+    "production",
+    "prod",
+    "HEAD"
+  ],
+  "production_bugs": {
+    "confirmed_label": "production-defect",
+    "candidate_labels": [],
+    "candidate_summary_words": [
+      "bug",
+      "broken",
+      "not working",
+      "doesn't work",
+      "does not work"
+    ],
+    "likely_rfc_types": [],
+    "never_counted_projects": [],
+    "change_request_project": null,
+    "bug_projects": []
+  },
+  "szz": {
+    "bulk_commit_files": 50,
+    "bulk_commit_lines": 5000,
+    "max_fix_files": 15,
+    "noise_subject": "\\b(reformat|format(ting)?|prettier|phpcbf|lint(ing)?|whitespace|indent(ation)?|rename|move[sd]?)\\b",
+    "skip_paths": "(^|/)(vendor|node_modules|build|dist)/|\\.(lock|min\\.js|min\\.css|map|svg|png|jpe?g|gif|woff2?|ttf|eot)$|(^|/)(package-lock\\.json|composer\\.lock|yarn\\.lock)$"
+  },
+  "people": {
+    "inactive_after_days": 180
+  },
+  "grades": {
+    "_doc": "Report card by author (lib/contrib/grades.py, dashboard). A rate is graded only when the person owns at least min_lines of the code it is measured against (PHP, JS/TS, or both), and complexity only with min_functions functions.",
+    "min_lines": 500,
+    "min_functions": 10
+  },
+  "quality": {
+    "_doc": "Clean-code rule set and weights (spec open question). Formatting and doc-comment sniffs weigh 0: style is not quality.",
+    "weights": {
+      "correctness_security": 3,
+      "maintainability": 2,
+      "conventions": 1,
+      "excluded": 0
+    },
+    "phpcs_category_tier": {
+      "security": "correctness_security",
+      "php-compat": "correctness_security",
+      "db-performance": "conventions",
+      "naming": "conventions",
+      "i18n": "conventions",
+      "other": "conventions",
+      "docs": "excluded",
+      "formatting": "excluded"
+    },
+    "phpstan_level": 6,
+    "phpstan_ignore_identifiers": [
+      "class.notFound",
+      "function.notFound",
+      "constant.notFound",
+      "interface.notFound",
+      "trait.notFound",
+      "class.noParent"
+    ],
+    "semgrep_severity_tier": {
+      "ERROR": "correctness_security",
+      "WARNING": "correctness_security",
+      "INFO": "conventions"
+    },
+    "complexity_max_ccn": 15,
+    "function_max_nloc": 80,
+    "duplicate_min_lines": 10,
+    "min_lines_for_rate": 2000,
+    "delta_months": 24,
+    "delta_max_files": 40,
+    "eslint_type_tier": {
+      "problem": "correctness_security",
+      "suggestion": "conventions",
+      "layout": "excluded"
+    },
+    "eslint_rule_tier": {
+      "no-unused-vars": "maintainability",
+      "@typescript-eslint/no-unused-vars": "maintainability",
+      "no-empty": "maintainability",
+      "@typescript-eslint/no-explicit-any": "conventions"
+    },
+    "phpstan_delta_ignore_identifiers": [
+      "method.notFound",
+      "staticMethod.notFound",
+      "attribute.notFound",
+      "property.notFound",
+      "staticProperty.notFound",
+      "classConstant.notFound",
+      "constant.notFound",
+      "function.notFound",
+      "class.notFound",
+      "interface.notFound",
+      "trait.notFound",
+      "class.noParent",
+      "new.notFound",
+      "argument.unknown",
+      "parameter.notFound"
+    ],
+    "phpcs_excluded_sniffs": [
+      "Generic.Files.LineLength",
+      "Squiz.Commenting",
+      "Generic.Commenting",
+      "WordPress.Files.FileName"
+    ]
+  },
+  "rework": {
+    "_doc": "Lines a commit changes or deletes that were written less than rework_days earlier (own rework), or less than cleanup_days earlier by someone else (cleanup of another person's change).",
+    "window_months": 12,
+    "rework_days": 21,
+    "cleanup_days": 90
+  },
+  "releases": {
+    "_doc": "A release is a day of changes landing on the production branch. A release 'failed' when SZZ traces a counted production bug to it.",
+    "window_months": 12
+  }
+}
