@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -461,7 +463,30 @@ def logging_checks(ctx, m):
 
 
 def run_practices(ctx):
-    src = ctx.src
+    """The delivery and engineering-practice checklist for one exported target."""
+    ci = Pipelines(ci_systems(ctx.src), production_branch(ctx.cfg))
+    m = manifests(ctx)
+    files = list(walk(ctx.src, ctx.exclude))
+    checks = [
+        *delivery_checks(ci),
+        lockfile_check(ctx, m),
+        runtime_check(ctx, m),
+        committed_deps_check(ctx, m),
+        env_check(ctx, m, files),
+        readme_check(ctx.src),
+        *developer_checks(ctx, m),
+        *logging_checks(ctx, m),
+    ]
+    return practices_result(ci, checks)
+
+
+# ─── CI pipelines ───────────────────────────────────────────────────────────
+
+OTHER_CI_FILES = (".gitlab-ci.yml", "Jenkinsfile", ".circleci/config.yml", "azure-pipelines.yml", "amplify.yml", "buddy.yml")
+
+
+def ci_systems(src):
+    """Each CI system configured in the repository, with its pipelines where this audit can parse them."""
     resolver = Resolver(src)
     systems = []
     if (src / "bitbucket-pipelines.yml").is_file():
@@ -470,168 +495,278 @@ def run_practices(ctx):
         systems.append(github(src, resolver))
     if (src / "netlify.toml").is_file():
         systems.append(netlify(src, resolver))
-    for other in (".gitlab-ci.yml", "Jenkinsfile", ".circleci/config.yml", "azure-pipelines.yml", "amplify.yml", "buddy.yml"):
-        if (src / other).exists():
-            systems.append({"system": other, "file": other, "pipelines": [], "note": "present; this audit doesn't parse it"})
+    systems += [{"system": other, "file": other, "pipelines": [], "note": "present; this audit doesn't parse it"}
+                for other in OTHER_CI_FILES if (src / other).exists()]
+    return systems
 
-    pipes = [p for s in systems for p in s.get("pipelines", []) if "error" not in p]
-    auto = [p for p in pipes if p.get("automatic")]
-    on_change = [p for p in auto if p["kind"] in ("default", "pull-requests") or p.get("pull_requests")
-                 or (p["kind"] == "github" and not p.get("pattern"))]
-    checks_auto = sorted({c for p in auto for c in p["checks"]})
-    checks_on_change = sorted({c for p in on_change for c in p["checks"]})
 
-    def evidence_for(kind):
-        for p in auto:
+def production_branch(cfg):
+    return (cfg.get("production_ref") or cfg.get("ref") or "origin/main").removeprefix("origin/")
+
+
+def runs_on_change(pipeline):
+    """Runs on every push or pull request, not only on named deploy branches."""
+    return (pipeline["kind"] in ("default", "pull-requests") or pipeline.get("pull_requests")
+            or (pipeline["kind"] == "github" and not pipeline.get("pattern")))
+
+
+@dataclass
+class Pipelines:
+    """The parsed pipelines of every CI system, and what they say about checks and the production deploy."""
+    systems: list
+    production_branch: str
+
+    @cached_property
+    def parsed(self):
+        return [p for s in self.systems for p in s.get("pipelines", []) if "error" not in p]
+
+    @cached_property
+    def automatic(self):
+        return [p for p in self.parsed if p.get("automatic")]
+
+    @cached_property
+    def on_change(self):
+        return [p for p in self.automatic if runs_on_change(p)]
+
+    @cached_property
+    def checks_automatic(self):
+        return sorted({c for p in self.automatic for c in p["checks"]})
+
+    @cached_property
+    def checks_on_change(self):
+        return sorted({c for p in self.on_change for c in p["checks"]})
+
+    @cached_property
+    def checks_on_pull_requests(self):
+        return sorted({c for p in self.automatic if p["kind"] == "pull-requests" or p.get("pull_requests")
+                       for c in p["checks"]})
+
+    @cached_property
+    def any_deploy(self):
+        return any(p["deploys"] for p in self.parsed)
+
+    @cached_property
+    def production(self):
+        """The automatic pipeline that deploys the production branch, or None."""
+        candidates = [p for p in self.automatic if p["deploys"] and p["kind"] in ("branches", "default", "github")
+                      and branch_matches(p["pattern"], self.production_branch)]
+        # Most specific match wins (Bitbucket runs the named branch's pipeline, not default).
+        candidates.sort(key=lambda p: (p["pattern"] is None, p["kind"] == "default"))
+        return candidates[0] if candidates else None
+
+    def evidence_for(self, kind):
+        """The first automatic step found running `kind`, as "trigger → step: command"."""
+        for p in self.automatic:
             for s in p["steps"]:
                 if kind in s["evidence"]:
                     return f"{p['trigger']} → {s['name']}: {s['evidence'][kind]}"
         return None
 
-    prod_branch = (ctx.cfg.get("production_ref") or ctx.cfg.get("ref") or "origin/main").removeprefix("origin/")
-    prod = [p for p in auto if p["deploys"] and (p["kind"] in ("branches", "default", "github") and branch_matches(p["pattern"], prod_branch))]
-    # Most specific match wins (Bitbucket runs the named branch's pipeline, not default).
-    prod.sort(key=lambda p: (p["pattern"] is None, p["kind"] == "default"))
-    prod_pipe = prod[0] if prod else None
-    any_deploy = any(p["deploys"] for p in pipes)
-    pr_checks = sorted({c for p in auto if p["kind"] == "pull-requests" or p.get("pull_requests") for c in p["checks"]})
+    @cached_property
+    def gate(self):
+        """(ok, evidence): whether the production deploy waits on checks."""
+        prod = self.production
+        if prod is None:
+            return None, ("deploys, but not from the production branch " + self.production_branch if self.any_deploy
+                          else "no deploy step found in CI")
+        if prod["deploy_gated"]:
+            return True, f"{prod['trigger']}: {', '.join(prod['checks'])} run before the deploy step"
+        if self.checks_on_pull_requests:
+            return True, (f"{prod['trigger']} deploys without checks, but pull requests run "
+                          f"{', '.join(self.checks_on_pull_requests)}. Only gated if Bitbucket's merge checks require "
+                          "a passing build, which this audit can't see.")
+        return False, f"{prod['trigger']} deploys with no lint, static analysis or tests before it"
 
-    if prod_pipe is None:
-        gate_ok, gate_ev = None, ("deploys, but not from the production branch " + prod_branch if any_deploy
-                                  else "no deploy step found in CI")
-    elif prod_pipe["deploy_gated"]:
-        gate_ok, gate_ev = True, f"{prod_pipe['trigger']}: {', '.join(prod_pipe['checks'])} run before the deploy step"
-    elif pr_checks:
-        gate_ok, gate_ev = True, (f"{prod_pipe['trigger']} deploys without checks, but pull requests run "
-                                  f"{', '.join(pr_checks)}. Only gated if Bitbucket's merge checks require a passing build, "
-                                  "which this audit can't see.")
-    else:
-        gate_ok, gate_ev = False, f"{prod_pipe['trigger']} deploys with no lint, static analysis or tests before it"
 
-    m = manifests(ctx)
-    lock_missing, lock_present = [], []
-    for f in m["composer.json"]:
-        (lock_present if (f.parent / "composer.lock").is_file() else lock_missing).append(ctx.rel(f))
-    for f in m["package.json"]:
-        has = any((f.parent / n).is_file() for n in ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-shrinkwrap.json"))
-        (lock_present if has else lock_missing).append(ctx.rel(f))
+# (kind, label, evidence when missing, why) for the checks CI should run on its own.
+CI_CHECK_KINDS = [
+    ("lint", "CI runs a linter or coding standard", "no phpcs, eslint, stylelint or similar in an automatic pipeline",
+     "Catches escaping, naming and standards issues before review."),
+    ("static", "CI runs static analysis", "no phpstan, psalm or tsc in an automatic pipeline",
+     "Type errors and impossible conditions found without running the code."),
+    ("tests", "CI runs automated tests", "no phpunit, jest, playwright or similar in an automatic pipeline",
+     "The only check that shows the code still does what it should."),
+]
 
-    committed_deps = []
-    for f in m["composer.json"]:
-        comp = load_json(f) or {}
-        vdir = (comp.get("config") or {}).get("vendor-dir", "vendor")
-        if (comp.get("require") or comp.get("require-dev")) and (f.parent / vdir).is_dir():
-            committed_deps.append(ctx.rel(f.parent / vdir))
-    for f in m["package.json"]:
-        if (f.parent / "node_modules").is_dir():
-            committed_deps.append(ctx.rel(f.parent / "node_modules"))
 
-    php_pin, node_pin = [], []
-    for f in m["composer.json"]:
-        comp = load_json(f) or {}
-        if (comp.get("require") or {}).get("php") or ((comp.get("config") or {}).get("platform") or {}).get("php"):
-            php_pin.append(ctx.rel(f))
-    for f in m["package.json"]:
-        pkg = load_json(f) or {}
-        if (pkg.get("engines") or {}).get("node") or (pkg.get("volta") or {}).get("node"):
-            node_pin.append(ctx.rel(f))
-    for name in (".nvmrc", ".node-version", ".tool-versions"):
-        for d in {src} | {f.parent for f in m["package.json"]}:
-            if (d / name).is_file():
-                node_pin.append(ctx.rel(d / name))
-    has_php = any(f.suffix == ".php" for f in ctx.prod_files)
-    has_node = bool(m["package.json"])
-    pin_parts = []
-    if has_php:
-        pin_parts.append(("PHP", php_pin))
-    if has_node:
-        pin_parts.append(("Node", node_pin))
-
-    gi_text = "\n".join(p.read_text(errors="replace") for p in walk(src, ctx.exclude) if p.name == ".gitignore")
-    env_files = sorted(ctx.rel(p) for p in walk(src, ctx.exclude)
-                       if p.name.startswith(".env") and not ENV_EXAMPLE_RE.search(p.name)) if ctx.is_git else []
-    env_ignored = bool(ENV_IGNORE_RE.search(gi_text))
-    # Only a project that reads .env files needs them ignored: one with an
-    # example file beside its code, or a dotenv library.
-    env_examples = [p for p in walk(src, ctx.exclude) if p.name.startswith(".env") and ENV_EXAMPLE_RE.search(p.name)]
-    dotenv_dep = any(re.search(r'"(vlucas/phpdotenv|symfony/dotenv|dotenv|dotenv-webpack|gatsby-plugin-env-variables)"',
-                               f.read_text(errors="replace")) for f in m["composer.json"] + m["package.json"])
-    uses_env = bool(env_files or env_examples or dotenv_dep)
-    if env_files:
-        env_ok, env_ev = False, "committed: " + ", ".join(env_files[:5])
-    elif uses_env:
-        env_ok = env_ignored
-        env_ev = ".gitignore covers .env" if env_ignored else (
-            "uses .env files, but .gitignore doesn't list .env" if gi_text else "uses .env files, but there's no .gitignore")
-    else:
-        env_ok, env_ev = None, "no .env files or dotenv library"
-
-    readme = next((src / n for n in ("README.md", "README.markdown", "README.txt", "README", "readme.md", "Readme.md")
-                   if (src / n).is_file()), None)
-    readme_text = readme.read_text(errors="replace") if readme else ""
-    readme_setup = bool(SETUP_RE.search(readme_text)) or bool(re.search(r"```(sh|bash|shell|console)?\s*\n.*\b(npm|composer|make|docker|wp|yarn) ", readme_text))
-
-    def exists(*names):
-        return [n for n in names if (src / n).exists()]
-
-    hooks = exists(".husky", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", "captainhook.json", "grumphp.yml", ".githooks")
-    for f in m["package.json"]:
-        pkg = load_json(f) or {}
-        if pkg.get("husky") or pkg.get("lint-staged") or pkg.get("simple-git-hooks"):
-            hooks.append(f"{ctx.rel(f)} (git hooks)")
-    standards = exists("phpcs.xml", "phpcs.xml.dist", ".phpcs.xml", ".phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
-                       "psalm.xml", "eslint.config.js", "eslint.config.mjs", ".eslintrc", ".eslintrc.js", ".eslintrc.json",
-                       ".eslintrc.cjs", ".stylelintrc", ".stylelintrc.json", "tsconfig.json", ".prettierrc", "biome.json")
-    for p in ctx.cfg.get("paths", []):
-        d = src / p
-        if d.is_dir():
-            standards += [f"{p}/{n}" for n in ("phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
-                                               "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json")
-                          if (d / n).is_file()]
-    local_env = exists("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", ".wp-env.json",
-                       ".lando.yml", ".ddev", "Makefile", ".devcontainer", "Vagrantfile")
-    ai_context = exists("CLAUDE.md", "AGENTS.md", ".lattice", ".cursorrules", ".github/copilot-instructions.md")
-
-    ci_ok = bool(pipes)
-    checks = [
-        check("ci_config", "Delivery", "CI configuration in the repository", ci_ok,
-              ", ".join(f"{s['system']} ({s['file']})" for s in systems) or "none found",
+def delivery_checks(ci):
+    prod = ci.production
+    gate_ok, gate_ev = ci.gate
+    return [
+        check("ci_config", "Delivery", "CI configuration in the repository", bool(ci.parsed),
+              ", ".join(f"{s['system']} ({s['file']})" for s in ci.systems) or "none found",
               why="Without CI, every check depends on someone remembering to run it."),
-        check("ci_lint", "Delivery", "CI runs a linter or coding standard", "lint" in checks_auto,
-              evidence_for("lint") or "no phpcs, eslint, stylelint or similar in an automatic pipeline",
-              why="Catches escaping, naming and standards issues before review."),
-        check("ci_static", "Delivery", "CI runs static analysis", "static" in checks_auto,
-              evidence_for("static") or "no phpstan, psalm or tsc in an automatic pipeline",
-              why="Type errors and impossible conditions found without running the code."),
-        check("ci_tests", "Delivery", "CI runs automated tests", "tests" in checks_auto,
-              evidence_for("tests") or "no phpunit, jest, playwright or similar in an automatic pipeline",
-              why="The only check that shows the code still does what it should."),
-        check("ci_on_change", "Delivery", "Checks run on every push or pull request", bool(checks_on_change) if ci_ok else False,
-              (", ".join(checks_on_change) + " on " + ", ".join(sorted({p['trigger'] for p in on_change if p['checks']})))
-              if checks_on_change else "checks run only on deploy branches or by hand" if checks_auto else "no automatic checks",
+        *[check(f"ci_{kind}", "Delivery", label, kind in ci.checks_automatic, ci.evidence_for(kind) or missing, why=why)
+          for kind, label, missing, why in CI_CHECK_KINDS],
+        check("ci_on_change", "Delivery", "Checks run on every push or pull request", bool(ci.checks_on_change),
+              on_change_evidence(ci),
               why="Problems found on the branch, before they reach a deploy branch, are cheapest to fix."),
-        check("deploy_automated", "Delivery", f"Production ({prod_branch}) deploys from CI", True if prod_pipe else (None if not any_deploy else False),
-              prod_pipe["trigger"] if prod_pipe else "no automated production deploy found (plugins and libraries usually have none)",
+        check("deploy_automated", "Delivery", f"Production ({ci.production_branch}) deploys from CI",
+              True if prod else (False if ci.any_deploy else None),
+              prod["trigger"] if prod else "no automated production deploy found (plugins and libraries usually have none)",
               graded=False, why="A scripted deploy is repeatable; a hand deploy depends on who does it."),
         check("deploy_gated", "Delivery", "Production deploy waits on checks", gate_ok, gate_ev,
               why="An ungated deploy ships whatever reached the branch, broken or not."),
-        check("ci_security", "Delivery", "CI scans for secrets or vulnerable dependencies", any(p["security_scan"] for p in auto),
-              evidence_for("security") or "no gitleaks, composer/npm audit or similar", graded=False,
+        check("ci_security", "Delivery", "CI scans for secrets or vulnerable dependencies",
+              any(p["security_scan"] for p in ci.automatic),
+              ci.evidence_for("security") or "no gitleaks, composer/npm audit or similar", graded=False,
               why="Leaked keys and known-vulnerable packages caught when they arrive."),
-        check("lockfiles", "Reproducibility", "Every manifest has a lockfile", (not lock_missing) if (lock_missing or lock_present) else None,
-              ("missing beside: " + ", ".join(lock_missing)) if lock_missing else (", ".join(lock_present) or "no composer.json or package.json"),
-              why="Without one, each install can pull different versions than were tested."),
-        check("runtime_pinned", "Reproducibility", "PHP / Node version declared", all(v for _, v in pin_parts) if pin_parts else None,
-              "; ".join(f"{lang}: {', '.join(v) if v else 'not declared'}" for lang, v in pin_parts) or "no PHP or Node code",
-              why="States which runtime the code was written and tested for."),
-        check("deps_not_committed", "Reproducibility", "Dependencies installed at build, not committed", not committed_deps,
-              ("committed: " + ", ".join(committed_deps)) if committed_deps else "no vendor/ or node_modules/ beside a manifest",
-              why="Committed dependencies hide what version is really running and bloat every diff."),
-        check("env_ignored", "Security", ".env files ignored and none committed", env_ok, env_ev,
-              why="A committed .env is a leaked credential."),
-        check("readme_setup", "Documentation", "README explains setup", bool(readme) and readme_setup,
-              (f"{readme.name}: has setup/install instructions" if readme_setup else f"{readme.name}: no setup section or commands") if readme else "no README",
-              why="A new developer should be able to run the project from the README alone."),
+    ]
+
+
+def on_change_evidence(ci):
+    if ci.checks_on_change:
+        triggers = sorted({p["trigger"] for p in ci.on_change if p["checks"]})
+        return ", ".join(ci.checks_on_change) + " on " + ", ".join(triggers)
+    return "checks run only on deploy branches or by hand" if ci.checks_automatic else "no automatic checks"
+
+
+# ─── reproducibility ────────────────────────────────────────────────────────
+
+NPM_LOCKFILES = ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-shrinkwrap.json")
+NODE_VERSION_FILES = (".nvmrc", ".node-version", ".tool-versions")
+
+
+def lockfile_check(ctx, m):
+    present, missing = [], []
+    for f in m["composer.json"]:
+        (present if (f.parent / "composer.lock").is_file() else missing).append(ctx.rel(f))
+    for f in m["package.json"]:
+        has_lock = any((f.parent / n).is_file() for n in NPM_LOCKFILES)
+        (present if has_lock else missing).append(ctx.rel(f))
+    if missing:
+        evidence = "missing beside: " + ", ".join(missing)
+    else:
+        evidence = ", ".join(present) or "no composer.json or package.json"
+    return check("lockfiles", "Reproducibility", "Every manifest has a lockfile",
+                 (not missing) if (missing or present) else None, evidence,
+                 why="Without one, each install can pull different versions than were tested.")
+
+
+def runtime_check(ctx, m):
+    langs = []
+    if any(f.suffix == ".php" for f in ctx.prod_files):
+        langs.append(("PHP", php_pins(ctx, m)))
+    if m["package.json"]:
+        langs.append(("Node", node_pins(ctx, m)))
+    return check("runtime_pinned", "Reproducibility", "PHP / Node version declared",
+                 all(pins for _, pins in langs) if langs else None,
+                 "; ".join(f"{lang}: {', '.join(pins) if pins else 'not declared'}" for lang, pins in langs)
+                 or "no PHP or Node code",
+                 why="States which runtime the code was written and tested for.")
+
+
+def php_pins(ctx, m):
+    """composer.json files that require a PHP version or set the platform's."""
+    pins = []
+    for f in m["composer.json"]:
+        comp = load_json(f) or {}
+        if (comp.get("require") or {}).get("php") or ((comp.get("config") or {}).get("platform") or {}).get("php"):
+            pins.append(ctx.rel(f))
+    return pins
+
+
+def node_pins(ctx, m):
+    """package.json engines or volta entries, then version files at the root or beside a package.json."""
+    pins = []
+    for f in m["package.json"]:
+        pkg = load_json(f) or {}
+        if (pkg.get("engines") or {}).get("node") or (pkg.get("volta") or {}).get("node"):
+            pins.append(ctx.rel(f))
+    for name in NODE_VERSION_FILES:
+        for d in {ctx.src} | {f.parent for f in m["package.json"]}:
+            if (d / name).is_file():
+                pins.append(ctx.rel(d / name))
+    return pins
+
+
+def committed_deps_check(ctx, m):
+    committed = []
+    for f in m["composer.json"]:
+        comp = load_json(f) or {}
+        vendor = (comp.get("config") or {}).get("vendor-dir", "vendor")
+        if (comp.get("require") or comp.get("require-dev")) and (f.parent / vendor).is_dir():
+            committed.append(ctx.rel(f.parent / vendor))
+    for f in m["package.json"]:
+        if (f.parent / "node_modules").is_dir():
+            committed.append(ctx.rel(f.parent / "node_modules"))
+    return check("deps_not_committed", "Reproducibility", "Dependencies installed at build, not committed", not committed,
+                 ("committed: " + ", ".join(committed)) if committed else "no vendor/ or node_modules/ beside a manifest",
+                 why="Committed dependencies hide what version is really running and bloat every diff.")
+
+
+# ─── .env files ─────────────────────────────────────────────────────────────
+
+DOTENV_DEP_RE = re.compile(r'"(vlucas/phpdotenv|symfony/dotenv|dotenv|dotenv-webpack|gatsby-plugin-env-variables)"')
+
+
+def env_check(ctx, m, files):
+    gitignore = "\n".join(p.read_text(errors="replace") for p in files if p.name == ".gitignore")
+    # Without git the copy leaves .env files out, so none can be seen as committed.
+    committed = sorted(ctx.rel(p) for p in files
+                       if p.name.startswith(".env") and not ENV_EXAMPLE_RE.search(p.name)) if ctx.is_git else []
+    ignored = bool(ENV_IGNORE_RE.search(gitignore))
+    if committed:
+        ok, evidence = False, "committed: " + ", ".join(committed[:5])
+    elif reads_env_files(m, files):
+        ok = ignored
+        evidence = ".gitignore covers .env" if ignored else (
+            "uses .env files, but .gitignore doesn't list .env" if gitignore else "uses .env files, but there's no .gitignore")
+    else:
+        ok, evidence = None, "no .env files or dotenv library"
+    return check("env_ignored", "Security", ".env files ignored and none committed", ok, evidence,
+                 why="A committed .env is a leaked credential.")
+
+
+def reads_env_files(m, files):
+    """Only a project that reads .env files needs them ignored: one with an
+    example file beside its code, or a dotenv library."""
+    has_example = any(p.name.startswith(".env") and ENV_EXAMPLE_RE.search(p.name) for p in files)
+    return has_example or any(DOTENV_DEP_RE.search(f.read_text(errors="replace"))
+                              for f in m["composer.json"] + m["package.json"])
+
+
+# ─── documentation and developer experience ─────────────────────────────────
+
+README_NAMES = ("README.md", "README.markdown", "README.txt", "README", "readme.md", "Readme.md")
+SETUP_COMMAND_RE = re.compile(r"```(sh|bash|shell|console)?\s*\n.*\b(npm|composer|make|docker|wp|yarn) ")
+HOOK_FILES = (".husky", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", "captainhook.json", "grumphp.yml",
+              ".githooks")
+STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", ".phpcs.xml", ".phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
+                   "psalm.xml", "eslint.config.js", "eslint.config.mjs", ".eslintrc", ".eslintrc.js", ".eslintrc.json",
+                   ".eslintrc.cjs", ".stylelintrc", ".stylelintrc.json", "tsconfig.json", ".prettierrc", "biome.json")
+# Looked for inside each production path too (a plugin with its own phpcs.xml).
+PATH_STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
+                        "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json")
+LOCAL_ENV_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", ".wp-env.json",
+                   ".lando.yml", ".ddev", "Makefile", ".devcontainer", "Vagrantfile")
+AI_CONTEXT_FILES = ("CLAUDE.md", "AGENTS.md", ".lattice", ".cursorrules", ".github/copilot-instructions.md")
+
+
+def present(src, names):
+    return [n for n in names if (src / n).exists()]
+
+
+def readme_check(src):
+    readme = next((src / n for n in README_NAMES if (src / n).is_file()), None)
+    text = readme.read_text(errors="replace") if readme else ""
+    has_setup = bool(SETUP_RE.search(text)) or bool(SETUP_COMMAND_RE.search(text))
+    if not readme:
+        evidence = "no README"
+    elif has_setup:
+        evidence = f"{readme.name}: has setup/install instructions"
+    else:
+        evidence = f"{readme.name}: no setup section or commands"
+    return check("readme_setup", "Documentation", "README explains setup", bool(readme) and has_setup, evidence,
+                 why="A new developer should be able to run the project from the README alone.")
+
+
+def developer_checks(ctx, m):
+    src = ctx.src
+    standards, local_env, hooks = standards_files(ctx), present(src, LOCAL_ENV_FILES), git_hooks(ctx, m)
+    ai_context = present(src, AI_CONTEXT_FILES)
+    has_editorconfig = (src / ".editorconfig").is_file()
+    return [
         check("standards_config", "Developer experience", "Coding standards defined in the repository", bool(standards),
               ", ".join(dict.fromkeys(standards)) or "no phpcs, phpstan, eslint or tsconfig file",
               why="Everyone's editor and CI hold the code to the same rules."),
@@ -640,29 +775,51 @@ def run_practices(ctx):
               why="Same stack for everyone; 'works on my machine' goes away."),
         check("git_hooks", "Developer experience", "Pre-commit hooks", bool(hooks), ", ".join(hooks) or "none",
               why="Fast checks before a commit leaves the laptop."),
-        check("editorconfig", "Developer experience", ".editorconfig", (src / ".editorconfig").is_file(),
-              ".editorconfig" if (src / ".editorconfig").is_file() else "none",
+        check("editorconfig", "Developer experience", ".editorconfig", has_editorconfig,
+              ".editorconfig" if has_editorconfig else "none",
               why="Indentation and line endings agree across editors, so diffs show real changes."),
         check("ai_context", "Documentation", "AI assistant context (CLAUDE.md, AGENTS.md, .lattice/)", bool(ai_context),
               ", ".join(ai_context) or "none", graded=False,
               why="Gives coding assistants the project's conventions instead of guesses."),
-        *logging_checks(ctx, m),
     ]
 
+
+def standards_files(ctx):
+    """Standards config at the root, then inside each production path (may repeat; callers dedupe)."""
+    found = present(ctx.src, STANDARDS_FILES)
+    for p in ctx.cfg.get("paths", []):
+        d = ctx.src / p
+        if d.is_dir():
+            found += [f"{p}/{n}" for n in PATH_STANDARDS_FILES if (d / n).is_file()]
+    return found
+
+
+def git_hooks(ctx, m):
+    hooks = present(ctx.src, HOOK_FILES)
+    for f in m["package.json"]:
+        pkg = load_json(f) or {}
+        if pkg.get("husky") or pkg.get("lint-staged") or pkg.get("simple-git-hooks"):
+            hooks.append(f"{ctx.rel(f)} (git hooks)")
+    return hooks
+
+
+# ─── result ─────────────────────────────────────────────────────────────────
+
+def practices_result(ci, checks):
     graded = [c for c in checks if c["graded"] and c["ok"] is not None]
     passed = sum(1 for c in graded if c["ok"])
     hygiene = [c for c in graded if c["group"] != "Delivery"]
     return {
         "tool": "file checks only; nothing in the target is run",
         "ci": {
-            "systems": systems,
-            "production_branch": prod_branch,
-            "checks_automatic": checks_auto,
-            "checks_on_change": checks_on_change,
-            "checks_on_pull_requests": pr_checks,
-            "ci_check_count": len({"lint", "static", "tests"} & set(checks_auto)),
-            "production_deploy": prod_pipe["trigger"] if prod_pipe else None,
-            "production_deploy_gated": gate_ok,
+            "systems": ci.systems,
+            "production_branch": ci.production_branch,
+            "checks_automatic": ci.checks_automatic,
+            "checks_on_change": ci.checks_on_change,
+            "checks_on_pull_requests": ci.checks_on_pull_requests,
+            "ci_check_count": len({"lint", "static", "tests"} & set(ci.checks_automatic)),
+            "production_deploy": ci.production["trigger"] if ci.production else None,
+            "production_deploy_gated": ci.gate[0],
         },
         "checks": checks,
         "passed": passed,
