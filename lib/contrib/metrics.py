@@ -589,7 +589,8 @@ class WorkHistory:
 
     def features(self, p) -> list:
         groups = defaultdict(list)
-        for key in self.by_person[p]:
+        # Sorted, not set order: issues resolved the same day must list the same way every run.
+        for key in sorted(self.by_person[p]):
             issue = self.issues.get(key)
             if is_countable_work(issue) and issue["type"] != "Epic":
                 groups[self.epic_of(issue["parent"]) if issue["parent"] else None].append(issue)
