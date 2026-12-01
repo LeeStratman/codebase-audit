@@ -217,180 +217,268 @@ def _semgrep_table(detail):
 
 
 def render_markdown(s):
+    """The audit summary as markdown: header and scorecard, then one section per step."""
     tag_summary(s)
     r = s["results"]
-    md = [f"# Code quality audit: {s['target']}\n",
-          f"- **Repo:** `{s['repo']}`  ",
-          (f"- **Audited:** working tree, not in git (newest file {s['commit_date']}), run {s['audited_on']}  "
-           if s["ref"] == "working-tree" else
-           f"- **Audited:** `{s['ref']}` @ `{s['sha'][:8]}` (committed {s['commit_date']}), run {s['audited_on']}  "),
-          f"- **Production paths:** {', '.join(f'`{p}`' for p in s['paths'])}; "
-          f"**tests:** {', '.join(f'`{p}`' for p in s['test_paths']) or '—'}  ",
-          f"- **Excluded dirs:** {', '.join(s['exclude'])}\n"]
+    md = _header(s) + _scorecard(r)
+    for section in RESULT_SECTIONS:
+        md += section(r)
+    md += ["\n## Tool versions\n\n", _table(["Tool", "Version"], list(s["tools"].items()))]
+    return "\n".join(md)
 
-    # Headline scorecard.
-    size = r.get("size", {})
-    cx = r.get("complexity", {})
-    dup = r.get("duplication", {})
-    cs = r.get("phpcs", {})
-    st = r.get("phpstan", {})
-    pm = r.get("phpmetrics", {})
-    arch = r.get("architecture", {})
-    sg = r.get("semgrep", {})
-    sec = r.get("secrets", {})
-    lg = r.get("logging")
-    wr = r.get("webroot")
-    tst = r.get("tests", {})
-    gh = r.get("git_health", {}).get("window_stats", {})
-    base_level = (st.get("baseline_level_detail") or {}).get("level")
-    base = (st.get("by_level") or {}).get(str(base_level), {})
-    md.append("## Scorecard\n")
-    md.append(_table(["Metric", "Value"], [
+
+def _codes(items):
+    return ", ".join(f"`{x}`" for x in items)
+
+
+def _ran(step):
+    return (step or {}).get("status") == "ok"
+
+
+def _status_of(step, missing=None):
+    """A step's status word for a scorecard cell, or `missing` when it has none."""
+    return (step or {}).get("status") or missing
+
+
+def _section(heading, step, body):
+    """A section's heading, then why the step didn't run or, when it did, the parts body(step) returns."""
+    status = _status(step)
+    return [heading, status] if status else [heading, *body(step)]
+
+
+def _header(s):
+    if s["ref"] == "working-tree":
+        audited = f"- **Audited:** working tree, not in git (newest file {s['commit_date']}), run {s['audited_on']}  "
+    else:
+        audited = f"- **Audited:** `{s['ref']}` @ `{s['sha'][:8]}` (committed {s['commit_date']}), run {s['audited_on']}  "
+    return [f"# Code quality audit: {s['target']}\n",
+            f"- **Repo:** `{s['repo']}`  ",
+            audited,
+            f"- **Production paths:** {_codes(s['paths'])}; **tests:** {_codes(s['test_paths']) or '—'}  ",
+            f"- **Excluded dirs:** {', '.join(s['exclude'])}\n"]
+
+
+# ---------------------------------------------------------------------------
+# Scorecard: one headline number per step
+
+
+def _scorecard(r):
+    return ["## Scorecard\n",
+            _table(["Metric", "Value"], _code_rows(r) + _security_rows(r) + _team_rows(r))]
+
+
+def _code_rows(r):
+    size, cx, dup = r.get("size", {}), r.get("complexity", {}), r.get("duplication", {})
+    cs, pm, arch = r.get("phpcs", {}), r.get("phpmetrics", {}), r.get("architecture", {})
+    return [
         ("Production SLOC (non-blank)", size.get("prod", {}).get("sloc_total")),
-        ("Functions / mean CCN / max CCN", f"{cx.get('functions')} / {cx.get('ccn_mean')} / {cx.get('ccn_max')}" if cx.get("status") == "ok" else cx.get("status")),
-        ("Functions with CCN > 10", f"{cx.get('functions_ccn_gt_10')} ({cx.get('pct_ccn_gt_10')}%)" if cx.get("status") == "ok" else "—"),
-        ("Duplicate rate (lizard)", f"{dup.get('duplicate_rate_pct')}%" if dup.get("status") == "ok" else dup.get("status")),
-        ("PHPCS errors per KLOC, excluding formatting / all", f"{cs.get('non_formatting_errors_per_kloc')} / {cs.get('errors_per_kloc')}" if cs.get("status") == "ok" else cs.get("status")),
-        ("PHPCS warnings per KLOC", cs.get("warnings_per_kloc") if cs.get("status") == "ok" else "—"),
-        (f"PHPStan errors at level {base_level} (excl. unresolved symbols)", f"{base.get('errors_excl_unresolved', base.get('errors'))} ({base.get('per_kloc_excl_unresolved', base.get('per_kloc'))}/KLOC); {base.get('unresolved_symbols', 0)} unresolved" if st.get("status") == "ok" else st.get("status")),
-        ("PHPStan highest clean level checked", st.get("highest_clean_level_checked")),
-        ("Maintainability index (mean / classes < 65)", f"{pm.get('mi_mean')} / {pm.get('classes_mi_lt_65')} of {pm.get('classes')}" if pm.get("status") == "ok" else pm.get("status")),
+        ("Functions / mean CCN / max CCN",
+         f"{cx.get('functions')} / {cx.get('ccn_mean')} / {cx.get('ccn_max')}" if _ran(cx) else _status_of(cx)),
+        ("Functions with CCN > 10", f"{cx.get('functions_ccn_gt_10')} ({cx.get('pct_ccn_gt_10')}%)" if _ran(cx) else "—"),
+        ("Duplicate rate (lizard)", f"{dup.get('duplicate_rate_pct')}%" if _ran(dup) else _status_of(dup)),
+        ("PHPCS errors per KLOC, excluding formatting / all",
+         f"{cs.get('non_formatting_errors_per_kloc')} / {cs.get('errors_per_kloc')}" if _ran(cs) else _status_of(cs)),
+        ("PHPCS warnings per KLOC", cs.get("warnings_per_kloc") if _ran(cs) else "—"),
+        *_phpstan_rows(r.get("phpstan", {})),
+        ("Maintainability index (mean / classes < 65)",
+         f"{pm.get('mi_mean')} / {pm.get('classes_mi_lt_65')} of {pm.get('classes')}" if _ran(pm) else _status_of(pm)),
         ("Cycles / boundary breaks / dead code (application-viewer)",
-         f"{arch.get('cycles')} / {arch.get('boundary_violations')} / {arch.get('dead_code')}" if arch.get("status") == "ok" else arch.get("status") or "—"),
+         f"{arch.get('cycles')} / {arch.get('boundary_violations')} / {arch.get('dead_code')}" if _ran(arch)
+         else _status_of(arch, "—")),
         ("ACD / relative ACD (application-viewer)", _acd(arch)),
-        ("Semgrep findings", sg.get("findings") if sg.get("status") == "ok" else sg.get("status")),
+    ]
+
+
+def _phpstan_rows(st):
+    """Errors at the baseline level (unresolved symbols counted apart), and the highest clean level."""
+    level = (st.get("baseline_level_detail") or {}).get("level")
+    base = (st.get("by_level") or {}).get(str(level), {})
+    errors = (f"{base.get('errors_excl_unresolved', base.get('errors'))} "
+              f"({base.get('per_kloc_excl_unresolved', base.get('per_kloc'))}/KLOC); "
+              f"{base.get('unresolved_symbols', 0)} unresolved")
+    return [(f"PHPStan errors at level {level} (excl. unresolved symbols)", errors if _ran(st) else _status_of(st)),
+            ("PHPStan highest clean level checked", st.get("highest_clean_level_checked"))]
+
+
+def _security_rows(r):
+    sg, sec, lg, wr = r.get("semgrep", {}), r.get("secrets", {}), r.get("logging"), r.get("webroot")
+    return [
+        ("Semgrep findings", sg.get("findings") if _ran(sg) else _status_of(sg)),
         ("Logging: sensitive data / debug output / errors shown / empty catch",
-         f"{lg.get('sensitive_data')} / {lg.get('debug_output')} / {lg.get('errors_displayed')} / {lg.get('swallowed_exceptions')}"
-         if (lg or {}).get("status") == "ok" else (lg or {}).get("status") or "not run"),
+         f"{lg.get('sensitive_data')} / {lg.get('debug_output')} / {lg.get('errors_displayed')} / "
+         f"{lg.get('swallowed_exceptions')}" if _ran(lg) else _status_of(lg, "not run")),
         ("Reachable in the web root: high / medium",
-         f"{wr['by_severity']['high']} / {wr['by_severity']['medium']}" if (wr or {}).get("status") == "ok"
-         else (wr or {}).get("status") or "not run"),
-        ("Gitleaks findings (history)", sec.get("findings") if sec.get("status") == "ok" else sec.get("status")),
-        ("Test : prod SLOC", tst.get("test_to_prod_sloc_ratio")),
-        ("Commits / authors (12 mo)", f"{gh.get('commits')} / {len(gh.get('authors', {}))}" if gh else "—"),
-        ("Bus factor (12 mo lines)", gh.get("bus_factor_lines")),
-    ]))
+         f"{wr['by_severity']['high']} / {wr['by_severity']['medium']}" if _ran(wr) else _status_of(wr, "not run")),
+        ("Gitleaks findings (history)", sec.get("findings") if _ran(sec) else _status_of(sec)),
+    ]
 
-    md.append(_narrative(r.get("narrative")))
 
-    md.append("\n## Size\n")
-    if size:
-        md.append(_table(["", "SLOC", "Files"], [
-            (f"prod {lang}", n, size["prod"]["files_by_language"].get(lang)) for lang, n in size["prod"]["sloc_by_language"].items()
-        ] + [
-            (f"tests {lang}", n, size["tests"]["files_by_language"].get(lang)) for lang, n in size["tests"]["sloc_by_language"].items()
-        ]))
-        md.append(f"\n_{size.get('note', '')}_\n")
-        tp = size.get("auto_excluded_third_party") or {}
-        if tp.get("files"):
-            md.append(f"\nLeft out as third-party or compiled ({tp['files']} files, {tp['sloc']} lines: "
-                      "license banner, source map, or minified): "
-                      + ", ".join(f"`{f}`" for f in tp["list"]) + ("…" if tp["files"] > len(tp["list"]) else "") + "\n")
+def _team_rows(r):
+    window = r.get("git_health", {}).get("window_stats", {})
+    return [
+        ("Test : prod SLOC", r.get("tests", {}).get("test_to_prod_sloc_ratio")),
+        ("Commits / authors (12 mo)",
+         f"{window.get('commits')} / {len(window.get('authors', {}))}" if window else "—"),
+        ("Bus factor (12 mo lines)", window.get("bus_factor_lines")),
+    ]
 
-    md.append("\n## Complexity\n")
-    md.append(_status(cx) or (
+
+# ---------------------------------------------------------------------------
+# Code sections
+
+
+def _narrative_section(r):
+    return [_narrative(r.get("narrative"))]
+
+
+def _size(r):
+    size = r.get("size", {})
+    if not size:
+        return ["\n## Size\n"]
+    md = ["\n## Size\n",
+          _table(["", "SLOC", "Files"], _size_rows(size, "prod") + _size_rows(size, "tests")),
+          f"\n_{size.get('note', '')}_\n"]
+    third_party = size.get("auto_excluded_third_party") or {}
+    if third_party.get("files"):
+        more = "…" if third_party["files"] > len(third_party["list"]) else ""
+        md.append(f"\nLeft out as third-party or compiled ({third_party['files']} files, {third_party['sloc']} lines: "
+                  f"license banner, source map, or minified): {_codes(third_party['list'])}{more}\n")
+    return md
+
+
+def _size_rows(size, part):
+    counts = size[part]
+    return [(f"{part} {lang}", n, counts["files_by_language"].get(lang)) for lang, n in counts["sloc_by_language"].items()]
+
+
+def _complexity(r):
+    return _section("\n## Complexity\n", r.get("complexity", {}), lambda cx: [
         _table(["Language", "Functions", "Mean CCN", "Max CCN"],
                [(k, v["functions"], v["ccn_mean"], v["ccn_max"]) for k, v in cx["by_language"].items()])
         + f"\nMedian {cx['ccn_median']}, p90 {cx['ccn_p90']}. "
           f"{cx['functions_ccn_gt_20']} functions over CCN 20; {cx['functions_nloc_gt_50']} over 50 NLOC; "
           f"{cx['functions_params_gt_5']} with more than 5 parameters.\n\n**Most complex functions**\n\n"
         + _table(["CCN", "NLOC", "Function", "Location"],
-                 [(w["ccn"], w["nloc"], f"`{w['function']}`", f"`{w['file']}:{w['line']}`") for w in cx["worst"]])))
+                 [(w["ccn"], w["nloc"], f"`{w['function']}`", f"`{w['file']}:{w['line']}`") for w in cx["worst"]])])
 
-    md.append("\n## Duplication\n")
-    md.append(_status(dup) or (
+
+def _duplication(r):
+    return _section("\n## Duplication\n", r.get("duplication", {}), lambda dup: [
         f"Lizard duplicate rate **{dup['duplicate_rate_pct']}%** across {dup['blocks']} blocks; "
         f"{dup['blocks_excluding_imports_and_headers']} remain after dropping import lists and file headers.\n\n"
         + _table(["Lines", "Copies", "Locations"],
-                 [(b["lines"], b["copies"], "<br>".join(f"`{l['file']}:{l['start']}`" for l in b["locations"]))
+                 [(b["lines"], b["copies"], "<br>".join(f"`{loc['file']}:{loc['start']}`" for loc in b["locations"]))
                   for b in dup["largest"]])
-        + f"\n_{dup['note']}_\n"))
+        + f"\n_{dup['note']}_\n"])
 
+
+SMELL_LABELS = {"long_function": "Long functions", "long_parameter_list": "Long parameter lists",
+                "large_class": "Large classes", "data_clump": "Data clumps",
+                "mysterious_name": "Mysterious names", "change_coupling": "Change coupling"}
+
+
+def _smells(r):
     sm = r.get("smells")
-    if sm:
-        labels = {"long_function": "Long functions", "long_parameter_list": "Long parameter lists",
-                  "large_class": "Large classes", "data_clump": "Data clumps",
-                  "mysterious_name": "Mysterious names", "change_coupling": "Change coupling"}
-        md.append("\n## Code smells\n")
-        md.append(_status(sm) or (
-            f"**{sm['total']}** smells, {sm['per_kloc']} per 1,000 lines; "
-            f"{sm['functions_with_smell_pct']}% of functions have one (heuristics: a prompt to look, not a defect).\n\n"
-            + _table(["Smell", "Count", "Counted when"],
-                     [(labels[k], v, sm["thresholds"].get(k, "")) for k, v in sm["counts"].items()])
-            + "".join(f"\n- {k.replace('_', ' ').capitalize()}: not measured ({v})" for k, v in sm.get("not_measured", {}).items())
-            + "\n"))
+    if not sm:
+        return []
+    return _section("\n## Code smells\n", sm, lambda sm: [
+        f"**{sm['total']}** smells, {sm['per_kloc']} per 1,000 lines; "
+        f"{sm['functions_with_smell_pct']}% of functions have one (heuristics: a prompt to look, not a defect).\n\n"
+        + _table(["Smell", "Count", "Counted when"],
+                 [(SMELL_LABELS[k], v, sm["thresholds"].get(k, "")) for k, v in sm["counts"].items()])
+        + "".join(f"\n- {k.replace('_', ' ').capitalize()}: not measured ({v})" for k, v in sm.get("not_measured", {}).items())
+        + "\n"])
 
+
+def _comments(r):
     cm = r.get("comments")
-    if cm:
-        md.append("\n## Comments\n")
-        if _status(cm):
-            md.append(_status(cm))
-        else:
-            co, dm, mk, ages = cm["commented_out"], cm["doc_mismatches"], cm["markers"], cm["marker_ages"]
-            kinds = ", ".join(f"{n} {k}" for k, n in mk["by_kind"].items() if n)
-            md.append(
-                f"**{co['lines']}** lines of commented-out code in {co['blocks']} blocks ({co['per_kloc']} per 1,000 lines); "
-                f"**{dm['functions']}** functions whose doc comment doesn't match their parameters; "
-                f"**{mk['total']}** TODO/FIXME/HACK markers{f' ({kinds})' if kinds else ''}. For context: not graded.\n")
-            if ages.get("status") == "skipped":
-                md.append(f"Marker ages: not measured ({ages['reason']}).\n")
-            elif mk["total"]:
-                md.append(
-                    f"Marker ages: median {ages['median_days']} days; {ages['under_1_year']} under a year, "
-                    f"{ages['years_1_to_3']} 1–3 years, {ages['over_3_years']} over 3 years"
-                    + (f", {ages['unknown']} undated" if ages["unknown"] else "") + ".\n")
-            top = cm["top"]
-            if top["commented_out"]:
-                md.append("**Largest commented-out blocks**\n\n" + _table(
-                    ["Location", "Lines"], [(f"`{b['file']}:{b['line']}–{b['end_line']}`", b["lines"]) for b in top["commented_out"][:10]]))
-            if top["markers"]:
-                md.append("**Oldest markers**\n\n" + _table(
-                    ["Location", "Kind", "Written", "Age (days)"],
-                    [(f"`{m['file']}:{m['line']}`", m["kind"], m["date"] or "unknown", m["age_days"]) for m in top["markers"][:10]]))
-            if top["doc_mismatches"]:
-                problems = {"renamed": "renamed", "documented_not_in_signature": "documents a missing parameter",
-                            "undocumented_parameter": "leaves a parameter out"}
-                md.append("**Doc comments that don't match their function**\n\n" + _table(
-                    ["Location", "Function", "Documented", "Actual", "Problem"],
-                    [(f"`{d['file']}:{d['line']}`", f"`{d['function']}`", ", ".join(d["documented"]),
-                      ", ".join("{…}" if a == "*" else a for a in d["actual"]) or "(none)", "; ".join(problems[p] for p in d["problems"]))
-                     for d in top["doc_mismatches"][:10]]))
+    if not cm:
+        return []
+    return _section("\n## Comments\n", cm, lambda cm: [
+        _comment_counts(cm), *_marker_ages(cm["markers"], cm["marker_ages"]), *_comment_tops(cm["top"])])
 
-    md.append("\n## PHPCS (shared ruleset)\n")
-    md.append(_status(cs) or (
+
+def _comment_counts(cm):
+    co, dm, mk = cm["commented_out"], cm["doc_mismatches"], cm["markers"]
+    kinds = ", ".join(f"{n} {k}" for k, n in mk["by_kind"].items() if n)
+    return (f"**{co['lines']}** lines of commented-out code in {co['blocks']} blocks ({co['per_kloc']} per 1,000 lines); "
+            f"**{dm['functions']}** functions whose doc comment doesn't match their parameters; "
+            f"**{mk['total']}** TODO/FIXME/HACK markers{f' ({kinds})' if kinds else ''}. For context: not graded.\n")
+
+
+def _marker_ages(markers, ages):
+    if ages.get("status") == "skipped":
+        return [f"Marker ages: not measured ({ages['reason']}).\n"]
+    if not markers["total"]:
+        return []
+    return [f"Marker ages: median {ages['median_days']} days; {ages['under_1_year']} under a year, "
+            f"{ages['years_1_to_3']} 1–3 years, {ages['over_3_years']} over 3 years"
+            + (f", {ages['unknown']} undated" if ages["unknown"] else "") + ".\n"]
+
+
+DOC_MISMATCH_PROBLEMS = {"renamed": "renamed", "documented_not_in_signature": "documents a missing parameter",
+                         "undocumented_parameter": "leaves a parameter out"}
+
+
+def _comment_tops(top):
+    md = []
+    if top["commented_out"]:
+        md.append("**Largest commented-out blocks**\n\n" + _table(
+            ["Location", "Lines"], [(f"`{b['file']}:{b['line']}–{b['end_line']}`", b["lines"]) for b in top["commented_out"][:10]]))
+    if top["markers"]:
+        md.append("**Oldest markers**\n\n" + _table(
+            ["Location", "Kind", "Written", "Age (days)"],
+            [(f"`{m['file']}:{m['line']}`", m["kind"], m["date"] or "unknown", m["age_days"]) for m in top["markers"][:10]]))
+    if top["doc_mismatches"]:
+        md.append("**Doc comments that don't match their function**\n\n" + _table(
+            ["Location", "Function", "Documented", "Actual", "Problem"],
+            [(f"`{d['file']}:{d['line']}`", f"`{d['function']}`", ", ".join(d["documented"]),
+              ", ".join("{…}" if a == "*" else a for a in d["actual"]) or "(none)",
+              "; ".join(DOC_MISMATCH_PROBLEMS[p] for p in d["problems"]))
+             for d in top["doc_mismatches"][:10]]))
+    return md
+
+
+def _phpcs(r):
+    return _section("\n## PHPCS (shared ruleset)\n", r.get("phpcs", {}), lambda cs: [
         f"{cs['errors']} errors, {cs['warnings']} warnings in {cs['files']} files "
         f"({cs['files_with_errors']} files with errors); {cs['auto_fixable']} auto-fixable by phpcbf.\n\n"
         + _table(["Category", "Errors", "Warnings"],
                  sorted(((k, v["errors"], v["warnings"]) for k, v in cs["by_category"].items()), key=lambda x: -x[1] - x[2]))
         + "\n**Top sniffs**\n\n"
-        + _table(["Sniff", "Type", "Count"], [(f"`{t['sniff']}`", t["type"], t["count"]) for t in cs["top_sniffs"]])))
+        + _table(["Sniff", "Type", "Count"], [(f"`{t['sniff']}`", t["type"], t["count"]) for t in cs["top_sniffs"]])])
 
-    md.append("\n## PHPStan\n")
-    if _status(st):
-        md.append(_status(st))
-    else:
-        md.append(_table(["Level", "Errors", "Per KLOC", "Unresolved symbols", "Per KLOC excl. unresolved", "Config errors"],
-                         [(l, v["errors"], v["per_kloc"], v.get("unresolved_symbols"), v.get("per_kloc_excl_unresolved"),
-                           v["general_errors"]) for l, v in st["by_level"].items()]))
-        md.append(f"\nAnalysed as PHP {st.get('php_version_analysed')}. _{st.get('note', '')}_\n")
-        d = st["baseline_level_detail"]
-        md.append(f"\n**Level {d['level']}: top error identifiers**\n\n")
-        md.append(_table(["Identifier", "Count"], [(f"`{i['identifier']}`", i["count"]) for i in d["top_identifiers"]]))
-        if d.get("general_errors"):
-            md.append("\nConfig/general errors: " + "; ".join(f"`{e[:160]}`" for e in d["general_errors"]) + "\n")
 
-    md.append("\n## Maintainability (phpmetrics)\n")
-    md.append(_status(pm) or (
+def _phpstan(r):
+    return _section("\n## PHPStan\n", r.get("phpstan", {}), _phpstan_body)
+
+
+def _phpstan_body(st):
+    detail = st["baseline_level_detail"]
+    md = [_table(["Level", "Errors", "Per KLOC", "Unresolved symbols", "Per KLOC excl. unresolved", "Config errors"],
+                 [(level, v["errors"], v["per_kloc"], v.get("unresolved_symbols"), v.get("per_kloc_excl_unresolved"),
+                   v["general_errors"]) for level, v in st["by_level"].items()]),
+          f"\nAnalysed as PHP {st.get('php_version_analysed')}. _{st.get('note', '')}_\n",
+          f"\n**Level {detail['level']}: top error identifiers**\n\n",
+          _table(["Identifier", "Count"], [(f"`{i['identifier']}`", i["count"]) for i in detail["top_identifiers"]])]
+    if detail.get("general_errors"):
+        md.append("\nConfig/general errors: " + "; ".join(f"`{e[:160]}`" for e in detail["general_errors"]) + "\n")
+    return md
+
+
+def _phpmetrics(r):
+    return _section("\n## Maintainability (phpmetrics)\n", r.get("phpmetrics", {}), lambda pm: [
         f"{pm['classes']} classes. MI mean **{pm['mi_mean']}** (min {pm['mi_min']}): "
         f"{pm['classes_mi_ge_85']} good, {pm['classes_mi_65_85']} moderate, {pm['classes_mi_lt_65']} hard to maintain. "
         f"WMC mean {pm['wmc_mean']} (max {pm['wmc_max']}); efferent coupling mean {pm['efferent_coupling_mean']} "
         f"(max {pm['efferent_coupling_max']}); LCOM mean {pm['lcom_mean']}.\n\n**Lowest maintainability index**\n\n"
         + _table(["Class", "MI", "WMC", "LOC", "Efferent"],
                  [(f"`{c['class']}`", c["mi"], c["wmc"], c["loc"], c["efferent"]) for c in pm["lowest_mi"]])
-        + f"\n_{pm['note']}_\n"))
+        + f"\n_{pm['note']}_\n"])
 
-    md.append("\n## Architecture (application-viewer)\n")
-    md.append(_status(arch) or (
+
+def _architecture(r):
+    return _section("\n## Architecture (application-viewer)\n", r.get("architecture", {}), lambda arch: [
         f"{arch['cycles']} circular dependencies ({arch['module_cycles']} between modules, {arch['file_cycles']} between files); "
         f"{arch['boundary_violations']} breaks of {arch['rules']} layer rules; {arch['dead_code']} dead-code findings; "
         f"{arch['unmatched_endpoints']} unmatched REST endpoints; {arch['complexity_hotspots']} complexity hotspots; "
@@ -398,182 +486,251 @@ def render_markdown(s):
         + (f"Average component dependency (ACD): each file reaches {arch['acd']} files on average, itself included; "
            f"relative ACD {arch['acd_relative_pct']}% of {arch['acd_files']} files.\n\n" if "acd" in arch else "")
         + _table(["Kind", "Finding"], [(i["kind"], i["message"].replace("|", "\\|")) for i in arch["top_issues"]])
-        + (f"\nThe clickable map is `raw/architecture-map.html` (open it from the dashboard).\n" if arch.get("has_map") else "")
-        + f"\n_{arch['note']}_\n"))
+        + ("\nThe clickable map is `raw/architecture-map.html` (open it from the dashboard).\n" if arch.get("has_map") else "")
+        + f"\n_{arch['note']}_\n"])
 
-    md.append(_mmi(r.get("mmi")))
-    md.append(_design(r.get("design")))
 
-    md.append("\n## Security\n\n### Semgrep\n")
-    md.append(_status(sg) or (
+def _mmi_section(r):
+    return [_mmi(r.get("mmi"))]
+
+
+def _design_section(r):
+    return [_design(r.get("design"))]
+
+
+# ---------------------------------------------------------------------------
+# Security sections
+
+
+def _semgrep(r):
+    return _section("\n## Security\n\n### Semgrep\n", r.get("semgrep", {}), lambda sg: [
         f"{sg['findings']} findings ({', '.join(f'{k}: {v}' for k, v in sg['by_severity'].items()) or 'none'}); "
         f"{sg['scan_errors']} scan errors. Rules: {sg['tool']}.\n\n"
-        + _semgrep_table(sg["findings_detail"])))
-    md.append("\n### Logging and error handling\n")
-    md.append(_status(lg) or (
+        + _semgrep_table(sg["findings_detail"])])
+
+
+def _logging(r):
+    return _section("\n### Logging and error handling\n", r.get("logging"), lambda lg: [
         f"Log calls: {', '.join(f'{k} {n}' for k, n in lg['log_calls'].items()) or 'none'}. "
         f"{lg['findings']} findings: {lg['sensitive_data']} sensitive data reaching a log, "
         f"{lg['structure_dumps']} whole arrays/objects logged, {lg['debug_output']} debug output to the page, "
         f"{lg['errors_displayed']} turning on error display, {lg['swallowed_exceptions']} empty catch blocks.\n\n"
         + _table(["Rule", "Severity", "Location"],
                  [(f"`{f['rule']}`", f["severity"], f"`{f['file']}:{f['line']}`") for f in lg["detail"]])
-        + f"\n_{lg['note']}_\n"))
-    md.append("\n### Secrets in history (gitleaks)\n")
-    md.append(_status(sec) or (
+        + f"\n_{lg['note']}_\n"])
+
+
+def _secrets(r):
+    return _section("\n### Secrets in history (gitleaks)\n", r.get("secrets", {}), lambda sec: [
         f"{sec['findings']} findings ({sec['unique_rule_file_pairs']} unique rule/file pairs; "
         f"{sec['in_current_tree']} in files still present). Values are redacted.\n\n"
         + _table(["Rule", "File", "Commit", "Date", "Still present"],
-                 [(r["rule"], f"`{r['file']}`", r["commit"], r["date"], r["in_current_tree"]) for r in sec["detail"]])))
-    md.append(_webroot(wr))
-    md.append(_slim(r.get("slim")))
-    dep = r.get("dependencies", {})
-    md.append("\n### Dependencies\n")
-    if _status(dep):
-        md.append(_status(dep))
-    else:
-        if dep.get("lockfile_dirs"):
-            md.append("- Lockfiles audited in: " + ", ".join(f"`{d}`" for d in dep["lockfile_dirs"]) + "\n")
-        ca = dep.get("composer_audit", {})
-        if ca.get("status") == "skipped":
-            md.append(f"- composer audit: _{ca['reason']}_\n")
-        else:
-            md.append(f"- composer audit: **{ca.get('advisories')}** advisories "
-                      f"{ca.get('by_severity') or ''} {('in ' + ', '.join(ca['packages'])) if ca.get('packages') else ''}"
-                      f"{'; abandoned: ' + ', '.join(ca['abandoned']) if ca.get('abandoned') else ''}\n")
-        cp = dep.get("composer_audit_prod")
-        if cp:
-            md.append("- composer audit (production): " + (
-                f"_{cp['reason']}_" if "status" in cp else
-                f"**{cp.get('advisories')}** advisories {cp.get('by_severity') or ''}"
-                f"{(' in ' + ', '.join(cp['packages'])) if cp.get('packages') else ''}") + "\n")
-        co = dep.get("composer_outdated_direct")
-        if co:
-            md.append(f"- composer outdated (direct): {co.get('direct_packages_behind')} behind; "
-                      f"major version behind: {', '.join(co.get('major_behind') or []) or 'none'}\n")
-        for label in ("npm_audit_all", "npm_audit_prod"):
-            v = dep.get(label)
-            if v:
-                md.append(f"- {label.replace('_', ' ')}: " + (
-                    f"_{v['status']}: {v['reason']}_" if "status" in v else
-                    ", ".join(f"{k} {v.get(k, 0)}" for k in ("critical", "high", "moderate", "low", "total"))) + "\n")
-        if dep.get("npm_audit"):
-            md.append(f"- npm audit: _{dep['npm_audit']['reason']}_\n")
-        adv = dep.get("advisories") or []
-        if adv:
-            md.append(_advisories(adv))
+                 [(x["rule"], f"`{x['file']}`", x["commit"], x["date"], x["in_current_tree"]) for x in sec["detail"]])])
 
+
+def _webroot_section(r):
+    return [_webroot(r.get("webroot"))]
+
+
+def _slim_section(r):
+    return [_slim(r.get("slim"))]
+
+
+def _dependencies(r):
+    return _section("\n### Dependencies\n", r.get("dependencies", {}), lambda dep: [
+        *(["- Lockfiles audited in: " + _codes(dep["lockfile_dirs"]) + "\n"] if dep.get("lockfile_dirs") else []),
+        *_composer_lines(dep),
+        *_npm_lines(dep),
+        *([_advisories(dep["advisories"])] if dep.get("advisories") else []),
+    ])
+
+
+def _composer_lines(dep):
+    ca = dep.get("composer_audit", {})
+    if ca.get("status") == "skipped":
+        md = [f"- composer audit: _{ca['reason']}_\n"]
+    else:
+        md = [f"- composer audit: **{ca.get('advisories')}** advisories "
+              f"{ca.get('by_severity') or ''} {('in ' + ', '.join(ca['packages'])) if ca.get('packages') else ''}"
+              f"{'; abandoned: ' + ', '.join(ca['abandoned']) if ca.get('abandoned') else ''}\n"]
+    prod = dep.get("composer_audit_prod")
+    if prod:
+        md.append("- composer audit (production): " + (
+            f"_{prod['reason']}_" if "status" in prod else
+            f"**{prod.get('advisories')}** advisories {prod.get('by_severity') or ''}"
+            f"{(' in ' + ', '.join(prod['packages'])) if prod.get('packages') else ''}") + "\n")
+    outdated = dep.get("composer_outdated_direct")
+    if outdated:
+        md.append(f"- composer outdated (direct): {outdated.get('direct_packages_behind')} behind; "
+                  f"major version behind: {', '.join(outdated.get('major_behind') or []) or 'none'}\n")
+    return md
+
+
+def _npm_lines(dep):
+    md = []
+    for key in ("npm_audit_all", "npm_audit_prod"):
+        audit = dep.get(key)
+        if audit:
+            md.append(f"- {key.replace('_', ' ')}: " + (
+                f"_{audit['status']}: {audit['reason']}_" if "status" in audit else
+                ", ".join(f"{k} {audit.get(k, 0)}" for k in ("critical", "high", "moderate", "low", "total"))) + "\n")
+    if dep.get("npm_audit"):
+        md.append(f"- npm audit: _{dep['npm_audit']['reason']}_\n")
+    return md
+
+
+def _vendored_libs(r):
     vl = r.get("vendored_libs")
-    if vl:
-        md.append("\n### Copied-in libraries (no lockfile)\n")
-        md.append(_status(vl) or _table(["Library", "Version", "File", "Known advisories (fixed in a later version)"],
-            [(x["library"], x["version"], f"`{x['file']}`", "; ".join(x["advisories"]) or "none known")
-             for x in vl["libraries"]]))
-    md.append("\n## JS lint\n")
-    jl = r.get("js_lint")
-    md.append(_status(jl) or (f"{jl['findings']} findings in {jl['files']} files ({jl['per_kloc']} per kloc; "
-                              f"{jl['files_not_parsed']} files not parsed). {jl['tool']}\n\n"
-                              + _table(["Rule", "Findings"], [(f"`{x['rule']}`", x["count"]) for x in jl["top_rules"]])))
+    if not vl:
+        return []
+    return _section("\n### Copied-in libraries (no lockfile)\n", vl, lambda vl: [
+        _table(["Library", "Version", "File", "Known advisories (fixed in a later version)"],
+               [(x["library"], x["version"], f"`{x['file']}`", "; ".join(x["advisories"]) or "none known")
+                for x in vl["libraries"]])])
 
-    md.append("\n## Tests\n")
-    if tst:
-        md.append(_table(["", "Value"], [(k.replace("_", " "), v) for k, v in tst.items() if k != "status"]))
 
-    g = r.get("git_health", {})
-    md.append("\n## Commit health\n")
-    if _status(g):
-        md.append(_status(g))
+# ---------------------------------------------------------------------------
+# Tests, history, live site and practices
+
+
+def _js_lint(r):
+    return _section("\n## JS lint\n", r.get("js_lint"), lambda jl: [
+        f"{jl['findings']} findings in {jl['files']} files ({jl['per_kloc']} per kloc; "
+        f"{jl['files_not_parsed']} files not parsed). {jl['tool']}\n\n"
+        + _table(["Rule", "Findings"], [(f"`{x['rule']}`", x["count"]) for x in jl["top_rules"]])])
+
+
+def _tests(r):
+    tests = r.get("tests", {})
+    if not tests:
+        return ["\n## Tests\n"]
+    return ["\n## Tests\n", _table(["", "Value"], [(k.replace("_", " "), v) for k, v in tests.items() if k != "status"])]
+
+
+def _commit_health(r):
+    return _section("\n## Commit health\n", r.get("git_health", {}), _commit_health_body)
+
+
+def _commit_health_body(g):
+    a = g["all_time"]
+    md = [f"All time: {a['commits']} commits, {a['first']} → {a['last']}; authors: "
+          + ", ".join(f"{k} {v}" for k, v in a["authors"].items()) + f".\n\nWindow {g['window']}:\n\n",
+          _table(["Metric", "Value"], _window_rows(g["window_stats"]))]
+    if g.get("unreleased"):
+        md += [f"\n**Not yet in the audited branch** (last commit there {g.get('audited_ref_last_commit')}):\n\n",
+               _table(["Branch", "Non-merge commits ahead", "Last commit"],
+                      [(b, v["commits_not_in_audited_ref"], v["last_commit"]) for b, v in g["unreleased"].items()])]
+    return md + [
+        f"\n_History scope: {g.get('history_scope', 'audited ref only')}._\n",
+        "\n**Hotspots** (changes in window × total function CCN in file)\n\n",
+        _table(["File", "Changes", "CCN total", "Score"],
+               [(f"`{h['file']}`", h["changes"], h["ccn_total"], h["score"]) for h in g["hotspots"]]),
+        f"\n_{g['notes']}_\n",
+    ]
+
+
+def _window_rows(w):
+    return [
+        ("Commits / active weeks", f"{w['commits']} / {w['active_weeks']}"),
+        ("Authors (commits)", ", ".join(f"{k} {v}" for k, v in w["authors"].items())),
+        ("Lines changed by author", ", ".join(f"{k} {v}" for k, v in w["lines_changed_by_author"].items())),
+        ("Top author share of commits", f"{w['top_author_commit_share_pct']}%"),
+        ("Bus factor (lines)", w["bus_factor_lines"]),
+        ("Merge commits", f"{w['merge_commit_pct']}%"),
+        ("Commit size median / p90 (lines)", f"{w['commit_size_lines_median']} / {w['commit_size_lines_p90']}"),
+        ("Commits > 400 lines", f"{w['commits_over_400_lines_pct']}%"),
+        ("Subject ≤ 72 chars", f"{w['subject_le_72_chars_pct']}%"),
+        ("Has a body (the why)", f"{w['has_body_pct']}%"),
+        ("References a ticket", f"{w['ticket_ref_pct']}%"),
+        ("Conventional-commit prefix", f"{w['conventional_prefix_pct']}%"),
+        ("Fix commits", f"{w['fix_commit_pct']}%"),
+        ("Reverts", f"{w['revert_commit_pct']}%"),
+    ]
+
+
+def _web(r):
+    return _section("\n## Live site: performance and accessibility\n", r.get("web"), _web_body)
+
+
+def _web_body(web):
+    md = [f"{web['tool']}; measures {web['measures']}.\n\n",
+          _table(["Page", "Performance (range)", "Accessibility", "Best practices", "SEO", "LCP s", "TBT ms", "CLS"],
+                 [_web_scores(p) for p in web["pages"]])]
+    for p in web["pages"]:
+        md += [f"\n**{p['url']}: accessibility checks failed**\n\n",
+               _table(["Check", "Elements", "Example"],
+                      [(a["title"], a["elements"], f"`{a['examples'][0]}`" if a["examples"] else "")
+                       for a in p["accessibility_failed"]]),
+               f"\n**{p['url']}: performance opportunities**\n\n",
+               _table(["Opportunity", "Estimate"], [(o["title"], o["detail"] or "") for o in p["performance_opportunities"]])]
+    if web.get("errors"):
+        md.append("\nFailed runs: " + "; ".join(f"{e['url']}: {e['reason']}" for e in web["errors"]) + "\n")
+    return md
+
+
+def _web_scores(p):
+    scores, metrics = p["scores"], p["metrics"]
+    return (p["url"], f"{scores['performance']} ({'–'.join(map(str, p['performance_range'] or []))})",
+            scores["accessibility"], scores["best-practices"], scores["seo"],
+            round(metrics.get("lcp_ms", 0) / 1000, 1), metrics.get("tbt_ms"), metrics.get("cls"))
+
+
+def _a11y(r):
+    return _section("\n## Live site: accessibility crawl\n", r.get("a11y"), lambda ax: [
+        _a11y_summary(ax),
+        _table(["Issue", "Impact", "Distinct", "Pages"], [(x["help"], x["impact"], x["issues"], x["pages"]) for x in ax["rules"]]),
+        "\n**Worst issues**\n\n",
+        _table(["Issue", "Impact", "Element", "Seen", "Pages"],
+               [(i["help"], i["impact"], f"`{i['selector']}`", f"{i['state'] or 'keyboard walk'}: {i['example_page']}", i["pages"])
+                for i in ax["top_issues"][:25]]),
+    ])
+
+
+def _a11y_summary(ax):
+    bi = ax["by_impact"]
+    return (f"{ax['tool']}; measures {ax['measures']}. {ax['pages_scanned']} pages from the {ax['page_source']} "
+            f"({ax['sitemap_pages']} listed). Issues: {ax['issues_total']} (critical {bi['critical']}, serious {bi['serious']}, "
+            f"moderate {bi['moderate']}, minor {bi['minor']}); skip link on {ax['pages_with_skip_link_pct']}% of pages; "
+            f"keyboard traps {ax['keyboard_traps']}.\n\n")
+
+
+def _practices(r):
+    return _section("\n## Delivery and practices\n", r.get("practices"), lambda pr: [
+        _ci_summary(pr),
+        _table(["Pipeline", "Checks", "Deploys"],
+               [_pipeline_row(p) for system in pr["ci"]["systems"] for p in system.get("pipelines", [])]),
+        "\n",
+        _table(["Group", "Practice", "", "Evidence"],
+               [(k["group"], k["label"] + ("" if k["graded"] else " (not graded)"),
+                 {True: "yes", False: "**no**", None: "n/a"}[k["ok"]], k["evidence"].replace("|", "\\|"))
+                for k in pr["checks"]]),
+        f"\n_{pr['note']}_\n",
+    ])
+
+
+def _ci_summary(pr):
+    c = pr["ci"]
+    if c["production_deploy"] is None:
+        deploy = "no automated deploy."
     else:
-        a = g["all_time"]
-        md.append(f"All time: {a['commits']} commits, {a['first']} → {a['last']}; authors: "
-                  + ", ".join(f"{k} {v}" for k, v in a["authors"].items()) + f".\n\nWindow {g['window']}:\n\n")
-        w = g["window_stats"]
-        md.append(_table(["Metric", "Value"], [
-            ("Commits / active weeks", f"{w['commits']} / {w['active_weeks']}"),
-            ("Authors (commits)", ", ".join(f"{k} {v}" for k, v in w["authors"].items())),
-            ("Lines changed by author", ", ".join(f"{k} {v}" for k, v in w["lines_changed_by_author"].items())),
-            ("Top author share of commits", f"{w['top_author_commit_share_pct']}%"),
-            ("Bus factor (lines)", w["bus_factor_lines"]),
-            ("Merge commits", f"{w['merge_commit_pct']}%"),
-            ("Commit size median / p90 (lines)", f"{w['commit_size_lines_median']} / {w['commit_size_lines_p90']}"),
-            ("Commits > 400 lines", f"{w['commits_over_400_lines_pct']}%"),
-            ("Subject ≤ 72 chars", f"{w['subject_le_72_chars_pct']}%"),
-            ("Has a body (the why)", f"{w['has_body_pct']}%"),
-            ("References a ticket", f"{w['ticket_ref_pct']}%"),
-            ("Conventional-commit prefix", f"{w['conventional_prefix_pct']}%"),
-            ("Fix commits", f"{w['fix_commit_pct']}%"),
-            ("Reverts", f"{w['revert_commit_pct']}%"),
-        ]))
-        if g.get("unreleased"):
-            md.append(f"\n**Not yet in the audited branch** (last commit there {g.get('audited_ref_last_commit')}):\n\n")
-            md.append(_table(["Branch", "Non-merge commits ahead", "Last commit"],
-                             [(b, v["commits_not_in_audited_ref"], v["last_commit"]) for b, v in g["unreleased"].items()]))
-        md.append(f"\n_History scope: {g.get('history_scope', 'audited ref only')}._\n")
-        md.append("\n**Hotspots** (changes in window × total function CCN in file)\n\n")
-        md.append(_table(["File", "Changes", "CCN total", "Score"],
-                         [(f"`{h['file']}`", h["changes"], h["ccn_total"], h["score"]) for h in g["hotspots"]]))
-        md.append(f"\n_{g['notes']}_\n")
+        deploy = f"deployed by `{c['production_deploy']}`, " + ("after checks." if c["production_deploy_gated"] else "with no checks first.")
+    return (f"CI runs {c['ci_check_count']} of 3 checks (lint, static analysis, tests) automatically"
+            f"{': ' + ', '.join(c['checks_automatic']) if c['checks_automatic'] else ''}. "
+            f"Production branch `{c['production_branch']}`: {deploy} Checklist: {pr['passed']} of {pr['applicable']}.\n\n")
 
-    web = r.get("web")
-    md.append("\n## Live site: performance and accessibility\n")
-    if _status(web):
-        md.append(_status(web))
+
+def _pipeline_row(p):
+    if p.get("deploys"):
+        deploys = "after checks" if p.get("deploy_gated") else "no checks first"
     else:
-        md.append(f"{web['tool']}; measures {web['measures']}.\n\n")
-        md.append(_table(["Page", "Performance (range)", "Accessibility", "Best practices", "SEO", "LCP s", "TBT ms", "CLS"],
-            [(p["url"], f"{p['scores']['performance']} ({'–'.join(map(str, p['performance_range'] or []))})",
-              p["scores"]["accessibility"], p["scores"]["best-practices"], p["scores"]["seo"],
-              round(p["metrics"].get("lcp_ms", 0) / 1000, 1), p["metrics"].get("tbt_ms"), p["metrics"].get("cls"))
-             for p in web["pages"]]))
-        for p in web["pages"]:
-            md.append(f"\n**{p['url']}: accessibility checks failed**\n\n")
-            md.append(_table(["Check", "Elements", "Example"],
-                             [(a["title"], a["elements"], f"`{a['examples'][0]}`" if a["examples"] else "")
-                              for a in p["accessibility_failed"]]))
-            md.append(f"\n**{p['url']}: performance opportunities**\n\n")
-            md.append(_table(["Opportunity", "Estimate"], [(o["title"], o["detail"] or "") for o in p["performance_opportunities"]]))
-        if web.get("errors"):
-            md.append("\nFailed runs: " + "; ".join(f"{e['url']}: {e['reason']}" for e in web["errors"]) + "\n")
+        deploys = "—"
+    return (f"`{p['trigger']}`" + ("" if p.get("automatic") else " (by hand)"), ", ".join(p.get("checks", [])) or "none", deploys)
 
-    ax = r.get("a11y")
-    md.append("\n## Live site: accessibility crawl\n")
-    if _status(ax):
-        md.append(_status(ax))
-    else:
-        bi = ax["by_impact"]
-        md.append(f"{ax['tool']}; measures {ax['measures']}. {ax['pages_scanned']} pages from the {ax['page_source']} "
-                  f"({ax['sitemap_pages']} listed). Issues: {ax['issues_total']} (critical {bi['critical']}, serious {bi['serious']}, "
-                  f"moderate {bi['moderate']}, minor {bi['minor']}); skip link on {ax['pages_with_skip_link_pct']}% of pages; "
-                  f"keyboard traps {ax['keyboard_traps']}.\n\n")
-        md.append(_table(["Issue", "Impact", "Distinct", "Pages"], [(x["help"], x["impact"], x["issues"], x["pages"]) for x in ax["rules"]]))
-        md.append("\n**Worst issues**\n\n")
-        md.append(_table(["Issue", "Impact", "Element", "Seen", "Pages"],
-                         [(i["help"], i["impact"], f"`{i['selector']}`", f"{i['state'] or 'keyboard walk'}: {i['example_page']}", i["pages"])
-                          for i in ax["top_issues"][:25]]))
 
-    pr = r.get("practices")
-    md.append("\n## Delivery and practices\n")
-    if _status(pr):
-        md.append(_status(pr))
-    else:
-        c = pr["ci"]
-        md.append(f"CI runs {c['ci_check_count']} of 3 checks (lint, static analysis, tests) automatically"
-                  f"{': ' + ', '.join(c['checks_automatic']) if c['checks_automatic'] else ''}. "
-                  f"Production branch `{c['production_branch']}`: "
-                  + ("no automated deploy." if c["production_deploy"] is None else
-                     f"deployed by `{c['production_deploy']}`, "
-                     + ("after checks." if c["production_deploy_gated"] else "with no checks first."))
-                  + f" Checklist: {pr['passed']} of {pr['applicable']}.\n\n")
-        md.append(_table(["Pipeline", "Checks", "Deploys"],
-                         [(f"`{p['trigger']}`" + ("" if p.get("automatic") else " (by hand)"), ", ".join(p.get("checks", [])) or "none",
-                           ("after checks" if p.get("deploy_gated") else "no checks first") if p.get("deploys") else "—")
-                          for sys_ in c["systems"] for p in sys_.get("pipelines", [])]))
-        md.append("\n")
-        md.append(_table(["Group", "Practice", "", "Evidence"],
-                         [(k["group"], k["label"] + ("" if k["graded"] else " (not graded)"),
-                           {True: "yes", False: "**no**", None: "n/a"}[k["ok"]], k["evidence"].replace("|", "\\|"))
-                          for k in pr["checks"]]))
-        md.append(f"\n_{pr['note']}_\n")
-
-    md.append("\n## Tool versions\n\n")
-    md.append(_table(["Tool", "Version"], list(s["tools"].items())))
-    return "\n".join(md)
+# Report order, after the header and scorecard.
+RESULT_SECTIONS = [
+    _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
+    _architecture, _mmi_section, _design_section,
+    _semgrep, _logging, _secrets, _webroot_section, _slim_section, _dependencies, _vendored_libs,
+    _js_lint, _tests, _commit_health, _web, _a11y, _practices,
+]
