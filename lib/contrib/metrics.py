@@ -1123,9 +1123,12 @@ class CardInputs:
 def load_card_inputs(facts, quality) -> CardInputs:
     rework, rework_t = rework_lines(facts)
     code_added, code_added_t, test_shas = recent_code_added(facts)
-    contrib = contributions.build(facts.con, facts.history.commits, facts.changes, facts.change_info,
-                                  quality_by_tip(facts.con, quality), defects_by_sha(facts.defects),
-                                  bug_fix_shas(facts.con), test_shas, facts.history.keyed, facts.today)
+    contrib = contributions.build(
+        facts.con,
+        contributions.ChangeLog(commits=facts.history.commits, changes=facts.changes, info=facts.change_info),
+        contributions.Evidence(quality=quality_by_tip(facts.con, quality), defects_by_sha=defects_by_sha(facts.defects),
+                               bug_fix_shas=bug_fix_shas(facts.con), test_shas=test_shas),
+        facts.today)
     cleanup_sum = defaultdict(Counter)
     for (_, who), v in contrib["values"].items():
         cleanup_sum[who].update(v)
