@@ -5,6 +5,8 @@ import { projectView, revealedArrows } from './arrow-budget.ts';
 import type { ViewProjection } from './arrow-budget.ts';
 import { connectionsOf } from './connections.ts';
 import type { ConnectionSort } from './connections.ts';
+import { detailChanges, detailLevels } from './detail-levels.ts';
+import type { DetailLevel } from './detail-levels.ts';
 import { html, svg } from './dom.ts';
 import { explorationKey, hidesFocus, isStep, leave, stepTowards, withTrail } from './exploration.ts';
 import type { Exploration } from './exploration.ts';
@@ -12,14 +14,17 @@ import { focusGraph } from './focus-graph.ts';
 import { containersToOpen, involvedElementIds, involvedRelationshipIds, issueBadges } from './issue-focus.ts';
 import type { IssueKind } from './issue-focus.ts';
 import { ISSUE_STYLES } from './issue-style.ts';
+import { createItemFinder } from './item-finder.ts';
+import type { FindMatch, ItemFinder } from './item-finder.ts';
 import { createLayoutEngine, straightArrows } from './layout.ts';
-import { expansionForLevel, initialLevel, largeModuleStart, openClosingOthers, scopeLine, showsOutsideCode, VIEW_LEVELS } from './levels.ts';
+import { expansionForLevel, initialLevel, largeModuleStart, levelShowing, openClosingOthers, scopeLine, showsOutsideCode, VIEW_LEVELS } from './levels.ts';
 import type { ViewLevel } from './levels.ts';
 import type { DiagramLayout, PositionedNode } from './layout.ts';
 import { attachPanZoom } from './pan-zoom.ts';
+import type { ViewMotion } from './pan-zoom.ts';
 import { detailsPanel, issuesPanel, legendPanel, trailBar, warningsPanel } from './panels.ts';
 import type { PanelHandlers } from './panels.ts';
-import { applySelection, FOCUS_KEY_ATTRIBUTE, markerDefinitions, renderDiagram, renderRevealed } from './render-diagram.ts';
+import { applyDetailLevels, applySelection, FOCUS_KEY_ATTRIBUTE, markerDefinitions, MOVING_CLASS, renderDiagram, renderRevealed } from './render-diagram.ts';
 import type { DiagramDecorations, DiagramHandlers } from './render-diagram.ts';
 import { createReportIndex } from './report-index.ts';
 import type { ReportIndex } from './report-index.ts';
@@ -37,6 +42,10 @@ const TABS: readonly [Tab, string][] = [['details', 'Details'], ['issues', 'Issu
 const ZOOM_STEP = 1.25;
 const PAN_STEP = 60;
 const PANEL_ID = 'sidebar-panel';
+const FIND_LIST_ID = 'find-results';
+const FIND_LIMIT = 12;
+/** Used before the diagram area has a size */
+const DEFAULT_ASPECT_RATIO = 1.6;
 
 interface ViewState {
   /** the last level picked; boxes opened or closed by hand since then don't change it */
@@ -76,7 +85,7 @@ class ViewerApp {
   private readonly diagramLayer = svg('g', { class: 'viewport' });
   private readonly svgRoot = svg('svg', {
     class: 'diagram', tabindex: 0, role: 'group', 'aria-roledescription': 'diagram',
-    'aria-label': 'Codebase diagram. Tab through boxes and arrows; Enter selects, Space opens or closes a box; +, - and 0 zoom; arrow keys pan; Escape clears.',
+    'aria-label': 'Codebase diagram. Tab through boxes and arrows; Enter selects, Space opens or closes a box; +, - and 0 zoom; Z zooms to the selected box; / finds a box by name; arrow keys pan; Escape clears.',
   }, [markerDefinitions(), this.diagramLayer]);
   private readonly status = html('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
   private readonly trailHost = html('div', { class: 'trail-host' });
@@ -85,7 +94,18 @@ class ViewerApp {
   private readonly issueRelationshipIds: ReadonlySet<RelationshipId>;
   private readonly sidebarBody = html('div', { class: 'sidebar-body', id: PANEL_ID, role: 'tabpanel', 'aria-live': 'polite' });
   private readonly tabBar = html('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Panels' });
-  private readonly panZoom = attachPanZoom(this.svgRoot, this.diagramLayer);
+  private readonly panZoom = attachPanZoom(this.svgRoot, this.diagramLayer, { onMotion: (motion) => this.onMotion(motion) });
+  private readonly finder: ItemFinder;
+  private readonly findInput = html('input', {
+    class: 'find-input', type: 'search', placeholder: 'Find a box…', 'aria-label': 'Find a box by name',
+    role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': FIND_LIST_ID, 'aria-expanded': 'false', autocomplete: 'off',
+  }) as HTMLInputElement;
+  private readonly findList = html('ul', { class: 'find-results', id: FIND_LIST_ID, role: 'listbox', 'aria-label': 'Matching boxes' });
+  private findMatches: FindMatch[] = [];
+  private findActive = -1;
+  /** the zoom the view last settled at, and the detail each drawn box shows at it */
+  private scale = 1;
+  private detail: Map<ElementId, DetailLevel> | undefined;
   private readonly externalToggle = this.toggleButton('Show outside code', 'Draw libraries, external systems such as WordPress, and other code outside the repository', () => this.setShowExternal(!this.state.showExternal));
   private readonly levelButtons = new Map<ViewLevel, HTMLElement>();
   private readonly interfacesToggle = this.toggleButton('Show interfaces', 'Draw interfaces and the arrows to them; class details list them either way', () => this.setShowInterfaces(!this.state.showInterfaces));
@@ -100,6 +120,7 @@ class ViewerApp {
     this.index = index;
     this.deadElements = new Set(index.data.issues.flatMap((issue) => (issue.kind === 'dead-code' ? [issue.elementId] : [])));
     this.issueRelationshipIds = new Set(index.data.issues.flatMap(involvedRelationshipIds));
+    this.finder = createItemFinder(index);
     const level = initialLevel(index);
     this.state = {
       level, expanded: expansionForLevel(index, level), showExternal: showsOutsideCode(level), showInterfaces: false,
@@ -113,6 +134,10 @@ class ViewerApp {
     this.svgRoot.addEventListener('keydown', (event) => this.onDiagramKey(event));
     /** On the document, so the keys keep working when a step re-renders the control that had keyboard focus */
     document.addEventListener('keydown', (event) => this.onExplorationKey(event));
+    document.addEventListener('keydown', (event) => this.onFindShortcut(event));
+    this.findInput.addEventListener('input', () => this.onFindInput(this.findInput.value));
+    this.findInput.addEventListener('keydown', (event) => this.onFindKey(event));
+    this.findInput.addEventListener('blur', () => this.closeFind());
     this.appRoot = root;
     root.replaceChildren(
       this.header(),
@@ -185,6 +210,7 @@ class ViewerApp {
       ])] : []),
       this.levelSwitcher(),
       html('span', { class: 'toolbar' }, [
+        html('span', { class: 'find' }, [this.findInput, this.findList]),
         this.toolbarButton('Zoom in', '+', () => this.panZoom.zoomBy(ZOOM_STEP)),
         this.toolbarButton('Zoom out', '−', () => this.panZoom.zoomBy(1 / ZOOM_STEP)),
         this.toolbarButton('Fit to screen', 'Fit to screen', () => this.fit()),
@@ -215,6 +241,7 @@ class ViewerApp {
     clearIssueFocus: () => this.clearIssueFocus(),
     toggle: (id) => this.toggle(id),
     focusOn: (id) => this.focusOn(id),
+    zoomTo: (id) => this.zoomTo(id),
     step: (id) => this.step(id),
     jumpTo: (position) => this.moveAlong((trail) => jumpTo(trail, position)),
     back: () => this.moveAlong(stepBack),
@@ -243,6 +270,8 @@ class ViewerApp {
       '=': () => this.panZoom.zoomBy(ZOOM_STEP),
       '-': () => this.panZoom.zoomBy(1 / ZOOM_STEP),
       '0': () => this.fit(),
+      z: () => this.zoomToSelected(),
+      Z: () => this.zoomToSelected(),
       ArrowLeft: () => this.panZoom.panBy(PAN_STEP, 0),
       ArrowRight: () => this.panZoom.panBy(-PAN_STEP, 0),
       ArrowUp: () => this.panZoom.panBy(0, PAN_STEP),
@@ -257,6 +286,119 @@ class ViewerApp {
 
   private fit(): void {
     if (this.rendered) this.panZoom.fit(this.rendered.layout.width, this.rendered.layout.height);
+  }
+
+  /** Small text is skipped while the view moves; once it settles, each box gets the detail its new size allows */
+  private onMotion(motion: ViewMotion): void {
+    this.svgRoot.classList.toggle(MOVING_CLASS, motion.phase === 'moving');
+    if (motion.phase === 'settled') {
+      this.scale = motion.scale;
+      this.applyDetail();
+    }
+  }
+
+  /** Only boxes whose detail changed are touched; after a redraw (`detail` cleared) every box is */
+  private applyDetail(): void {
+    if (!this.rendered) return;
+    const next = detailLevels(this.rendered.layout, this.scale);
+    applyDetailLevels(this.diagramLayer, detailChanges(this.detail, next), this.scale);
+    this.detail = next;
+  }
+
+  /** The selected box (or the one it is drawn in), moved to at a readable size */
+  private zoomToSelected(): void {
+    const id = this.selectedElementId();
+    if (id) this.zoomTo(id);
+  }
+
+  private zoomTo(id: ElementId): void {
+    const box = this.rendered && laidOutBoxOf(this.rendered.layout, this.index, id);
+    if (box) this.panZoom.showRegion(box, { animate: true });
+  }
+
+  /** "/" anywhere outside a text field goes to the find box */
+  private onFindShortcut(event: KeyboardEvent): void {
+    if (event.key !== '/' || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
+    event.preventDefault();
+    this.findInput.focus();
+    this.findInput.select();
+  }
+
+  private onFindInput(query: string): void {
+    this.findMatches = this.finder.find(query, FIND_LIMIT);
+    this.findActive = this.findMatches.length > 0 ? 0 : -1;
+    this.status.textContent = query.trim() !== '' && this.findMatches.length === 0 ? `No box named “${query.trim()}”.` : '';
+    this.renderFindList();
+  }
+
+  /** Combobox keys: arrows move through the matches, Enter goes to one, Escape closes the list */
+  private onFindKey(event: KeyboardEvent): void {
+    const count = this.findMatches.length;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (count === 0) return;
+      event.preventDefault();
+      this.findActive = (this.findActive + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+      this.renderFindList();
+    } else if (event.key === 'Enter') {
+      const match = this.findMatches[Math.max(this.findActive, 0)];
+      if (!match) return;
+      event.preventDefault();
+      this.goTo(match);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeFind();
+    }
+  }
+
+  private closeFind(): void {
+    this.findMatches = [];
+    this.findActive = -1;
+    this.renderFindList();
+  }
+
+  private renderFindList(): void {
+    const options = this.findMatches.map((match, position) => {
+      const option = html('li', {
+        id: `find-option-${position}`, role: 'option', class: position === this.findActive ? 'find-option is-active' : 'find-option',
+        'aria-selected': String(position === this.findActive), title: match.path ? `${match.path} › ${match.name}` : match.name,
+      }, [
+        html('span', { class: 'find-name' }, [match.name]),
+        html('span', { class: 'find-meta' }, [match.path ? `${match.kind} · ${match.path}` : match.kind]),
+      ]);
+      // mousedown, not click: the input's blur would close the list before a click lands
+      option.addEventListener('mousedown', (event) => { event.preventDefault(); this.goTo(match); });
+      return option;
+    });
+    this.findList.replaceChildren(...options);
+    this.findInput.setAttribute('aria-expanded', String(options.length > 0));
+    if (this.findActive >= 0) this.findInput.setAttribute('aria-activedescendant', `find-option-${this.findActive}`);
+    else this.findInput.removeAttribute('aria-activedescendant');
+  }
+
+  /**
+   * Opens the level that draws the match, if the current one is shallower, then the boxes around it, and moves to it.
+   * A match inside a module too large to draw whole is shown the way that module opens anyway: focused on, with its
+   * neighbours.
+   */
+  private goTo(match: FindMatch): void {
+    this.closeFind();
+    const target = match.target;
+    if (!this.index.element(target)) return;
+    this.endFocus();
+    const module = this.index.ancestorsOrSelf(target).slice(1).find((id) => this.index.element(id)?.kind === 'module');
+    const moduleWasOpen = module !== undefined && this.state.expanded.has(module);
+    const needed = levelShowing(this.index, target);
+    if (levelDepth(needed) > levelDepth(this.state.level)) {
+      this.state.level = needed;
+      this.state.expanded = expansionForLevel(this.index, needed, target);
+      this.state.showExternal = showsOutsideCode(needed);
+      this.markLevel();
+    }
+    if (this.state.level === 'code' && module && !moduleWasOpen && largeModuleStart(this.index, module)) {
+      this.notice = `${this.index.element(module)?.name ?? module} is too large to draw whole, so ${match.name} is shown with its neighbours; Esc shows the whole module.`;
+      return this.focusOn(target);
+    }
+    this.revealElement(target, { fit: false, zoomTo: target, animate: true });
   }
 
   /** Nothing opens or closes while focusing: going inside a box is a step. At the deep levels opening one closes its rival */
@@ -338,13 +480,13 @@ class ViewerApp {
   }
 
   /** While focusing, a link to another box is a step to it */
-  private revealElement(id: ElementId): void {
+  private revealElement(id: ElementId, view: ViewRequest = { fit: false, centerOn: id }): void {
     if (this.state.exploration) return this.step(id);
     this.showHiddenFor([id]);
     this.state.expanded = openClosingOthers(this.index, this.state.level, this.state.expanded, this.index.ancestorsOrSelf(id).slice(1));
     this.state.selection = { kind: 'element', id };
     this.state.tab = 'details';
-    void this.refresh({ fit: false, centerOn: id });
+    void this.refresh(view);
   }
 
   private focusIssue(issue: Issue): void {
@@ -447,7 +589,7 @@ class ViewerApp {
       const view: ViewProjection = trail
         ? { laidOut: graph, budget: { drawn: graph.edges, hidden: [] }, leftOut: 0 }
         : projectView(graph, this.issueRelationshipIds, this.openModuleTest(), this.state.showAllArrows);
-      const layout = await this.layoutEngine.layout(view.laidOut, (id) => badges.get(id)?.size ?? 0);
+      const layout = await this.layoutEngine.layout(view.laidOut, (id) => badges.get(id)?.size ?? 0, this.aspectRatio());
       if (requestNumber !== this.renderRequest) return;
       this.rendered = { graph, layout, badges, view };
       this.state.selection = reconcileSelection(this.state.selection, graph);
@@ -469,10 +611,15 @@ class ViewerApp {
     }
   }
 
+  private aspectRatio(): number {
+    const { width, height } = this.svgRoot.getBoundingClientRect();
+    return width > 0 && height > 0 ? width / height : DEFAULT_ASPECT_RATIO;
+  }
+
   private applyView(view: ViewRequest, graph: VisibleGraph, layout: DiagramLayout): void {
     if (view.fit) this.panZoom.fit(layout.width, layout.height);
-    const region = view.zoomTo && findPositioned(layout.nodes, view.zoomTo);
-    if (region) this.panZoom.showRegion(region);
+    const region = view.zoomTo && laidOutBoxOf(layout, this.index, view.zoomTo);
+    if (region) this.panZoom.showRegion(region, { animate: view.animate ?? false });
     const target = view.centerOn && findPositioned(layout.nodes, graph.boxOf(view.centerOn));
     if (target) this.panZoom.centerOn(target.x + target.width / 2, target.y + target.height / 2);
   }
@@ -482,6 +629,8 @@ class ViewerApp {
     const { graph, layout, badges } = this.rendered;
     withFocusPreserved(this.svgRoot, () => {
       renderDiagram(this.diagramLayer, layout, this.decorations(graph, badges), this.diagramHandlers());
+      this.detail = undefined;
+      this.applyDetail();
       this.applySelection();
     });
   }
@@ -631,6 +780,19 @@ function focusOf(issue: Issue, graph: VisibleGraph, index: ReportIndex): { kind:
 /** The oldest of the coverage files, since that one limits how current the CRAP scores are */
 function oldestCoverageDate(sources: readonly { generatedAt: string }[]): string {
   return sources.map((source) => source.generatedAt.slice(0, 10)).sort()[0]!;
+}
+
+/** The element's own box, or the closest box around it that was laid out (a view may leave unconnected boxes out) */
+function laidOutBoxOf(layout: DiagramLayout, index: ReportIndex, id: ElementId): PositionedNode | undefined {
+  for (const candidate of index.ancestorsOrSelf(id)) {
+    const box = findPositioned(layout.nodes, candidate);
+    if (box) return box;
+  }
+  return undefined;
+}
+
+function levelDepth(level: ViewLevel): number {
+  return VIEW_LEVELS.findIndex((candidate) => candidate.level === level);
 }
 
 function findPositioned(nodes: readonly PositionedNode[], id: ElementId | undefined): PositionedNode | undefined {

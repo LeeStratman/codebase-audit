@@ -52,10 +52,15 @@ function runChrome(args) {
 /** Runs inside the report page; reports through document.title */
 function driver() {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Headless Chrome under a virtual time budget draws no frames, so requestAnimationFrame never fires; a 16 ms timer
+  // stands in, which still exercises the viewer's one-write-per-frame batching
+  window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 16);
+  window.cancelAnimationFrame = (handle) => clearTimeout(handle);
   const box = (prefix) => [...document.querySelectorAll('.node')].find((node) => node.getAttribute('aria-label').startsWith(prefix));
   const failures = [];
   let lastCheck = 'none';
-  const check = (name, ok) => { lastCheck = name; if (!ok) failures.push(name); };
+  // The title is overwritten as checks run, so a driver that stalls still reports how far it got
+  const check = (name, ok) => { lastCheck = name; if (!ok) failures.push(name); document.title = `SMOKE FAIL: driver stalled after "${name}" | ${failures.join(' | ')}`; };
   const levelButton = (label) => [...document.querySelectorAll('.levels button')].find((button) => button.textContent === label);
   const key = (name, options = {}) => document.querySelector('.diagram').dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, ...options }));
   const crumbs = () => [...document.querySelectorAll('.trail .crumb')];
@@ -160,7 +165,32 @@ function driver() {
     pointer(container, 'pointerdown', x, y);
     pointer(container, 'pointermove', x + 80, y + 40);
     pointer(container, 'pointerup', x + 80, y + 40);
+    await wait(100);
     check('dragging inside an open box pans the diagram', viewport.getAttribute('transform') !== before);
+
+    const diagram = document.querySelector('.diagram');
+    const transformBeforeWheel = viewport.getAttribute('transform');
+    for (let i = 0; i < 5; i++) diagram.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    check('a burst of wheel events waits for the next frame instead of redrawing on each event', viewport.getAttribute('transform') === transformBeforeWheel);
+    check('small text is skipped while the view moves', diagram.classList.contains('is-moving'));
+    await wait(400);
+    check('the view settles once the wheel stops', !diagram.classList.contains('is-moving') && viewport.getAttribute('transform') !== transformBeforeWheel);
+    // Step out from a fitted view: on the way down, boxes still big enough on screen trade their header for one large label
+    key('0');
+    let sawGroupLabel = false;
+    for (let i = 0; i < 14; i++) {
+      key('-');
+      sawGroupLabel ||= document.querySelectorAll('.group-labels .group-label').length > 0;
+    }
+    await wait(100);
+    check('zoomed far out, boxes too small to read show an outline or one large label', document.querySelectorAll('.node.detail-outline').length > 0
+      && document.querySelectorAll('.node.detail-full').length === 0);
+    check('zooming out, the boxes that still have room get a large label', sawGroupLabel);
+    key('0');
+    await wait(100);
+    for (let i = 0; i < 4; i++) key('+');
+    await wait(100);
+    check('zoomed back in, boxes show their full detail again', document.querySelectorAll('.node.detail-full').length > 0 && document.querySelectorAll('.group-labels .group-label').length === 0);
 
     document.getElementById('tab-issues').click();
     [...document.querySelectorAll('.issue-item')].find((item) => item.textContent.includes('templates-use-api-only')).click();
@@ -230,6 +260,30 @@ function driver() {
     levelButton('Context').click();
     await wait(1500);
     check('returning to the context level closes the system again', Boolean(box('system Fixture Shop')) && !box('container'));
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    const find = document.querySelector('.find-input');
+    check('/ goes to the find box', document.activeElement === find);
+    find.value = 'class-price';
+    find.dispatchEvent(new Event('input', { bubbles: true }));
+    check('typing in the find box lists matching boxes with where they live', document.querySelectorAll('.find-option').length > 0
+      && find.getAttribute('aria-expanded') === 'true' && document.querySelector('.find-option .find-meta').textContent.includes('›'));
+    find.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(1500);
+    check('Enter in the find box switches to the level that draws the match and selects it', levelButton('Code')?.getAttribute('aria-pressed') === 'true'
+      && box('file inc/pricing/class-price.php')?.classList.contains('is-selected') && document.querySelectorAll('.find-option').length === 0);
+    find.value = 'no-such-box-anywhere';
+    find.dispatchEvent(new Event('input', { bubbles: true }));
+    check('a search with no match says so', document.querySelector('.status').textContent.startsWith('No box named'));
+    find.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    key('0');
+    await wait(100);
+    const fitted = viewport.getAttribute('transform');
+    key('z');
+    await wait(600);
+    check('Z moves the view to the selected box', viewport.getAttribute('transform') !== fitted);
+    check('the Zoom to button is offered for a selected box', [...document.querySelectorAll('.details-actions button')].some((button) => button.textContent === 'Zoom to (Z)'));
 
     document.title = failures.length === 0 ? 'SMOKE PASS (all browser checks)' : `SMOKE FAIL | ${failures.join(' | ')}`;
   })().catch((error) => { document.title = `SMOKE FAIL | driver error after "${lastCheck}": ${error.message} | ${failures.join(' | ')}`; });

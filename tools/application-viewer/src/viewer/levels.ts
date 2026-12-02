@@ -136,6 +136,15 @@ export function showsOutsideCode(level: ViewLevel): boolean {
   return level === 'context' || level === 'container';
 }
 
+/**
+ * The shallowest level whose open boxes include everything around the element, e.g. a module's at the component
+ * level; anything inside a file or class needs the code level (and its box opened by hand)
+ */
+export function levelShowing(index: ReportIndex, id: ElementId): ViewLevel {
+  const around = index.ancestorsOrSelf(id).slice(1).map((ancestor) => index.element(ancestor)!.kind);
+  return VIEW_LEVELS.find(({ level }) => around.every((kind) => OPENED_KINDS[level].has(kind)))?.level ?? 'code';
+}
+
 /** The highest level that shows more than one box, so the first view is never a single box */
 export function initialLevel(index: ReportIndex): ViewLevel {
   const count = (kind: ElementKind) => index.data.elements.filter((element) => element.kind === kind).length;

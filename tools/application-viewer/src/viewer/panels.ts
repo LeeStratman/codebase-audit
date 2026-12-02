@@ -21,6 +21,8 @@ export interface PanelHandlers {
   toggle(id: ElementId): void;
   /** show only this box and its neighbours */
   focusOn(id: ElementId): void;
+  /** moves the view to a box at a readable size, without opening or closing anything */
+  zoomTo(id: ElementId): void;
   /** move the focus to a neighbour (starting focus from the selected box when not focusing) */
   step(id: ElementId): void;
   jumpTo(position: number): void;
@@ -43,7 +45,7 @@ export interface DetailsView {
 const SORT_OPTIONS: readonly [ConnectionSort, string][] = [['count', 'Most connections'], ['issues', 'Most issues'], ['size', 'Largest'], ['name', 'Name']];
 
 export function detailsPanel(selection: Selection, index: ReportIndex, view: DetailsView, handlers: PanelHandlers): HTMLElement {
-  if (!selection) return html('p', { class: 'hint' }, ['Click a box to see its details and fade everything it is not connected to. Double-click (or use its + button) to open it. Focus (F) shows one box and its neighbours, so you can walk the code one step at a time.']);
+  if (!selection) return html('p', { class: 'hint' }, ['Click a box to see its details and fade everything it is not connected to. Double-click (or use its + button) to open it. Focus (F) shows one box and its neighbours, so you can walk the code one step at a time. Find (/) goes straight to a box by name.']);
   if (selection.kind === 'edge') return edgeDetails(selection.edge, index, handlers);
   const element = index.element(selection.id);
   return element ? elementDetails(element, index, view, handlers) : html('p', {}, ['Element not found.']);
@@ -58,6 +60,7 @@ function elementDetails(element: Element, index: ReportIndex, state: DetailsView
     ...(element.description ? [html('p', { class: 'description' }, [element.description])] : []),
     ...(element.location ? [html('p', { class: 'location' }, [`${element.location.path}:${element.location.startLine}–${element.location.endLine}`])] : []),
     html('div', { class: 'details-actions' }, [
+      actionButton('Zoom to (Z)', 'action:zoom-to', () => handlers.zoomTo(element.id), 'Move the diagram to this box at a readable size'),
       ...(state.focused ? [] : [actionButton('Focus (F)', 'action:focus', () => handlers.focusOn(element.id), 'Show only this box and what it connects to')]),
       ...(state.expandable ? [actionButton(state.expanded ? 'Collapse' : 'Expand', 'action:toggle', () => handlers.toggle(element.id))] : []),
     ]),

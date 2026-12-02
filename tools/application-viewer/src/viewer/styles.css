@@ -223,3 +223,22 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
   .sidebar { border-left: 0; border-top: 1px solid var(--line); }
 }
 .action[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+/* Detail by zoom: what a box shows at its on-screen size (see detail-levels.ts) */
+.node.detail-name .node-stereotype, .node.detail-name .member, .node.detail-name .compartment-line, .node.detail-name .badge text { display: none; }
+.node.detail-outline text, .node.detail-outline .compartment-line, .node.detail-outline .toggle,
+.node.detail-group-label text, .node.detail-group-label .compartment-line, .node.detail-group-label .toggle { display: none; }
+.group-label { font-weight: 600; font-family: var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: var(--surface); stroke-width: 0.25em; stroke-linejoin: round; }
+/* While the view moves, small text is skipped so each frame draws quickly; it returns when the view settles */
+.diagram.is-moving .edge-count, .diagram.is-moving .member, .diagram.is-moving .node-stereotype, .diagram.is-moving .badge text { display: none; }
+
+/* Find: a combobox in the toolbar */
+.find { position: relative; }
+.find-input { width: 200px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-raised); color: var(--ink); font: inherit; }
+.find-input:focus-visible { outline: 2px solid var(--selection); outline-offset: 1px; }
+.find-results:empty { display: none; }
+.find-results { position: absolute; top: calc(100% + 4px); left: 0; z-index: 10; width: 360px; max-height: 60vh; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: 6px; }
+.find-option { padding: 4px 10px; cursor: pointer; }
+.find-option.is-active, .find-option:hover { background: var(--container-fill); }
+.find-name { display: block; font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+.find-meta { display: block; font-size: 12px; color: var(--ink-secondary); word-break: break-all; }

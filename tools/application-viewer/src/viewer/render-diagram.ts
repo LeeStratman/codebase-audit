@@ -1,4 +1,6 @@
 import type { Element, ElementId, ElementKind, RelationshipKind } from '../core/model/index.ts';
+import { groupLabelFontSize, labelBoxOf } from './detail-levels.ts';
+import type { DetailLevel } from './detail-levels.ts';
 import { svg } from './dom.ts';
 import { CAPTION_GEOMETRY, edgeCaption } from './edge-caption.ts';
 import type { IssueKind } from './issue-focus.ts';
@@ -30,6 +32,15 @@ export const FOCUS_KEY_ATTRIBUTE = 'data-focus-key';
 export const nodeFocusKey = (id: ElementId) => `node:${id}`;
 export const edgeFocusKey = (id: string) => `edge:${id}`;
 
+/** On the diagram's <svg> while the view moves: arrow captions, type lines and member rows are not drawn (CSS only) */
+export const MOVING_CLASS = 'is-moving';
+
+const DETAIL_CLASSES: Readonly<Record<DetailLevel, string>> = {
+  full: 'detail-full', name: 'detail-name', 'group-label': 'detail-group-label', outline: 'detail-outline',
+};
+/** Where each drawn box was laid out, for group labels added after drawing */
+const placedBoxes = new WeakMap<object, PositionedNode>();
+
 /** UML arrow conventions: generalization = hollow triangle; realization = dashed + triangle; dependency = open arrow */
 const EDGE_STYLES: Partial<Record<RelationshipKind, { className: string; marker: string }>> = {
   extends: { className: 'edge-generalization', marker: 'triangle' },
@@ -51,7 +62,36 @@ export function renderDiagram(layer: SVGGElement, layout: DiagramLayout, decorat
   const edgeLayer = svg('g', { class: 'edges' });
   for (const node of layout.nodes) appendNode(nodeLayer, node, decorations, handlers);
   for (const edge of layout.edges) edgeLayer.append(edgeElement(edge, decorations, handlers));
-  layer.replaceChildren(nodeLayer, edgeLayer);
+  layer.replaceChildren(nodeLayer, edgeLayer, svg('g', { class: 'group-labels', 'aria-hidden': 'true' }));
+}
+
+/**
+ * Swaps each changed box's detail class, and sizes every group label for `scale`. Group labels sit in a layer above
+ * the boxes, so the boxes inside an open box do not cover its label. Rebuilds nothing else.
+ */
+export function applyDetailLevels(layer: SVGGElement, changes: ReadonlyMap<ElementId, DetailLevel>, scale: number): void {
+  const labels = layer.querySelector<SVGGElement>(':scope > .group-labels');
+  for (const [id, level] of changes) {
+    const group = layer.querySelector(`[${FOCUS_KEY_ATTRIBUTE}="${CSS.escape(nodeFocusKey(id))}"]`);
+    if (!group) continue;
+    for (const [candidate, className] of Object.entries(DETAIL_CLASSES)) group.classList.toggle(className, candidate === level);
+    labels?.querySelector(`[data-label-for="${CSS.escape(id)}"]`)?.remove();
+    const positioned = placedBoxes.get(group);
+    if (level === 'group-label' && positioned && labels) labels.append(groupLabel(positioned));
+  }
+  for (const label of labels?.children ?? []) {
+    const positioned = placedBoxes.get(label);
+    if (positioned) label.setAttribute('font-size', String(groupLabelFontSize(labelBoxOf(positioned), scale)));
+  }
+}
+
+function groupLabel(positioned: PositionedNode): SVGTextElement {
+  const label = svg('text', {
+    class: 'group-label', 'data-label-for': positioned.node.element.id,
+    x: positioned.x + positioned.width / 2, y: positioned.y + positioned.height / 2,
+  }, [displayName(positioned.node.element)]);
+  placedBoxes.set(label, positioned);
+  return label;
 }
 
 /**
@@ -122,6 +162,7 @@ function appendNode(layer: SVGGElement, positioned: PositionedNode, decorations:
   group.addEventListener('dblclick', (event) => { event.stopPropagation(); if (node.expandable) handlers.toggle(element.id); });
   group.addEventListener('keydown', (event) => onNodeKey(event, element, node.expandable, handlers));
   group.addEventListener('focus', () => handlers.focused(positioned));
+  placedBoxes.set(group, positioned);
   layer.append(group);
   for (const child of positioned.children) appendNode(layer, child, decorations, handlers);
 }

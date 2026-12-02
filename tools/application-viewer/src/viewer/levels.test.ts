@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { containerElementId, libraryElementId, moduleElementId, SYSTEM_ID } from '../core/model/index.ts';
 import { addAll, buildModel, fileInput, relationshipInput, symbolInput } from '../core/test-support/model-fixture.ts';
-import { expansionForLevel, initialLevel, LARGE_MODULE_FILES, largeModuleStart, openClosingOthers, scopeLine, showsOutsideCode } from './levels.ts';
+import { expansionForLevel, initialLevel, LARGE_MODULE_FILES, largeModuleStart, levelShowing, openClosingOthers, scopeLine, showsOutsideCode } from './levels.ts';
 import { createReportIndex } from './report-index.ts';
 import { reportDataFrom, SHOP, shopIndex } from './test-support/report-fixture.ts';
 
@@ -155,5 +155,23 @@ describe('largeModuleStart', () => {
 
   it('leaves a module small enough to draw whole alone', () => {
     assert.equal(largeModuleStart(shopIndex(), moduleElementId('php', 'shop')), undefined);
+  });
+});
+
+describe('levelShowing', () => {
+  it('shows the system at the context level', () => {
+    assert.equal(levelShowing(shopIndex(), SYSTEM_ID), 'context');
+  });
+
+  it('shows a container at the container level', () => {
+    assert.equal(levelShowing(shopIndex(), containerElementId('php')), 'container');
+  });
+
+  it('shows a module at the component level', () => {
+    assert.equal(levelShowing(shopIndex(), moduleElementId('php', 'shop')), 'component');
+  });
+
+  it('shows a file, and a class inside it, at the code level', () => {
+    assert.deepEqual([levelShowing(shopIndex(), SHOP.cartFile.id), levelShowing(shopIndex(), SHOP.cart.id)], ['code', 'code']);
   });
 });

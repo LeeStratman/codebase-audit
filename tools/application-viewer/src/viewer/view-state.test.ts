@@ -38,4 +38,12 @@ describe('mergeViewRequests', () => {
   it('keeps a pending zoom target unless the newer request has its own', () => {
     assert.deepEqual(mergeViewRequests({ fit: false, zoomTo: SHOP_MODULE }, { fit: false }), { fit: false, zoomTo: SHOP_MODULE });
   });
+
+  it('keeps a pending animated zoom animated unless the newer request has its own target', () => {
+    assert.deepEqual(mergeViewRequests({ fit: false, zoomTo: SHOP_MODULE, animate: true }, { fit: false }), { fit: false, zoomTo: SHOP_MODULE, animate: true });
+  });
+
+  it('takes whether to animate from the request whose zoom target wins', () => {
+    assert.deepEqual(mergeViewRequests({ fit: false, zoomTo: SHOP_MODULE, animate: true }, { fit: false, zoomTo: PRICING_MODULE }), { fit: false, zoomTo: PRICING_MODULE });
+  });
 });

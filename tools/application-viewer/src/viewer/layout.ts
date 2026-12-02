@@ -13,6 +13,9 @@ export interface PositionedNode { node: VisibleNode; x: number; y: number; width
 export interface PositionedEdge { edge: VisibleEdge; points: Point[]; caption: { text: string; x?: number; y?: number }; }
 export interface DiagramLayout { nodes: PositionedNode[]; edges: PositionedEdge[]; width: number; height: number; }
 
+const LAYER_SPACING = 48;
+const NODE_SPACING = 28;
+
 /** ELK's layered algorithm: top-down UML-style layers, right-angled arrows, boxes nested inside their parents */
 const ROOT_OPTIONS = {
   'elk.algorithm': 'layered',
@@ -20,27 +23,33 @@ const ROOT_OPTIONS = {
   'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
   'elk.edgeRouting': 'ORTHOGONAL',
   'elk.json.edgeCoords': 'ROOT',
-  'elk.layered.spacing.nodeNodeBetweenLayers': '48',
-  'elk.spacing.nodeNode': '28',
+  'elk.layered.spacing.nodeNodeBetweenLayers': String(LAYER_SPACING),
+  'elk.spacing.nodeNode': String(NODE_SPACING),
   'elk.spacing.edgeNode': '16',
   'elk.edgeLabels.placement': 'CENTER',
   'elk.padding': '[top=24,left=24,bottom=24,right=24]',
 };
 
 export interface LayoutEngine {
-  layout(graph: VisibleGraph, badgeCountOf: (id: ElementId) => number): Promise<DiagramLayout>;
+  /** `aspectRatio`: the diagram area's width ÷ height, which the layout aims to match */
+  layout(graph: VisibleGraph, badgeCountOf: (id: ElementId) => number, aspectRatio: number): Promise<DiagramLayout>;
 }
+
+/** An invisible arrow that only shapes the layout; never drawn */
+export interface SpacerEdge { id: string; from: ElementId; to: ElementId; }
 
 export function createLayoutEngine(): LayoutEngine {
   const elk = new ELK();
   return {
-    async layout(graph, badgeCountOf) {
+    async layout(graph, badgeCountOf, aspectRatio) {
       const nodesById = new Map<string, VisibleNode>();
+      const sizeOf = (node: VisibleNode) => estimatedSize(node, badgeCountOf(node.element.id));
+      const spacers = spacerEdges(graph.roots, graph.edges, aspectRatio, sizeOf);
       const root: ElkNode = {
         id: '__root__',
         layoutOptions: ROOT_OPTIONS,
         children: graph.roots.map((node) => toElkNode(node, badgeCountOf, nodesById)),
-        edges: graph.edges.map(toElkEdge),
+        edges: [...graph.edges.map(toElkEdge), ...spacers.map(({ id, from, to }) => ({ id, sources: [from], targets: [to] }))],
       };
       const result = await elk.layout(root);
       return {
@@ -51,6 +60,78 @@ export function createLayoutEngine(): LayoutEngine {
       };
     },
   };
+}
+
+/**
+ * ELK's layered algorithm puts every box no arrow orders into the same layer, so a module of 40 loosely connected files
+ * becomes one row many screens wide; with nested boxes ELK ignores its own aspect-ratio and wrapping options. Spacer
+ * arrows instead stack each box's contents into rows about `aspectRatio` wide: in an order that keeps connected boxes
+ * next to each other, the box at position i points at the one at i + columns. The arrows ELK routes are unaffected.
+ */
+export function spacerEdges(roots: readonly VisibleNode[], edges: readonly VisibleEdge[], aspectRatio: number, sizeOf: (node: VisibleNode) => { width: number; height: number }): SpacerEdge[] {
+  const parentOf = new Map<ElementId, ElementId | undefined>();
+  const record = (nodes: readonly VisibleNode[], parent: ElementId | undefined) => nodes.forEach((node) => { parentOf.set(node.element.id, parent); record(node.children, node.element.id); });
+  record(roots, undefined);
+  const links = siblingLinks(edges, parentOf);
+  const spacers: SpacerEdge[] = [];
+  const stack = (siblings: readonly VisibleNode[]) => {
+    const columns = columnCount(siblings, aspectRatio, sizeOf);
+    const ordered = connectedOrder(siblings.map((node) => node.element.id), links);
+    for (let i = 0; i + columns < ordered.length; i++) {
+      spacers.push({ id: `__spacer__:${ordered[i]}->${ordered[i + columns]}`, from: ordered[i]!, to: ordered[i + columns]! });
+    }
+    siblings.forEach((node) => stack(node.children));
+  };
+  stack(roots);
+  return spacers;
+}
+
+/** How many boxes fit side by side for a grid of these boxes, with their spacing, to come out about `aspectRatio` wide */
+function columnCount(siblings: readonly VisibleNode[], aspectRatio: number, sizeOf: (node: VisibleNode) => { width: number; height: number }): number {
+  if (siblings.length === 0) return 1;
+  const cellShape = siblings.reduce((sum, node) => {
+    const { width, height } = sizeOf(node);
+    return sum + (height + LAYER_SPACING) / (width + NODE_SPACING);
+  }, 0) / siblings.length;
+  return Math.max(1, Math.ceil(Math.sqrt(siblings.length * aspectRatio * cellShape)));
+}
+
+/** For each arrow, the two boxes that hold its ends side by side inside the same parent */
+function siblingLinks(edges: readonly VisibleEdge[], parentOf: ReadonlyMap<ElementId, ElementId | undefined>): [ElementId, ElementId][] {
+  const chainOf = (id: ElementId) => {
+    const chain: ElementId[] = [];
+    for (let current: ElementId | undefined = id; current !== undefined; current = parentOf.get(current)) chain.unshift(current);
+    return chain;
+  };
+  return edges.flatMap((edge) => {
+    const from = chainOf(edge.from);
+    const to = chainOf(edge.to);
+    let depth = 0;
+    while (depth < from.length && depth < to.length && from[depth] === to[depth]) depth++;
+    const a = from[depth];
+    const b = to[depth];
+    return a !== undefined && b !== undefined ? [[a, b] as [ElementId, ElementId]] : [];
+  });
+}
+
+/** Boxes linked by arrows, directly or through each other, stay together: largest group first, each in its given order */
+function connectedOrder(ids: readonly ElementId[], links: readonly [ElementId, ElementId][]): ElementId[] {
+  const group = new Map(ids.map((id) => [id, id]));
+  const find = (id: ElementId): ElementId => { const up = group.get(id)!; return up === id ? id : find(up); };
+  for (const [a, b] of links) if (group.has(a) && group.has(b)) group.set(find(a), find(b));
+  const members = new Map<ElementId, ElementId[]>();
+  for (const id of ids) {
+    const root = find(id);
+    if (members.has(root)) members.get(root)!.push(id);
+    else members.set(root, [id]);
+  }
+  // Map keeps insertion order, so groups of equal size stay in the order their first box was given
+  return [...members.values()].sort((a, b) => b.length - a.length).flat();
+}
+
+/** A closed box's real size; an open box is sized by ELK around its contents, so only its header is known up front */
+function estimatedSize(node: VisibleNode, badges: number): { width: number; height: number } {
+  return node.children.length === 0 ? leafSize(node, badges) : { width: headerWidth(node, badges), height: headerHeight(node.element) };
 }
 
 /**
