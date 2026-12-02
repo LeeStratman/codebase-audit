@@ -49,7 +49,6 @@ declare global {
   const Kit: { explain(id: string): LegacyExplanation | null };
 
   const RepoView: LegacyView & { categoryRoute(repo: string, categoryId: string): Route };
-  const BugsView: LegacyView;
   const TeamView: LegacyView;
   const ReferenceView: LegacyView;
 

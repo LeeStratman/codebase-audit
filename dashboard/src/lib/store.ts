@@ -10,7 +10,7 @@ export type FeedStatus =
 export type Summary = Record<string, any>;
 export type Target = { target: string; runs: Summary[]; trend: Summary[]; history_snapshots: number };
 export type Reports = { generated: string; targets: Target[] };
-export type Contributors = { generated: string; people: { name: string }[]; projects?: Record<string, unknown>; triage?: { candidates?: Summary[] } } & Record<string, any>;
+export type Contributors = { generated: string; people: { name: string }[]; projects?: Record<string, unknown>; triage?: { candidates?: Summary[]; fix_suggestions?: Summary[] } } & Record<string, any>;
 export type BugRisk = { generated: string; leads?: Summary[] } & Record<string, any>;
 
 export type RepoRecord = { name: string; tier: string; latest: Summary; previous: Summary | null; trend: Summary[] };

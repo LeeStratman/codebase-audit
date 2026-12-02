@@ -760,7 +760,7 @@ search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
 `src/lib/store.ts` (loads the three feeds), `src/components/` (shared pieces:
 grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
 holds the shadcn components, copied in and owned here) and `src/views/` (one
-folder per place ported so far: Portfolio).
+folder per place ported so far: Portfolio, Bugs).
 The other views are being ported to React one at a time. Until each is, it runs
 from `public/legacy/` as before: `kit.js` (grade chips, metric tiles, charts
 with a table view, findings lists, explainers), `views/` (one file per place)

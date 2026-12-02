@@ -2,6 +2,7 @@
 // what changed over about a year, and every repository as grades or raw numbers.
 import { useMemo, useState } from 'react';
 
+import { chipClass as chip } from '@/components/chip';
 import { gradeVariants } from '@/components/grade-badge';
 import { PageHeader } from '@/components/page-header';
 import { Input } from '@/components/ui/input';
@@ -17,8 +18,6 @@ import { filterRows, health } from './model';
 import { MoversCard } from './movers-card';
 import { RawNumbersTable } from './raw-numbers-table';
 import { SummaryTiles } from './summary-tiles';
-
-const chip = 'h-7 rounded-full border px-3 text-[12.5px] font-normal data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground';
 
 export function PortfolioPage({ filters, data }: { filters: PortfolioFilters; data: Dataset }) {
   const rows = useMemo(() => health(data), [data]);

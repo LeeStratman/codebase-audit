@@ -13,10 +13,11 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { useLocationHash } from '@/hooks/use-location-hash';
 import { type Route, type RouteError, format, parse } from '@/lib/router';
 import { type Dataset, load } from '@/lib/store';
+import { BugsPage } from '@/views/bugs/bugs-page';
 import { PortfolioPage } from '@/views/portfolio/portfolio-page';
 
 // Views not yet ported to React (public/legacy/views/).
-const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio'>, LegacyView> = { repo: RepoView, bugs: BugsView, team: TeamView, reference: ReferenceView };
+const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio' | 'bugs'>, LegacyView> = { repo: RepoView, team: TeamView, reference: ReferenceView };
 
 type Page = { title: string; crumbs: LegacyCrumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
 
@@ -25,6 +26,9 @@ function resolve(route: Route | RouteError, data: Dataset, key: string): Page {
   if ('error' in route) return { notFound: route };
   if (route.view === 'portfolio') {
     return { title: 'Portfolio', crumbs: [], element: <PortfolioPage key={key} filters={route.filters} data={data} /> };
+  }
+  if (route.view === 'bugs') {
+    return { title: 'Bugs', crumbs: [], element: <BugsPage key={key} filters={route.filters} data={data} /> };
   }
   const out = LEGACY_VIEWS[route.view].render(route, data);
   if (out.error) return { notFound: out };
