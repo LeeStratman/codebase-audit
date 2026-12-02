@@ -12,6 +12,10 @@ __pycache__/
 /tools/lighthouse/node_modules/
 /tools/a11y/node_modules/
 /tools/playground/node_modules/
+/dashboard/node_modules/
+# Built by bin/setup (and bin/dashboard when the source is newer).
+/dashboard/dist/
+/dashboard/*.tsbuildinfo
 # Names contributors and their addresses; config/mailmap.example shows the format.
 /config/mailmap
 # Your own setup: which repositories to audit and how. Each has an example

@@ -16,6 +16,9 @@ security find-certificate -a -p \
     /System/Library/Keychains/SystemRootCertificates.keychain \
     /Library/Keychains/System.keychain > .venv/system-ca.pem 2>/dev/null || true
 
+# The dashboard app (React + shadcn/ui, built with Vite into dashboard/dist).
+(cd dashboard && { npm install --no-audit --no-fund || npm install --offline --no-audit --no-fund; } && npm run build) || echo "Dashboard not built: bin/dashboard will not start"
+
 # ESLint with the audit's neutral rule set. Falls back to the local npm cache
 # when the registry can't be reached (e.g. blocked by a proxy).
 (cd tools/js-lint && { npm install --no-audit --no-fund || npm install --offline --no-audit --no-fund; }) || echo "ESLint not installed: the js_lint step will be skipped"

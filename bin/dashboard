@@ -3,4 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f targets.json ] || { echo "No targets.json yet: copy targets.example.json to targets.json and list your repositories (see README.md)." >&2; exit 1; }
+
+# Rebuild the app when its source is newer than the last build (or there is none).
+built=dashboard/dist/index.html
+if [ -d dashboard/node_modules ] && { [ ! -f "$built" ] || [ -n "$(find dashboard/src dashboard/public dashboard/index.html dashboard/package.json dashboard/vite.config.ts -newer "$built" -print -quit)" ]; }; then
+  echo "Building the dashboard..."
+  (cd dashboard && npm run build --silent >/dev/null) || { echo "Dashboard build failed: run npm run build in dashboard/ to see why." >&2; exit 1; }
+fi
+
 exec .venv/bin/python lib/dashboard.py "$@"

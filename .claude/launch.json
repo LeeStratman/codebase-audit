@@ -48,6 +48,17 @@
         "8811"
       ],
       "port": 8811
+    },
+    {
+      "name": "dashboard-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "dashboard"
+      ],
+      "port": 5173
     }
   ]
 }

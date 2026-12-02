@@ -487,7 +487,7 @@ is per-person data, so everything goes to `data/`, which is gitignored:
   middle half of everyone with enough data (strength, typical, growth area),
   only when 5 or more people can be compared. No letter grades for people.
 - **Compare contributors** (`#/team/compare`, a tab of Team;
-  `dashboard/compare.js`). By request, every current contributor named side by
+  `dashboard/public/legacy/compare.js`). By request, every current contributor named side by
   side on each measure. The nine report-card measures are drawn as one row per
   person over the team's middle half and median, grouped by area, saying whether
   lower or higher is better. Hovering a value shows its position and what it
@@ -700,6 +700,14 @@ bin/dashboard                      # http://127.0.0.1:8765, opens your browser
 bin/dashboard --port 9000 --no-open
 ```
 
+The dashboard is a React app (TypeScript, Tailwind and
+[shadcn/ui](https://ui.shadcn.com) components) built with Vite into
+`dashboard/dist/`, which is what `bin/dashboard` serves. `bin/setup` builds it,
+and `bin/dashboard` rebuilds it first whenever the source is newer than the
+last build. To work on it with hot reload, keep `bin/dashboard` running and,
+in `dashboard/`, run `npm run dev` (it serves on http://127.0.0.1:5173 and
+sends `/api` and `/map` requests to port 8765, or `DASHBOARD_PORT`).
+
 A local web app over every `reports/<target>/<run>/summary.json`, the
 contributor data and the likely-bug data. A sidebar holds four places and a
 repository search (press `/`):
@@ -744,22 +752,27 @@ Each repository is graded A–F in up to nine categories, with an overall grade.
 A category averages its measures (A 4 … F 0), Correctness weighted by lines;
 overall averages the categories.
 The thresholds are this audit's own targets, calibrated against these
-repositories, in `CATEGORIES` in `dashboard/app.js`. It reads the reports on
+repositories, in `CATEGORIES` in `dashboard/public/legacy/app.js`. It reads the reports on
 every page load, so a new `bin/audit` run shows up on refresh.
 
-Code layout: `shell.js` (sidebar, search, routing to views), `router.js` (URL
-↔ route), `store.js` (loads the three feeds), `kit.js` (grade chips, metric
-tiles, charts with a table view, findings lists, the heatmap, explainers) and
-`views/` (one file per place). The step cards they show are still rendered by
-`app.js` and its sibling modules.
+Code layout, in `dashboard/`: `src/App.tsx` (the shell: sidebar, repository
+search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
+`src/lib/store.ts` (loads the three feeds) and `src/components/` (the app's
+components; `ui/` holds the shadcn components, copied in and owned here).
+The views are being ported to React one at a time. Until each is, it runs from
+`public/legacy/` as before: `kit.js` (grade chips, metric tiles, charts with a
+table view, findings lists, the heatmap, explainers), `views/` (one file per
+place) and `app.js` with its sibling modules (the step cards), styled by
+`src/legacy.css`, which applies only inside `.legacy` regions.
+`src/components/legacy-view.tsx` shows them.
 
-**Reference** (`#/reference`, `dashboard/methodology.js`) explains, for anyone
+**Reference** (`#/reference`, `dashboard/public/legacy/methodology.js`) explains, for anyone
 reading the dashboard, how each number is gathered, which tools run, how grades
 are calculated and what the figures can't tell you. Tool versions come from the
 latest reports and the grade table from `CATEGORIES`, so neither goes stale;
 the prose is hand-written, so update it when a step changes.
 
-**Fix these first** (`dashboard/fixfirst.js`) is a short, ranked to-do list
+**Fix these first** (`dashboard/public/legacy/fixfirst.js`) is a short, ranked to-do list
 for the developer working in the repository. Each item says what is wrong,
 where (up to four files or lines, marked when the file changed three or more
 times this year), why it matters, a first step and a rough effort (S under an
@@ -800,19 +813,19 @@ and phrase. Priorities:
 
 Within a priority, larger and more active problems come first. Five show, the
 rest behind "Show all". A repository with no commits in a year shows only
-Now and Next. The thresholds and wording are in `RULES` in `fixfirst.js`.
+Now and Next. The thresholds and wording are in `RULES` in `dashboard/public/legacy/fixfirst.js`.
 
 Clicking a file path opens the file as it was at the commit the run audited,
 read from the local repo (`/api/source`), with the finding's line highlighted.
 Paths in the secrets table and Semgrep credential findings aren't linked, so
 a secret isn't put on screen. Syntax colouring is highlight.js 11.9.0
-(BSD-3-Clause), vendored in `dashboard/vendor/` so the dashboard loads nothing
-from outside this machine; files over 300 KB are shown plain.
+(BSD-3-Clause), vendored in `dashboard/public/legacy/vendor/`; the build bundles
+everything else, so the dashboard loads nothing from outside this machine; files over 300 KB are shown plain.
 
-It listens on 127.0.0.1 only and serves `dashboard/` plus the summaries; raw
+It listens on 127.0.0.1 only and serves `dashboard/dist/` plus the summaries; raw
 tool output is never served. The reports name authors and the files that
 held secrets, so the dashboard is not meant to be hosted as is. The colour
-bands are starting thresholds, set in `METRICS` in `dashboard/app.js`.
+bands are starting thresholds, set in `METRICS` in `dashboard/public/legacy/app.js`.
 
 ## Adding a target
 

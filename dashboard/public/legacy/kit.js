@@ -81,7 +81,7 @@ const Kit = (() => {
       ${e.threshold ? `<div class="ex-label">Targets</div><p class="ex-pre">${esc(e.threshold)}</p>` : ''}
       <div class="ex-label">How it’s measured</div><p>${esc(e.howMeasured)}</p>
       <a href="#/reference/${esc(e.referenceAnchor)}">More in Reference →</a>`;
-    document.body.appendChild(pop);
+    document.getElementById('legacy-layer').appendChild(pop);
     const r = btn.getBoundingClientRect();
     const w = pop.offsetWidth;
     pop.style.left = `${Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - w - 8))}px`;

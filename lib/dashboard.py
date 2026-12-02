@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local report viewer for the audit.
 
-Serves dashboard/ and every reports/<target>/<run>/summary.json on 127.0.0.1
+Serves the built dashboard (dashboard/dist, from `npm run build`) and every reports/<target>/<run>/summary.json on 127.0.0.1
 only, so report data (secret findings, authors) never leaves this machine.
 Raw tool output under raw/ is never served, except each run's architecture
 map (raw/architecture-map.html: names, paths and line numbers, no source text).
@@ -28,7 +28,7 @@ from concerns import tag_summary
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "reports"
-STATIC = ROOT / "dashboard"
+STATIC = ROOT / "dashboard" / "dist"
 
 
 def current_tiers() -> dict[str, str]:
@@ -235,6 +235,8 @@ def main():
     parser.add_argument("--no-open", action="store_true", help="don't open a browser")
     args = parser.parse_args()
 
+    if not (STATIC / "index.html").is_file():
+        raise SystemExit("The dashboard isn't built: run bin/setup, or npm install && npm run build in dashboard/.")
     handler = functools.partial(Handler, directory=str(STATIC))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
     url = f"http://127.0.0.1:{args.port}/"

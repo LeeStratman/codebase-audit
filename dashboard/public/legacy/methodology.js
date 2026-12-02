@@ -120,7 +120,7 @@ const Methodology = (() => {
         <h2>How grades are calculated</h2>
         <p class="md-p">Each measure scores 4 (A) to 0 (F) against the thresholds below; anything worse than D is F. A category is the average of its measures, but a measure marked <i>caps category</i> can pull it down on its own: one leaked secret fails Security however clean the rest is, and a production deploy that doesn’t wait on checks fails Delivery. The overall grade averages the categories that could be graded. Missing data is left out, never counted as a fail. Team &amp; process isn’t graded for repositories with no commits in a year, or when commit history couldn’t be measured. Testing isn’t graded when there is no production code.</p>
         ${gradesTable()}
-        <p class="note">Thresholds live in <code>CATEGORIES</code> in <code>dashboard/app.js</code>; this table is read from it. Column colour bands on the scorecard use <code>METRICS</code> in the same file. <b>Fix these first</b> ranks items by priority (live security exposure, then likely bugs and unguarded deploys, then code health and design, then basics), using the rules in <code>dashboard/fixfirst.js</code>.</p>
+        <p class="note">Thresholds live in <code>CATEGORIES</code> in <code>dashboard/public/legacy/app.js</code>; this table is read from it. Column colour bands on the scorecard use <code>METRICS</code> in the same file. <b>Fix these first</b> ranks items by priority (live security exposure, then likely bugs and unguarded deploys, then code health and design, then basics), using the rules in <code>dashboard/public/legacy/fixfirst.js</code>.</p>
       </section>
 
       <section class="card md-section" id="about-mmi">

@@ -75,7 +75,7 @@ const CodeView = (() => {
     dialog.querySelector('.cv-close').addEventListener('click', close);
     dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
     dialog.addEventListener('close', restoreFocus);
-    document.body.appendChild(dialog);
+    document.getElementById('legacy-layer').appendChild(dialog);
     return dialog;
   }
 
@@ -96,7 +96,7 @@ const CodeView = (() => {
     sub.textContent = `${ref.target} at ${res.sha.slice(0, 8)}, the commit this run audited${range ? ` · line ${range[0] === range[1] ? range[0] : `${range[0]}–${range[1]}`}` : ''}`;
     const lines = htmlLines(res.file, res.text.replace(/\n$/, ''));
     const width = String(lines.length).length;
-    body.innerHTML = `<pre class="cv-code hljs" style="--cv-gutter:${width + 1}ch">${lines.map((l, i) => {
+    body.innerHTML = `<pre class="cv-code hljs" style="--lg-cv-gutter:${width + 1}ch">${lines.map((l, i) => {
       const n = i + 1;
       const hit = range && n >= range[0] && n <= range[1];
       return `<span class="cv-line${hit ? ' cv-hit' : ''}" data-n="${n}">${l || ' '}</span>`;

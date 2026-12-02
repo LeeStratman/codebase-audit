@@ -273,7 +273,7 @@ function repoReportCard(s) {
       <div class="rc-head">${gradeBadge(c.letter)}<div><b>${esc(c.label)}</b><div class="note">${esc(c.what)}</div></div></div>
       ${c.measures.length ? `<table class="rc-measures"><tbody>${c.measures.map((m) => `<tr><td class="text wrap"><span class="tip-target"${tipAttrs(m.label, `${c.label}. Target for an A: ${target(m)}; B ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[1])}; C ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[2])}; D ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[3])}; otherwise F.`)}>${esc(m.label)}</span></td><td>${m.value == null ? '—' : m.fmt(m.value)}</td><td>${m.pts == null ? '<span class="note">n/a</span>' : gradeBadge(LETTERS[m.pts])}</td><td class="note">A: ${target(m)}</td></tr>`).join('')}</tbody></table>` : `<p class="note">${esc(c.notGraded || 'Not measured in this audit.')}</p>`}
     </div>`).join('')}</div>
-    <p class="note">Grades use this audit's own targets (in dashboard/app.js), not an industry standard. A category averages its measures (Correctness weights each by the lines it covers, so PHPStan counts for the PHP and ESLint and tsc share the JS/TS); in Security, secrets and vulnerable libraries or dependencies also cap the grade, and in Delivery a production deploy that doesn't wait on checks fails it. Overall averages the categories (A 4, B 3, C 2, D 1, F 0). — means the step didn't apply or didn't run.</p>
+    <p class="note">Grades use this audit's own targets (in dashboard/public/legacy/app.js), not an industry standard. A category averages its measures (Correctness weights each by the lines it covers, so PHPStan counts for the PHP and ESLint and tsc share the JS/TS); in Security, secrets and vulnerable libraries or dependencies also cap the grade, and in Delivery a production deploy that doesn't wait on checks fails it. Overall averages the categories (A 4, B 3, C 2, D 1, F 0). — means the step didn't apply or didn't run.</p>
   </section>`;
 }
 
@@ -304,7 +304,7 @@ function initTips() {
   el.id = 'tip';
   el.setAttribute('role', 'tooltip');
   el.hidden = true;
-  document.body.appendChild(el);
+  document.getElementById('legacy-layer').appendChild(el);
   const show = (t) => {
     el.innerHTML = `<b>${esc(t.dataset.tipTitle)}</b>${esc(t.dataset.tip).split('\n').map((l) => l ? `<span>${l}</span>` : '<i></i>').join('')}`;
     el.hidden = false;

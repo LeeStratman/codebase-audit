@@ -4,66 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Code quality</title>
-  <link rel="stylesheet" href="style.css">
+  <script>
+    // shadcn's dark theme follows a .dark class; follow the system setting, as before.
+    (() => {
+      const mq = matchMedia('(prefers-color-scheme: dark)');
+      const apply = () => document.documentElement.classList.toggle('dark', mq.matches);
+      apply();
+      mq.addEventListener('change', apply);
+    })();
+  </script>
 </head>
 <body>
-  <a class="skip" href="#app">Skip to content</a>
-  <div class="layout">
-    <aside class="sidebar" id="sidebar">
-      <div class="sb-top">
-        <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"></span>Code quality</a>
-        <button type="button" class="sb-toggle" aria-expanded="false" aria-controls="sb-body">Menu</button>
-      </div>
-      <div class="sb-body" id="sb-body">
-        <div class="sb-search">
-          <label class="visually-hidden" for="repo-search">Jump to a repository</label>
-          <input id="repo-search" type="search" placeholder="Jump to a repository" autocomplete="off"
-            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="repo-results">
-          <kbd aria-hidden="true">/</kbd>
-          <ul id="repo-results" role="listbox" aria-label="Repositories" hidden></ul>
-        </div>
-        <nav class="sb-nav" aria-label="Main">
-          <a href="#/" data-nav="portfolio">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>
-            Portfolio</a>
-          <a href="#/bugs" data-nav="bugs">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="11.5" rx="4.5" ry="5.5"/><path d="M10 6V17M5.5 10H2.5M17.5 10h-3M5.8 14.5l-2.5 1.5M14.2 14.5l2.5 1.5M7 4.5 8.3 6M13 4.5 11.7 6"/></svg>
-            Bugs <span class="sb-count" id="bug-count"></span></a>
-          <a href="#/team" data-nav="team">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.5" cy="7" r="3"/><path d="M2 17c.5-3 2.7-5 5.5-5s5 2 5.5 5"/><circle cx="14" cy="6.5" r="2.3"/><path d="M14 10.5c2.2 0 3.7 1.6 4 4"/></svg>
-            Team</a>
-          <a href="#/reference" data-nav="reference">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h8.5L16 7v9.5H4z"/><path d="M12.5 3.5V7H16M7 10.5h6M7 13.5h6"/></svg>
-            Reference</a>
-        </nav>
-        <div class="sb-foot" id="sb-foot"></div>
-      </div>
-    </aside>
-    <div class="main-col">
-      <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
-      <main id="app" tabindex="-1"><p class="loading">Loading reports…</p></main>
-    </div>
-  </div>
-  <!-- Card renderers and helpers -->
-  <script src="app.js"></script>
-  <script src="fixfirst.js"></script>
-  <script src="methodology.js"></script>
-  <script src="trend.js"></script>
-  <script src="smells.js"></script>
-  <script src="comments.js"></script>
-  <script src="ownership.js"></script>
-  <script src="compare.js"></script>
-  <!-- Shell, data, routing and the shared UI kit -->
-  <script src="vendor/highlight.min.js"></script><!-- highlight.js 11.9.0, BSD-3-Clause, from cdnjs -->
-  <script src="codeview.js"></script>
-  <script src="kit.js"></script>
-  <script src="router.js"></script>
-  <script src="store.js"></script>
-  <!-- Views -->
-  <script src="views/portfolio.js"></script>
-  <script src="views/repo.js"></script>
-  <script src="views/bugs.js"></script>
-  <script src="views/team.js"></script>
-  <script src="shell.js"></script>
+  <div id="root"></div>
+  <!-- Popovers, tooltips and the code viewer from the views not yet ported. -->
+  <div id="legacy-layer" class="legacy"></div>
+  <!-- Views not yet ported to React, and the card renderers they share (public/legacy/). -->
+  <script src="/legacy/app.js"></script>
+  <script src="/legacy/fixfirst.js"></script>
+  <script src="/legacy/methodology.js"></script>
+  <script src="/legacy/trend.js"></script>
+  <script src="/legacy/smells.js"></script>
+  <script src="/legacy/comments.js"></script>
+  <script src="/legacy/ownership.js"></script>
+  <script src="/legacy/compare.js"></script>
+  <script src="/legacy/vendor/highlight.min.js"></script><!-- highlight.js 11.9.0, BSD-3-Clause, from cdnjs -->
+  <script src="/legacy/codeview.js"></script>
+  <script src="/legacy/kit.js"></script>
+  <script src="/legacy/views/portfolio.js"></script>
+  <script src="/legacy/views/repo.js"></script>
+  <script src="/legacy/views/bugs.js"></script>
+  <script src="/legacy/views/team.js"></script>
+  <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
