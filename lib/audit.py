@@ -69,6 +69,12 @@ NOISE_FILE_RE = re.compile(
     r"(^|/)(package-lock\.json|composer\.lock|yarn\.lock|pnpm-lock\.yaml)$"
     r"|(^|/)(vendor|node_modules|build|dist)/|\.min\.(js|css)$|\.map$"
 )
+# JS/TS tests kept beside the code they test (foo.test.ts, Bar.spec.tsx, __tests__/).
+COLOCATED_TEST_RE = re.compile(r"\.(test|spec)\.(js|jsx|ts|tsx|mjs|cjs)$")
+
+
+def is_colocated_test(path) -> bool:
+    return bool(COLOCATED_TEST_RE.search(path.name)) or "__tests__" in path.parts
 
 
 # ─── helpers ────────────────────────────────────────────────────────────────
@@ -146,6 +152,11 @@ class Ctx:
         third = set(self.third_party)
         self.prod_files = [f for f in self.prod_files if f not in third]
         self.test_files = self._files(cfg.get("test_paths", []), self.exclude)
+        # Tests colocated with production code are tests, not production.
+        colocated = {f for f in self.prod_files if is_colocated_test(f)}
+        self.prod_files = [f for f in self.prod_files if f not in colocated]
+        known = set(self.test_files)
+        self.test_files += sorted(colocated - known)
         self.results = {}
         self.is_git = ref != WORKTREE
         # The day the measurements are "as of": today, or a history snapshot's
@@ -1076,6 +1087,58 @@ def npm_advisories(audit, prod_keys):
     return rows
 
 
+def js_audit_runs(ctx, d, tag, runs):
+    """Run each (label, cmd) JS audit in d; return the parsed JSON and the vulnerability counts per label."""
+    parsed, counts = {}, {}
+    for label, cmd in runs:
+        _, out, _ = run(cmd, cwd=d, log=ctx.raw / f"{label}{tag}.log")
+        (ctx.raw / f"{label}{tag}.json").write_text(out)
+        try:
+            parsed[label] = json.loads(out)
+        except ValueError:
+            counts[label] = {"status": "error", "reason": f"unparseable {cmd[0]} audit output"}
+            continue
+        v = parsed[label].get("metadata", {}).get("vulnerabilities", {})
+        counts[label] = v or {"status": "error", "reason": f"no metadata in {cmd[0]} audit output"}
+    return parsed, counts
+
+
+def npm_audit(ctx, d, tag, advisories):
+    """npm audit of a package-lock.json, all and production only; appends advisory rows to advisories."""
+    base = ["npm", "audit", "--package-lock-only", "--json"]
+    parsed, res = js_audit_runs(ctx, d, tag, (("npm_audit_all", base), ("npm_audit_prod", [*base, "--omit=dev"])))
+    if "status" not in res["npm_audit_all"]:
+        prod_keys = (set(npm_advisories(parsed["npm_audit_prod"], set())) if "status" not in res["npm_audit_prod"] else None)
+        advisories += list(npm_advisories(parsed["npm_audit_all"], prod_keys).values())
+    return res
+
+
+def pnpm_advisory(a, prod_ids):
+    """One pnpm audit advisory as an advisory row; production is None when the --prod run failed."""
+    return {"ecosystem": "npm", "package": a.get("module_name"), "id": a.get("github_advisory_id") or str(a.get("id")),
+            "title": a.get("title"), "severity": a.get("severity") or "unknown", "affected": a.get("vulnerable_versions"),
+            "url": a.get("url"), "production": None if prod_ids is None else a.get("id") in prod_ids,
+            "fix_available": a.get("patched_versions") not in (None, "", "<0.0.0")}
+
+
+def pnpm_audit(ctx, d, tag, advisories):
+    """pnpm audit of a pnpm-lock.yaml, stored under the npm_audit_* keys; appends advisory rows to advisories."""
+    if not shutil.which("pnpm"):
+        reason = "pnpm-lock.yaml only: pnpm is not installed"
+        return {"npm_audit_all": skipped(reason), "npm_audit_prod": skipped(reason)}
+    base = ["pnpm", "audit", "--json"]
+    parsed, res = js_audit_runs(ctx, d, tag, (("npm_audit_all", base), ("npm_audit_prod", [*base, "--prod"])))
+    # npm's counts carry a total; pnpm's don't.
+    for label, counts in res.items():
+        if "status" not in counts:
+            res[label] = {**counts, "total": sum(counts.values())}
+    if "status" not in res["npm_audit_all"]:
+        prod_ids = ({a.get("id") for a in parsed["npm_audit_prod"].get("advisories", {}).values()}
+                    if "status" not in res["npm_audit_prod"] else None)
+        advisories += [pnpm_advisory(a, prod_ids) for a in parsed["npm_audit_all"].get("advisories", {}).values()]
+    return res
+
+
 def audit_lock_dir(ctx, d, tag):
     """composer/npm audit for one directory holding lockfiles; raw output suffixed with tag."""
     res, advisories = {}, []
@@ -1101,20 +1164,9 @@ def audit_lock_dir(ctx, d, tag):
         except ValueError:
             res["composer_outdated_direct"] = {"status": "error", "reason": "unparseable output"}
     if (d / "package-lock.json").exists() and (d / "package.json").exists():
-        parsed = {}
-        for label, extra in (("npm_audit_all", []), ("npm_audit_prod", ["--omit=dev"])):
-            _, out, _ = run(["npm", "audit", "--package-lock-only", "--json", *extra],
-                            cwd=d, log=ctx.raw / f"{label}{tag}.log")
-            (ctx.raw / f"{label}{tag}.json").write_text(out)
-            try:
-                parsed[label] = json.loads(out)
-                v = parsed[label].get("metadata", {}).get("vulnerabilities", {})
-                res[label] = v or {"status": "error", "reason": "no metadata in npm audit output"}
-            except ValueError:
-                res[label] = {"status": "error", "reason": "unparseable npm audit output"}
-        if "status" not in res["npm_audit_all"]:
-            prod_keys = (set(npm_advisories(parsed["npm_audit_prod"], set())) if "status" not in res["npm_audit_prod"] else None)
-            advisories += list(npm_advisories(parsed["npm_audit_all"], prod_keys).values())
+        res.update(npm_audit(ctx, d, tag, advisories))
+    elif (d / "pnpm-lock.yaml").exists() and (d / "package.json").exists():
+        res.update(pnpm_audit(ctx, d, tag, advisories))
     elif (d / "yarn.lock").exists() and (d / "package.json").exists():
         res["npm_audit_all"] = res["npm_audit_prod"] = skipped(
             "yarn.lock only: npm audit needs package-lock.json, and yarn can't be installed on this network")
@@ -1127,7 +1179,8 @@ SEVERITY_RANK = {"critical": 0, "high": 1, "moderate": 2, "medium": 2, "low": 3,
 
 # A lockfile counts only beside its manifest; a stray lock (e.g. one kept as
 # inventory data) describes some other project.
-LOCKFILES = {"composer.lock": "composer.json", "package-lock.json": "package.json", "yarn.lock": "package.json"}
+LOCKFILES = {"composer.lock": "composer.json", "package-lock.json": "package.json",
+             "pnpm-lock.yaml": "package.json", "yarn.lock": "package.json"}
 
 
 @step
@@ -1150,7 +1203,7 @@ def s_dependencies(ctx):
         if found:
             per_dir["." if d == ctx.src else rel] = found
     if not per_dir:
-        return skipped("no composer.lock, package-lock.json or yarn.lock")
+        return skipped("no composer.lock, package-lock.json, pnpm-lock.yaml or yarn.lock")
 
     res = {"lockfile_dirs": sorted(per_dir)}
     # Every advisory once, with the folder whose lockfile has it: production first, then by severity.
@@ -1313,7 +1366,7 @@ def s_tests(ctx):
         return {"test_files": 0, "test_sloc": 0, "test_to_prod_sloc_ratio": 0.0 if ctx.sloc() else None,
                 "note": "no test_paths configured or no test files found"}
     php_tests = [f for f in ctx.test_files if f.suffix == ".php" and f.stem.endswith("Test")]
-    js_tests = [f for f in ctx.test_files if re.search(r"\.(test|spec)\.[jt]sx?$", f.name)]
+    js_tests = [f for f in ctx.test_files if COLOCATED_TEST_RE.search(f.name)]
     php_cases = sum(len(re.findall(r"function\s+test\w*\s*\(|@test\b", f.read_text(errors="replace")))
                     for f in php_tests)
     js_cases = sum(len(re.findall(r"^\s*(it|test)(\.each\([^)]*\))?\s*\(", f.read_text(errors="replace"), re.M))

@@ -135,7 +135,7 @@ const FixFirst = (() => {
         prio: n.critical ? 1 : 2, area: 'Security', weight: 80 + count,
         title: `${num(count)} critical or high npm advisor${count === 1 ? 'y' : 'ies'} in shipped packages`,
         why: 'These packages end up in the browser or on the server, so their known vulnerabilities are live.',
-        where, fix: 'In each folder run `npm audit --omit=dev`, then `npm audit fix`. Upgrade what it can’t fix by hand, starting with critical ones.',
+        where, fix: 'In each folder run `npm audit --omit=dev`, then `npm audit fix` (with a pnpm-lock.yaml: `pnpm audit --prod`, then `pnpm audit --fix`). Upgrade what it can’t fix by hand, starting with critical ones.',
         effort: 'S',
       };
     },
