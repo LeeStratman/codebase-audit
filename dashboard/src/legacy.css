@@ -1,6 +1,6 @@
-/* Styles for the views not yet ported to React (public/legacy/). Imported into
-   the "legacy" cascade layer by index.css, scoped to .legacy so they never reach
-   the shadcn components. Delete rules as their views move to React. */
+/* Styles for the code viewer, the last part not yet ported to React
+   (public/legacy/codeview.js). Imported into the "legacy" cascade layer by
+   index.css, scoped to .legacy so they never reach the shadcn components. */
 
 :root {
   --lg-surface: #ffffff;
@@ -35,142 +35,22 @@
 @media (prefers-color-scheme: dark) { :root { --lg-hl-keyword: #ff7b72; --lg-hl-string: #a5d6ff; --lg-hl-comment: #8b949e; --lg-hl-number: #79c0ff; --lg-hl-func: #d2a8ff; --lg-hl-type: #ffa657; --lg-hl-tag: #7ee787; } }
 
 :where(.legacy) {
-  /* Undo Tailwind's preflight inside old views: they were written against browser defaults. */
+  /* Undo Tailwind's preflight: the viewer was written against browser defaults. */
   :where(*, ::before, ::after) { margin: revert; padding: revert; border: revert; }
-  :where(h1, h2, h3, h4, h5, h6) { font-size: revert; font-weight: revert; }
-  :where(ul, ol, menu) { list-style: revert; }
-  :where(img, svg, video, canvas) { display: revert; vertical-align: revert; }
-  :where(img, video) { max-width: revert; height: revert; }
-  :where(button, input, select, textarea) { font: revert; color: revert; background-color: revert; border-radius: revert; letter-spacing: revert; }
-  :where(code, kbd, samp, pre) { font-size: revert; }
-  :where(table) { border-color: revert; }
+  :where(button) { font: revert; color: revert; background-color: revert; border-radius: revert; letter-spacing: revert; }
+  :where(code, pre) { font-size: revert; }
 
   * { box-sizing: border-box; }
 
   & { color: var(--lg-text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
 
-  a { color: var(--lg-accent); text-decoration: none; }
-
-  a:hover { text-decoration: underline; }
-
-  code, .mono { font-family: var(--lg-mono); font-size: 12.5px; }
-
-  .callout { background: var(--lg-surface); border: 1px solid var(--lg-border); border-left: 3px solid var(--lg-accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; color: var(--lg-muted); font-size: 13px; }
-
-  h1 { font-size: 22px; margin: 0 0 4px; }
-
-  h2 { font-size: 16px; margin: 0 0 12px; }
-
-  h3 { font-size: 13px; margin: 16px 0 8px; color: var(--lg-muted); text-transform: uppercase; letter-spacing: .04em; }
-
-  .sub { color: var(--lg-muted); margin: 0 0 20px; }
-
-  .table-wrap { overflow-x: auto; background: var(--lg-surface); border: 1px solid var(--lg-border); border-radius: 10px; }
-
-  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-
-  th, td { padding: 7px 10px; border-bottom: 1px solid var(--lg-border); text-align: right; white-space: nowrap; }
-
-  th:first-child, td:first-child, th.text, td.text { text-align: left; }
-
-  tbody tr:last-child td { border-bottom: 0; }
-
-  tbody tr:hover { background: color-mix(in srgb, var(--lg-accent) 6%, transparent); }
-
-  thead th {
-    font-size: 12px; font-weight: 600; color: var(--lg-muted); position: sticky; top: 0;
-    background: var(--lg-surface); cursor: pointer; user-select: none;
-  }
-
-  td.wrap, th.wrap { white-space: normal; }
-
-  .card { background: var(--lg-surface); border: 1px solid var(--lg-border); border-radius: 10px; padding: 16px; min-width: 0; }
-
-  .card .table-wrap { border-radius: 8px; }
-
-  .card table th, .card table td { font-size: 12.5px; padding: 5px 8px; }
-
-  .card thead th { cursor: default; }
+  .mono { font-family: var(--lg-mono); font-size: 12.5px; }
 
   .note { color: var(--lg-muted); font-size: 12px; margin: 8px 0 0; }
 
-  .card td.text { white-space: normal; }
-
-  .card td.text .mono { overflow-wrap: anywhere; }
-
-  .card td:first-child .mono { white-space: nowrap; }
-
-  .card h3 { font-size: 13px; margin: 0 0 6px; color: var(--lg-muted); font-weight: 600; }
-
-  /* ---- column tooltips */
-  [data-tip] { cursor: help; }
-
-  th[data-tip] { text-decoration: underline dotted var(--lg-muted); text-underline-offset: 3px; }
-
-  /* ---- how it works (methodology.js) */
-  .md-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -8px 0 18px; font-size: 13px; }
-
-  .md-section { margin-bottom: 16px; scroll-margin-top: 64px; }
-
-  .md-section h2 { font-size: 16px; }
-
-  .md-p { margin: 0 0 12px; line-height: 1.55; max-width: 78ch; }
-
-  .md-flow { list-style: none; margin: 0 0 4px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-
-  .md-flow li { border: 1px solid var(--lg-border); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
-
-  .md-flow b { display: block; margin-bottom: 4px; }
-
-  .md-flow span { color: var(--lg-muted); }
-
-  .md-table td.text.wrap { min-width: 280px; }
-
-  .md-grades td[rowspan] { vertical-align: top; }
-
-  .md-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 8px; }
-
-  .md-limits .card h3 { margin: 0 0 6px; color: var(--lg-text); text-transform: none; letter-spacing: 0; font-size: 14px; }
-
-  .md-limits .card p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--lg-muted); }
-
-  .md-limits code, .md-section code { font-family: var(--lg-mono); font-size: 12px; }
-
-  @media (max-width: 640px) { .md-table td.text.wrap { min-width: 200px; } }
-
-  /* =====================================================================
-     Redesign: app shell, page structure and the shared UI kit (kit.js)
-     ===================================================================== */
-  [hidden] { display: none !important; }
+  .callout { background: var(--lg-surface); border: 1px solid var(--lg-border); border-left: 3px solid var(--lg-accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; color: var(--lg-muted); font-size: 13px; }
 
   :focus-visible { outline: none; box-shadow: var(--lg-ring); border-radius: 4px; }
-
-  /* ---- page structure */
-  .page-head { margin-bottom: 18px; }
-
-  .page-head h1 { font-size: 24px; letter-spacing: -.01em; outline: none; }
-
-  .page-head .sub { margin: 4px 0 0; max-width: 85ch; }
-
-  .callout a { font-weight: 550; }
-
-  details.card > summary { cursor: pointer; list-style: none; }
-
-  details.card > summary::-webkit-details-marker { display: none; }
-
-  details.card > summary h2 { display: inline; margin: 0; }
-
-  details.card > summary h2::before { content: '▸ '; color: var(--lg-muted); }
-
-  details.card[open] > summary h2::before { content: '▾ '; }
-
-  details.card > summary .note { display: block; margin: 4px 0 0; }
-
-  details.card[open] > summary { margin-bottom: 12px; }
-
-  @media (max-width: 640px) {
-    .page-head h1 { font-size: 21px; }
-  }
 
   #codeview { width: min(1100px, calc(100vw - 32px)); height: min(85vh, 900px); padding: 0; border: 1px solid var(--lg-border); border-radius: 10px; background: var(--lg-surface); color: var(--lg-text); box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
 
@@ -212,9 +92,9 @@
 
   .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id { color: var(--lg-hl-number); }
 
-   .hljs-title, .hljs-section { color: var(--lg-hl-func); }
+  .hljs-title, .hljs-section { color: var(--lg-hl-func); }
 
-   .hljs-type, .hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-symbol, .hljs-bullet { color: var(--lg-hl-type); }
+  .hljs-type, .hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-symbol, .hljs-bullet { color: var(--lg-hl-type); }
 
   .hljs-name, .hljs-tag, .hljs-selector-pseudo, .hljs-addition { color: var(--lg-hl-tag); }
 

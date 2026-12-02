@@ -3,7 +3,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppSidebar } from '@/components/app-sidebar';
-import { LegacyView } from '@/components/legacy-view';
 import { type RepoMatch, RepoSearch } from '@/components/repo-search';
 import {
   Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
@@ -15,11 +14,9 @@ import { type Route, type RouteError, format, parse } from '@/lib/router';
 import { type Dataset, load } from '@/lib/store';
 import { BugsPage } from '@/views/bugs/bugs-page';
 import { PortfolioPage } from '@/views/portfolio/portfolio-page';
+import { ReferencePage } from '@/views/reference/reference-page';
 import { RepoPage, repoTitle } from '@/views/repo/repo-page';
 import { TeamPage, teamTitle } from '@/views/team/team-page';
-
-// Views not yet ported to React (public/legacy/views/).
-const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio' | 'bugs' | 'team' | 'repo'>, LegacyView> = { reference: ReferenceView };
 
 type Page = { title: string; crumbs: LegacyCrumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
 
@@ -42,9 +39,7 @@ function resolve(route: Route | RouteError, data: Dataset, key: string): Page {
     if (!head) return { notFound: { error: 'unknown-person', person: route.person } };
     return { ...head, element: <TeamPage key={key} route={route} data={data} /> };
   }
-  const out = LEGACY_VIEWS[route.view].render(route, data);
-  if (out.error) return { notFound: out };
-  return { title: out.title, crumbs: out.crumbs || [], element: <LegacyView output={out} renderKey={key} /> };
+  return { title: 'Reference', crumbs: [], element: <ReferencePage key={key} route={route} data={data} /> };
 }
 
 function notFoundMessage(err: RouteError | Partial<RouteError>) {

@@ -1,21 +1,13 @@
 // Globals defined by the classic scripts in public/legacy/, which index.html loads
-// before the React app. Only what the React side touches is declared; remove
-// entries as their modules are ported.
+// before the React app (the code viewer and the grading model). Only what the
+// React side touches is declared; remove entries as their modules are ported.
 
-import type { Route, RouteError } from './lib/router';
-import type { Contributors, Dataset, Reports, Summary, Target } from './lib/store';
+import type { Route } from './lib/router';
+import type { Contributors, Reports, Summary, Target } from './lib/store';
 
 declare global {
   type LegacyGrade = 'A' | 'B' | 'C' | 'D' | 'F';
   type LegacyCrumb = { label: string; route: Route };
-  type LegacyViewOutput = {
-    title: string;
-    crumbs?: LegacyCrumb[];
-    html: string;
-    mount?: (root: HTMLElement, go: (r: Route) => void) => void;
-    error?: RouteError['error'];
-  } & Partial<RouteError>;
-  type LegacyView = { render(route: Route, data: Dataset): LegacyViewOutput };
 
   let DATA: Reports | null;
   let CONTRIB: Contributors | null;
@@ -45,7 +37,11 @@ declare global {
 
   const TIER_ORDER: string[];
   const METRICS: LegacyMetric[];
-  const CATEGORIES: { id: string; label: string }[];
+  type LegacyCategory = {
+    id: string; label: string; what: string;
+    measures: { label: string; scale: LegacyScale; fmt: (v: number) => string; cap?: boolean; capOnly?: boolean }[];
+  };
+  const CATEGORIES: LegacyCategory[];
   const COLUMN_TIPS: Record<'target' | 'tier' | 'overall' | 'trend' | 'asof', [string, string]>;
   function reportCard(s: Summary): LegacyReportCard;
   function metric(id: string): LegacyMetric['get'];
@@ -73,9 +69,4 @@ declare global {
   function codeLines(counts: Summary): number;
   function personReportCard(counts: Summary, s: Summary): { cats: LegacyPersonCategory[]; gpa: number | null; overall: LegacyGrade | '—' };
 
-  const ReferenceView: LegacyView;
-
-  interface Window {
-    Router: typeof import('./lib/router');
-  }
 }

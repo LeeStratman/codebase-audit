@@ -760,16 +760,14 @@ search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
 `src/lib/store.ts` (loads the three feeds), `src/components/` (shared pieces:
 grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
 holds the shadcn components, copied in and owned here) and `src/views/` (one
-folder per place ported so far: Portfolio, Bugs, Team, Repo).
-Reference is still being ported. Until it is, it runs from `public/legacy/`
-as before: `views/reference.js` and `methodology.js` render it, `kit.js` holds
-its explainers, and the code viewer (`codeview.js`) opens file links. The
-grading model (`app.js`, `trend.js`, `fixfirst.js`) stays there too for now;
-the React views read it. The legacy page is styled by
-`src/legacy.css`, which applies only inside `.legacy` regions.
-`src/components/legacy-view.tsx` shows it.
+folder per place: Portfolio, Bugs, Team, Repo, Reference).
+Two parts still run from `public/legacy/` as classic scripts: the code viewer
+(`codeview.js`, styled by `src/legacy.css`, which applies only inside `.legacy`
+regions) and the grading model the React views read (`app.js`, `trend.js`,
+`fixfirst.js`, and `kit.js` for the explainer text). `src/legacy.d.ts` declares
+what the React side uses from them.
 
-**Reference** (`#/reference`, `dashboard/public/legacy/methodology.js`) explains, for anyone
+**Reference** (`#/reference`, `dashboard/src/views/reference/reference-page.tsx`) explains, for anyone
 reading the dashboard, how each number is gathered, which tools run, how grades
 are calculated and what the figures can't tell you. Tool versions come from the
 latest reports and the grade table from `CATEGORIES`, so neither goes stale;
