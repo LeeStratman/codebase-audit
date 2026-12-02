@@ -625,15 +625,50 @@ manifests and dotfiles. It runs nothing in the target.
   committed `wp-config*.php`, `.htaccess`, `.user.ini` or `php.ini` turns on
   `display_errors`, `WP_DEBUG_DISPLAY` or a bare `WP_DEBUG` (local/dev/sample
   copies are skipped), and no code does (the `logging` step). CI
-  secret/dependency scanning, an automated production deploy, AI-assistant
-  context (CLAUDE.md, AGENTS.md, `.lattice/`) and two Monitoring checks are
-  shown but not graded: an error-tracking service (Sentry, Bugsnag, Rollbar,
+  secret/dependency scanning, an automated production deploy and two
+  Monitoring checks are shown but not graded: an error-tracking service (Sentry, Bugsnag, Rollbar,
   New Relic … as a dependency, plugin or SDK call; a host-level agent isn't
   visible from the repo) and logging through a logger with levels (Monolog,
   PSR-3, WooCommerce) rather than only bare `error_log`.
 
 Required builds, branch permissions and pipeline run history (pass rate,
 duration) need the Bitbucket API and aren't checked yet.
+
+## AI steering and docs
+
+The `guidance` step (`lib/guidance/`) reads how a repository steers AI coding
+assistants and how complete its own docs are. It reads files only, and it isn't
+part of the report card: the repository page shows it under Delivery, and the
+portfolio's raw-numbers table has an **AI steering** and a **Docs** column.
+`bin/audit <target> --only guidance` refreshes it.
+
+- **Inventory.** Every piece of AI guidance, with where it applies:
+  `CLAUDE.md`, `AGENTS.md` and `CLAUDE.local.md` at any depth (nested ones
+  govern their folder); Cursor, Copilot, Windsurf and Cline rule files;
+  `.claude/` skills, slash commands and subagents with their descriptions;
+  permission rules and hooks in committed `.claude/settings*.json`; MCP servers
+  in `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json`; and `.lattice/`
+  standards.
+- **AI steering checks** (`ai_pct`). Instructions at the root; they say how
+  to install, build and run, and how to test; they cover conventions or
+  architecture; every repository path they name in inline code or a link
+  exists (gitignored paths and package names are skipped); every
+  `npm run`, `composer` or `make` command they name is defined; and together
+  they hold at least 150 words in two sections, not an `/init` stub. A
+  `CLAUDE.md`'s `@path` imports are read too. Shared skills, commands, agents
+  or MCP servers, and shared permission rules or hooks, are shown but not
+  counted. These are heuristics: a pass means the topic is there and its
+  references resolve, not that the advice is right.
+- **Docs checks** (`docs_pct`). The README says what the project is, how to
+  run it and how to test it; CONTRIBUTING, CODEOWNERS (root, `docs/`,
+  `.github/`, `.bitbucket/`) and a pull request template. LICENSE and SECURITY
+  count only for a target marked `"public": true` in `targets.json`, and a
+  CHANGELOG only for code released as versions (git tags, a `composer.json` or
+  non-private `package.json` version, a WordPress.org `Stable tag`). Issue
+  templates are shown, never counted.
+
+A target that isn't in git is copied without dotfiles, so checks that need
+`.claude/`, `.github/` or `.bitbucket/` read n/a rather than missing.
 
 ## Code organisation (design step)
 
@@ -784,6 +819,9 @@ Add an entry to `targets.json`. `paths` is production code only; `test_paths`
 is counted separately. Anything vendored or third-party (committed WordPress
 plugins such as ACF, `vendor/`, build output) must be outside `paths` or listed
 in `exclude`, or it will be measured as if the team wrote it.
+
+Set `"public": true` on a target whose code is published outside the
+organisation, so the `guidance` step counts LICENSE and SECURITY for it.
 
 To retire a target that is no longer in production, set its `tier` to
 `"archived"`. It stays on the scorecard and dashboard, tagged archived and

@@ -713,6 +713,26 @@ def _practices(r):
     ])
 
 
+def _guidance(r):
+    return _section("\n## AI steering and docs\n", r.get("guidance"), lambda g: [
+        f"AI steering: {_pct(g['ai_pct'])} of checks pass. Docs: {_pct(g['docs_pct'])} of the checks that apply. "
+        "Not part of the report card.\n\n",
+        _table(["Kind", "Path", "Scope", "Detail"],
+               [(i["kind"].replace("_", " "), f"`{i['path']}`", i["scope"], i["detail"].replace("|", "\\|"))
+                for i in g["inventory"]]),
+        "\n",
+        _table(["Group", "Check", "", "Evidence"],
+               [(k["group"], k["label"] + ("" if k["graded"] else " (not counted)"),
+                 {True: "yes", False: "**no**", None: "n/a"}[k["ok"]], k["evidence"].replace("|", "\\|"))
+                for k in g["checks"]]),
+        f"\n_{g['note']}_\n",
+    ])
+
+
+def _pct(v):
+    return "—" if v is None else f"{v:g}%"
+
+
 def _ci_summary(pr):
     c = pr["ci"]
     if c["production_deploy"] is None:
@@ -737,5 +757,5 @@ RESULT_SECTIONS = [
     _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
     _architecture, _mmi_section, _design_section,
     _semgrep, _logging, _secrets, _webroot_section, _slim_section, _dependencies, _vendored_libs,
-    _js_lint, _tests, _commit_health, _web, _a11y, _practices,
+    _js_lint, _tests, _commit_health, _web, _a11y, _practices, _guidance,
 ]

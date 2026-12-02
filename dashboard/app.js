@@ -80,6 +80,10 @@ const METRICS = [
     get: (s) => step(s, 'web')?.accessibility, band: highBand(90, 50) },
   { id: 'ci', why: 'How many of lint, static analysis and automated tests CI runs by itself (on a push, pull request or deploy branch). Read from the CI configuration; scripts like `make ci` or `composer check` are followed to what they run.', label: 'CI checks', help: 'Of lint, static analysis and tests, how many CI runs automatically (0-3)',
     get: (s) => step(s, 'practices')?.ci?.ci_check_count, band: highBand(3, 1) },
+  { id: 'ai', why: 'Share of the AI steering checks that pass: CLAUDE.md or AGENTS.md at the root that says how to build, run and test, covers conventions, is more than a stub, and names only paths and commands that exist. Read from files; says the topics are covered, not that the advice is right. Not graded.', label: 'AI steering', help: 'Share of AI steering checks passed (guidance step)', fmt: pct,
+    get: (s) => step(s, 'guidance')?.ai_pct, band: highBand(80, 40) },
+  { id: 'docs', why: "Share of the documentation checks that apply which pass: README purpose, run and test sections, CONTRIBUTING, CODEOWNERS, a pull request template, and LICENSE and SECURITY for public repositories, a CHANGELOG for released ones. Not graded.", label: 'Docs', help: 'Share of applicable documentation checks passed (guidance step)', fmt: pct,
+    get: (s) => step(s, 'guidance')?.docs_pct, band: highBand(80, 50) },
 ];
 const yesNo = (v) => (v == null ? '—' : v ? 'yes' : 'no');
 
@@ -750,24 +754,46 @@ function designCard(r) {
 // CI pipelines and the practice checklist, failures first within each group.
 function practicesCard(r) {
   const c = r.ci || {};
-  const mark = (ok) => (ok === true ? '<span class="badge good">yes</span>' : ok === false ? '<span class="badge bad">no</span>' : '<span class="badge">n/a</span>');
   const kinds = (list) => (list || []).length ? list.map((k) => `<span class="badge">${esc({ lint: 'lint', static: 'static analysis', tests: 'tests' }[k] || k)}</span>`).join(' ') : '<span class="note">none</span>';
   const pipes = (c.systems || []).flatMap((sys) => (sys.pipelines || []).map((p) => [
     `<span class="mono">${esc(p.trigger)}</span>${p.automatic ? '' : ' <span class="note">(by hand)</span>'}`, esc(sys.system), kinds(p.checks),
     p.deploys ? (p.deploy_gated ? '<span class="badge good">after checks</span>' : '<span class="badge bad">no checks first</span>') : '<span class="note">—</span>',
   ]));
-  const order = { false: 0, null: 1, true: 2 };
-  const groups = [...new Set((r.checks || []).map((k) => k.group))];
   return `<div class="stats">
       ${stat('CI checks', `${num(c.ci_check_count)} of 3`)}${stat('On every push or PR', (c.checks_on_change || []).length ? c.checks_on_change.join(', ') : 'none')}
       ${stat('Production branch', c.production_branch || '—')}${stat('Deploy waits on checks', yesNo(c.production_deploy_gated))}
       ${stat('Checklist', `${num(r.passed)} of ${num(r.applicable)}`)}
     </div>
     <h3>Pipelines</h3>${table(['Runs on', 'System', 'Checks', 'Deploys'], pipes, { text: [1, 2, 3], empty: 'No CI configuration found in the repository.' })}
-    ${groups.map((g) => `<h3>${esc(g)}</h3>${table(['Practice', '', 'Evidence'],
-      r.checks.filter((k) => k.group === g).sort((a, b) => order[a.ok] - order[b.ok]).map((k) => [
-        `<span class="tip-target"${tipAttrs(k.label, k.why + (k.graded ? '' : '\n\nShown for information; not graded.'))}>${esc(k.label)}</span>${k.graded ? '' : ' <span class="note">(not graded)</span>'}`,
-        mark(k.ok), `<span class="note">${esc(k.evidence)}</span>`]), { text: [2], wrap: [2] })}`).join('')}`;
+    ${checklist(r.checks, 'Practice', 'not graded')}`;
+}
+
+// A practices-shaped checklist, one table per group, failures first.
+// `ungraded` names what graded=false means here ("not graded", "not counted").
+function checklist(checks, heading, ungraded) {
+  const mark = (ok) => (ok === true ? '<span class="badge good">yes</span>' : ok === false ? '<span class="badge bad">no</span>' : '<span class="badge">n/a</span>');
+  const order = { false: 0, null: 1, true: 2 };
+  const groups = [...new Set((checks || []).map((k) => k.group))];
+  return groups.map((g) => `<h3>${esc(g)}</h3>${table([heading, '', 'Evidence'],
+    checks.filter((k) => k.group === g).sort((a, b) => order[a.ok] - order[b.ok]).map((k) => [
+      `<span class="tip-target"${tipAttrs(k.label, k.why + (k.graded ? '' : `\n\nShown for information; ${ungraded}.`))}>${esc(k.label)}</span>${k.graded ? '' : ` <span class="note">(${ungraded})</span>`}`,
+      mark(k.ok), `<span class="note">${esc(k.evidence)}</span>`]), { text: [2], wrap: [2] })}`).join('');
+}
+
+/** @typedef {'instructions'|'skill'|'command'|'subagent'|'hook'|'permissions'|'mcp_server'|'editor_rules'|'lattice_standard'} GuidanceKind */
+/** @typedef {{ kind: GuidanceKind, path: string, scope: string, detail: string }} GuidanceItem */
+/** @typedef {{ inventory: GuidanceItem[], checks: Object[], ai_pct: number|null, docs_pct: number|null, note: string }} GuidanceResult */
+
+// How the repository steers AI assistants, and how complete its own docs are. Not graded.
+/** @param {GuidanceResult} r @returns {string} */
+function guidanceCard(r) {
+  const KIND = { instructions: 'Instructions', editor_rules: 'Editor rules', skill: 'Skill', command: 'Slash command', subagent: 'Subagent', hook: 'Hook', permissions: 'Permissions', mcp_server: 'MCP server', lattice_standard: 'Lattice standard' };
+  const inv = r.inventory || [];
+  return `<div class="tiles">${tile('AI steering', pct(r.ai_pct), 'of checks pass', r.ai_pct == null ? '' : highBand(80, 40)(r.ai_pct))}${tile('Docs', pct(r.docs_pct), 'of checks that apply', r.docs_pct == null ? '' : highBand(80, 50)(r.docs_pct))}${tile('AI guidance files', num(inv.length), 'instructions, skills, config')}</div>
+    <h3>What steers AI here</h3>${table(['Kind', 'Path', 'Scope', 'Detail'], inv.map((i) => [esc(KIND[i.kind] || i.kind), path(i.path), esc(i.scope), `<span class="note">${esc(i.detail)}</span>`]),
+      { text: [0, 1, 2, 3], wrap: [3], empty: 'No CLAUDE.md, AGENTS.md, .claude/ configuration or editor rules found.' })}
+    ${checklist(r.checks, 'Check', 'not counted')}
+    ${r.note ? `<p class="note">${esc(r.note)}</p>` : ''}`;
 }
 
 function gitCard(r) {

@@ -19,7 +19,7 @@ const RepoView = (() => {
     { id: 'maintainability', steps: [['complexity', 'Complexity', complexityCard, true], ['duplication', 'Duplication', duplicationCard, true], ['smells', 'Code smells', (r) => Smells.card(r), true], ['comments', 'Comments', (r) => Comments.card(r), true], ['phpmetrics', 'Maintainability (phpmetrics)', phpmetricsCard, true], ['architecture', 'Architecture', architectureCard, true], ['mmi', 'Modularity Maturity Index', mmiCard, true], ['design', 'Code organisation', designCard, true]] },
     { id: 'standards', steps: [['phpcs', 'PHP coding standards (PHPCS)', phpcsCard, true]] },
     { id: 'testing', steps: [['tests', 'Tests', testsCard, true]] },
-    { id: 'delivery', steps: [['practices', 'Delivery and practices', practicesCard, true]] },
+    { id: 'delivery', steps: [['practices', 'Delivery and practices', practicesCard, true], ['guidance', 'AI steering and docs', guidanceCard, true]] },
     { id: 'size', label: 'Size', what: 'How much code there is, for context. Not graded.', steps: [['size', 'Size', sizeCard, true]] },
   ];
   const LIVE_STEPS = [['web', 'Performance and accessibility (Lighthouse)', webCard, true], ['a11y', 'Accessibility crawl', a11yCard, true]];

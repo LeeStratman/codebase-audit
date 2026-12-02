@@ -744,7 +744,6 @@ PATH_STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "phpstan.
                         "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json")
 LOCAL_ENV_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", ".wp-env.json",
                    ".lando.yml", ".ddev", "Makefile", ".devcontainer", "Vagrantfile")
-AI_CONTEXT_FILES = ("CLAUDE.md", "AGENTS.md", ".lattice", ".cursorrules", ".github/copilot-instructions.md")
 
 
 def present(src, names):
@@ -768,7 +767,6 @@ def readme_check(src):
 def developer_checks(ctx, m):
     src = ctx.src
     standards, local_env, hooks = standards_files(ctx), present(src, LOCAL_ENV_FILES), git_hooks(ctx, m)
-    ai_context = present(src, AI_CONTEXT_FILES)
     has_editorconfig = (src / ".editorconfig").is_file()
     return [
         check("standards_config", "Developer experience", "Coding standards defined in the repository", bool(standards),
@@ -782,9 +780,6 @@ def developer_checks(ctx, m):
         check("editorconfig", "Developer experience", ".editorconfig", has_editorconfig,
               ".editorconfig" if has_editorconfig else "none",
               why="Indentation and line endings agree across editors, so diffs show real changes."),
-        check("ai_context", "Documentation", "AI assistant context (CLAUDE.md, AGENTS.md, .lattice/)", bool(ai_context),
-              ", ".join(ai_context) or "none", graded=False,
-              why="Gives coding assistants the project's conventions instead of guesses."),
     ]
 
 
