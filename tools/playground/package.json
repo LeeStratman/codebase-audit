@@ -1,0 +1,8 @@
+{
+  "name": "codebase-audit-playground",
+  "private": true,
+  "description": "WordPress Playground CLI, pinned, for web.serve: runs a WordPress plugin, theme or wp-content from the audited checkout so the web and a11y steps can test it locally.",
+  "devDependencies": {
+    "@wp-playground/cli": "3.1.65"
+  }
+}

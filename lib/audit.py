@@ -158,6 +158,8 @@ class Ctx:
         known = set(self.test_files)
         self.test_files += sorted(colocated - known)
         self.results = {}
+        self.local_app = None  # serve.LocalApp once web.serve has started the target
+        self.local_error = None
         # Folders the audit itself installed into src (composer install for
         # PHPStan): not the target's own files, so no check may count them.
         self.installed = set()
@@ -1589,14 +1591,50 @@ def lighthouse_page(d, perf_scores):
     }
 
 
+def web_urls(ctx):
+    """(urls, measures) for the web and a11y steps: the live site's web.urls, else
+    the audited commit started locally from web.serve (once, shared by both steps).
+    Returns (None, reason) when there's nothing to test."""
+    web = ctx.cfg.get("web") or {}
+    if web.get("urls"):
+        return web["urls"], "the live site at these URLs on the audit date, not the audited commit"
+    if not web.get("serve"):
+        return None, "no web.urls or web.serve in targets.json for this target"
+    if ctx.local_error:
+        return None, ctx.local_error
+    if not ctx.local_app:
+        from serve import LocalApp  # local module
+        app = LocalApp(web["serve"], ctx.src, ctx.work, ctx.raw, ctx.repo.name)
+        print(f"   starting {app.describe} at {app.base} …", flush=True)
+        try:
+            app.start()
+        except Exception as exc:  # noqa: BLE001 - report it once, for both steps
+            app.stop()
+            ctx.local_error = f"web.serve couldn't start the app: {exc}"
+            return None, ctx.local_error
+        ctx.local_app = app
+    return ctx.local_app.urls, (f"the audited commit run locally with {ctx.local_app.describe}; "
+                                "not the live site, so compare local scores only with other local scores")
+
+
+def stop_local_app(ctx):
+    if ctx.local_app:
+        ctx.local_app.stop()
+        ctx.local_app = None
+
+
+def web_source(ctx):
+    return "local" if ctx.local_app else "live"
+
+
 @step
 def s_web(ctx):
     web = ctx.cfg.get("web") or {}
-    urls = web.get("urls") or []
-    if not urls:
-        return skipped("no web.urls in targets.json for this target")
     if not LIGHTHOUSE.exists():
         return skipped("Lighthouse not installed: cd tools/lighthouse && npm install")
+    urls, measures = web_urls(ctx)
+    if not urls:
+        return skipped(measures) if not ctx.local_error else {"status": "error", "reason": measures}
     runs, form_factor = int(web.get("runs", 3)), web.get("form_factor", "mobile")
     pages, errors, version = [], [], ""
     for i, url in enumerate(urls):
@@ -1624,7 +1662,8 @@ def s_web(ctx):
     failed_checks = {a["id"] for p in pages for a in p["accessibility_failed"]}
     return {
         "tool": f"Lighthouse {version}, {form_factor}, median of {runs} runs per page",
-        "measures": "the live site at these URLs on the audit date, not the audited commit",
+        "measures": measures,
+        "source": web_source(ctx),
         "form_factor": form_factor,
         "pages": pages,
         "errors": errors,
@@ -1652,11 +1691,11 @@ A11Y_IMPACTS = ["critical", "serious", "moderate", "minor"]
 @step
 def s_a11y(ctx):
     web = ctx.cfg.get("web") or {}
-    urls = web.get("urls") or []
-    if not urls:
-        return skipped("no web.urls in targets.json for this target")
     if not (A11Y_DIR / "node_modules" / "@axe-core" / "playwright").exists():
         return skipped("Playwright/axe not installed: cd tools/a11y && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install")
+    urls, measures = web_urls(ctx)
+    if not urls:
+        return skipped(measures) if not ctx.local_error else {"status": "error", "reason": measures}
     crawl = {"max_pages": 25, "per_section": 2, "toggles": 4, "keyboard_tabs": 40, "delay_ms": 500, **(web.get("crawl") or {})}
     cfg_path = ctx.raw / "a11y-config.json"
     cfg_path.write_text(json.dumps({"start_urls": urls, **crawl}))
@@ -1685,7 +1724,8 @@ def s_a11y(ctx):
     return {
         "tool": f"Playwright + axe-core ({', '.join(crawl.get('axe_tags', ['WCAG 2.2 A/AA']))}), desktop and phone width, "
                 f"menus/toggles opened, keyboard walk of {crawl['keyboard_tabs']} Tab stops",
-        "measures": "the live site on the audit date, not the audited commit",
+        "measures": measures,
+        "source": web_source(ctx),
         "page_source": data["page_source"],
         "sitemap_pages": data["candidates"],
         "pages_scanned": len(scanned),
@@ -1914,14 +1954,19 @@ def main():
         # The live site is today's, not the commit's; the architecture map and the AI review are slow and ungraded
         # (the map and the MMI reviewer still run for apps with an MMI description).
         wanted = [w for w in wanted if not skipped_in_history(w, ctx)]
-    for name in STEPS:
-        if name not in wanted and name != "size":
-            continue
-        print(f"→ {name} …", flush=True)
-        ctx.results[name] = STEP_FUNCS[name](ctx)
-        status = ctx.results[name]["status"]
-        if status != "ok":
-            print(f"   {status}: {ctx.results[name].get('reason', '')[:160]}")
+    try:
+        for name in STEPS:
+            if name not in wanted and name != "size":
+                continue
+            print(f"→ {name} …", flush=True)
+            ctx.results[name] = STEP_FUNCS[name](ctx)
+            status = ctx.results[name]["status"]
+            if status != "ok":
+                print(f"   {status}: {ctx.results[name].get('reason', '')[:160]}")
+            if name == "a11y":
+                stop_local_app(ctx)  # web and a11y are done with it
+    finally:
+        stop_local_app(ctx)
 
     summary = {
         "target": args.target,

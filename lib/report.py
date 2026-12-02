@@ -648,8 +648,13 @@ def _window_rows(w):
     ]
 
 
+def _site_label(result):
+    """Results from web.serve say so in the heading: their scores don't compare with a live site's."""
+    return "Local build" if (result or {}).get("source") == "local" else "Live site"
+
+
 def _web(r):
-    return _section("\n## Live site: performance and accessibility\n", r.get("web"), _web_body)
+    return _section(f"\n## {_site_label(r.get('web'))}: performance and accessibility\n", r.get("web"), _web_body)
 
 
 def _web_body(web):
@@ -676,7 +681,7 @@ def _web_scores(p):
 
 
 def _a11y(r):
-    return _section("\n## Live site: accessibility crawl\n", r.get("a11y"), lambda ax: [
+    return _section(f"\n## {_site_label(r.get('a11y'))}: accessibility crawl\n", r.get("a11y"), lambda ax: [
         _a11y_summary(ax),
         _table(["Issue", "Impact", "Distinct", "Pages"], [(x["help"], x["impact"], x["issues"], x["pages"]) for x in ax["rules"]]),
         "\n**Worst issues**\n\n",

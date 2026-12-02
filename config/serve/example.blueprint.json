@@ -1,0 +1,9 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "steps": [
+    {
+      "step": "runPHP",
+      "code": "<?php require '/wordpress/wp-load.php'; $id = wp_insert_post(['post_title' => 'Plugin demo', 'post_status' => 'publish', 'post_type' => 'page', 'post_content' => '<!-- wp:paragraph --><p>Replace this with the blocks or shortcodes the plugin renders, e.g. [example_plugin_form].</p><!-- /wp:paragraph -->']); update_option('show_on_front', 'page'); update_option('page_on_front', $id);"
+    }
+  ]
+}

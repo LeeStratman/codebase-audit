@@ -28,8 +28,8 @@ const Methodology = (() => {
     { step: 'mmi_review', tool: null, extra: 'Claude Code', what: 'MMI apps only: answers the five MMI questions that need a reviewer (clear responsibilities, structure and interfaces visible in folders or namespaces, patterns named, domain kept apart from technical code) as no, partial or yes, with a reason. Judgment; can vary between runs.' },
     { step: 'mmi', tool: null, what: 'MMI apps only: the Modularity Maturity Index, 0-10, from the code map, lizard and the reviewer. Reported, not graded.' },
     { step: 'design', tool: null, what: 'Pattern scan of production PHP: where database queries, raw request input and outbound HTTP calls live; in WordPress code, templates that query or handle input and an oversized functions.php or plugin main file; files over 1,000 lines; hooks added in constructors; custom globals. Not graded; feeds Fix these first.' },
-    { step: 'web', tool: 'lighthouse', what: 'The live site, not the audited commit: performance, accessibility, best-practice and SEO scores, median of 3 mobile runs per URL.' },
-    { step: 'a11y', tool: null, extra: 'Playwright + axe-core', what: 'Crawls up to 25 sitemap pages at desktop and phone width, opens menus and toggles, tabs through the page for keyboard problems. WCAG 2.2 A/AA rules.' },
+    { step: 'web', tool: 'lighthouse', what: 'The live site, not the audited commit: performance, accessibility, best-practice and SEO scores, median of 3 mobile runs per URL. A repository with web.serve and no web.urls is instead started locally from the audited commit (WordPress Playground, PHP’s built-in server or its own command); its performance is shown but not graded.' },
+    { step: 'a11y', tool: null, extra: 'Playwright + axe-core', what: 'Same pages as web (live or local). Crawls up to 25 sitemap pages at desktop and phone width, opens menus and toggles, tabs through the page for keyboard problems. WCAG 2.2 A/AA rules.' },
   ];
 
   const LIMITS = [

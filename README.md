@@ -69,7 +69,8 @@ performance, accessibility, best-practices and SEO scores, LCP/TBT/CLS, the
 failed accessibility checks with an example element, and the biggest
 performance opportunities. The performance score varies from run to run, so each page is loaded
 `runs` times (default 3) and the median run is kept; `form_factor` is
-`mobile` (default) or `desktop`. Targets without URLs skip the step.
+`mobile` (default) or `desktop`. Targets without URLs skip the step, unless
+they have `web.serve` (below).
 `bin/audit <target> --only web` refreshes just these numbers. Automated
 checks find only part of what a manual accessibility review would.
 
@@ -95,6 +96,44 @@ doesn't click inside forms, and undoes any click that navigates away.
 Tune it per target with `"web": {"crawl": {"max_pages": 40, "per_section": 3}}`
 (also `toggles`, `keyboard_tabs`, `delay_ms`, `axe_tags`). A site takes about 5–10 minutes.
 `bin/audit <target> --only a11y` refreshes it.
+
+**Local build instead of a live site** (`web.serve`). A target with no live
+URL can still get both steps: `web.serve` starts the audited commit on this
+machine, `web` and `a11y` test it at `http://127.0.0.1:<port>`, and the audit
+stops it afterwards. It runs from a copy of the checkout (`work/<target>/serve`),
+so nothing it builds reaches the code the other steps measure.
+
+```json
+"web": {"serve": {"kind": "wordpress", "dir": ".", "blueprint": "config/serve/my-plugin.blueprint.json"}}
+"web": {"serve": {"kind": "php", "dir": "public", "paths": ["/", "/login"]}}
+"web": {"serve": {"kind": "command", "setup": "npm ci && npm run build", "run": "npm run preview -- --port {port} --strictPort"}}
+```
+
+- `wordpress`: [WordPress Playground](https://wordpress.github.io/wordpress-playground/)
+  CLI (pinned in `tools/playground`) auto-mounts the plugin, theme or
+  `wp-content` folder at `dir` into a fresh WordPress and activates it: no
+  database or Docker. `wp` and `php` pick the versions (default `latest`,
+  `8.3`). An empty site only exercises the theme's templates, so give a plugin
+  a [blueprint](https://wordpress.github.io/wordpress-playground/blueprints)
+  that creates pages using its blocks or shortcodes (`config/serve/` is
+  git-ignored except `example.blueprint.json`).
+- `php`: PHP's built-in server on the web root at `dir`. For apps that run
+  without a database or other services.
+- `command`: anything else; `{port}` (and the `PORT` variable) is the port to
+  listen on.
+
+Also: `slug` (the folder name WordPress sees when `dir` is `.`; default the
+repository's folder name), `paths` (pages to start from, default `/`), `setup` (shell command run
+in the copy first; it runs the target's own scripts, so only set it for
+repositories you trust), `timeout` (seconds to wait for the first page,
+default 300), `port`. Apps that need MySQL, SSO or other services aren't
+covered; keep `web.urls` for those. When both are set, `web.urls` wins.
+
+Local scores aren't live-site scores: there's no CDN, caching or real
+content. Reports and the dashboard label them **Local build**; accessibility
+is graded as usual, since template issues are the same wherever they run, but
+performance is shown and not graded. The server's output is in
+`raw/serve.log` (and `raw/serve-setup.log`).
 
 **Architecture map** (`architecture` step). Runs
 [application-viewer](tools/application-viewer) on the audited commit: a
@@ -225,7 +264,7 @@ the other pipelines don't look. Snapshots already there are skipped
 minute per snapshot for a mid-sized repository.
 
 A history snapshot differs from a regular run in three ways:
-- The live-site steps (`web`, `a11y`) and the architecture map are left out.
+- The live-site steps (`web`, `a11y`, including `web.serve` builds) and the architecture map are left out.
 - Commit-health windows (the last 365 days) end at the commit's date.
   Development-branch lag isn't measured.
 - gitleaks reads only the history up to that commit.

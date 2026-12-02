@@ -499,7 +499,7 @@ const FixFirst = (() => {
       const sitewide = rules.filter((r) => a.pages_scanned && r.pages >= a.pages_scanned * 0.8);
       return {
         prio: critical || a.keyboard_traps ? 2 : 3, area: 'Accessibility', weight: 45 + Math.min(a.critical_serious, 30),
-        title: `Live site: ${bits.join(', ')} (axe crawl of ${num(a.pages_scanned)} pages)`,
+        title: `${a.source === 'local' ? 'Local build' : 'Live site'}: ${bits.join(', ')} (axe crawl of ${num(a.pages_scanned)} pages)`,
         why: (a.keyboard_traps ? 'A keyboard trap stops anyone not using a mouse from leaving part of the page. ' : '')
           + 'Critical and serious issues shut some visitors out entirely, and are the legal exposure.',
         where: rules.slice(0, 4).map((r) => {
@@ -520,17 +520,18 @@ const FixFirst = (() => {
       const w = step(s, 'web');
       if (!w) return null;
       // With an axe crawl, accessibility has its own item; only performance is left here.
-      const a11y = step(s, 'a11y') ? undefined : w.accessibility, perf = w.performance;
+      const local = w.source === 'local';
+      const a11y = step(s, 'a11y') ? undefined : w.accessibility, perf = local ? undefined : w.performance;
       if (!(a11y < 90) && !(perf < 50)) return null;
       const bits = [];
       if (a11y < 90) bits.push(`accessibility ${a11y}`);
       if (perf < 50) bits.push(`performance ${perf}`);
       return {
-        prio: 3, area: 'Live site', weight: 22,
-        title: `Live site scores ${bits.join(', ')} (Lighthouse)`,
+        prio: 3, area: local ? 'Local build' : 'Live site', weight: 22,
+        title: `${local ? 'Local build' : 'Live site'} scores ${bits.join(', ')} (Lighthouse)`,
         why: a11y < 90 ? 'Failed accessibility checks shut some visitors out, and are a legal exposure.' : 'Slow pages on phones lose visitors before the content appears.',
         where: (w.pages || []).slice(0, 2).map((p) => ({ path: p.url, notFile: true, label: `a11y ${p.scores?.accessibility}, perf ${p.scores?.performance}` })),
-        fix: 'See the Live site card below for the failed checks and the largest savings; fix the ones that appear on every page first (they live in the theme’s templates).',
+        fix: `See the ${local ? 'Local build' : 'Live site'} card below for the failed checks and the largest savings; fix the ones that appear on every page first (they live in the theme’s templates).`,
         effort: 'M',
       };
     },

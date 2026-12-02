@@ -16,6 +16,8 @@ function step(s, name) {
   return r && (r.status === undefined || r.status === 'ok') ? r : null;
 }
 const latest = (t) => t.runs[t.runs.length - 1];
+// The web step's result for grading speed: a local build (web.serve) has no CDN, caching or real content.
+const livePerf = (s) => { const w = step(s, 'web'); return w && w.source !== 'local' ? w : null; };
 
 // ---- metrics: one definition drives the table, tiles and colour bands -----
 // band(v) returns 'good' | 'warn' | 'bad'. Bands are this dashboard's own
@@ -72,9 +74,9 @@ const METRICS = [
   { id: 'unreleased', why: "Commits sitting on a development or stage branch that aren't in the audited (production) branch yet. A large number means work waiting to ship, or branches drifting apart.", label: 'Unreleased', help: 'Most commits on a development/stage branch not yet in the audited branch',
     get: (s) => { const u = step(s, 'git_health')?.unreleased; const v = u ? Object.values(u).map((x) => x.commits_not_in_audited_ref) : []; return v.length ? Math.max(...v) : undefined; },
     band: lowBand(10, 50) },
-  { id: 'perf', why: "Lighthouse's performance score (0-100) for the live site's pages on a throttled mobile connection: how fast content appears and the page responds. Measures what is deployed today, not the audited commit.", label: 'Performance', help: 'Lighthouse performance score of the live pages (mobile, median of 3 runs)',
-    get: (s) => step(s, 'web')?.performance, band: highBand(90, 50) },
-  { id: 'a11y', why: "Lighthouse's accessibility score (0-100): automated axe checks for contrast, labels, names, ARIA and structure, weighted by impact. Automated checks catch roughly a third of issues; a high score is necessary, not sufficient.", label: 'Accessibility', help: 'Lighthouse accessibility score of the live pages',
+  { id: 'perf', why: "Lighthouse's performance score (0-100) for the live site's pages on a throttled mobile connection: how fast content appears and the page responds. Measures what is deployed today, not the audited commit. Not shown for a local build (web.serve): with no CDN, caching or real content its speed says little about the site.", label: 'Performance', help: 'Lighthouse performance score of the live pages (mobile, median of 3 runs)',
+    get: (s) => livePerf(s)?.performance, band: highBand(90, 50) },
+  { id: 'a11y', why: "Lighthouse's accessibility score (0-100): automated axe checks for contrast, labels, names, ARIA and structure, weighted by impact. Automated checks catch roughly a third of issues; a high score is necessary, not sufficient. For a repository with web.serve instead of web.urls, it's the audited commit run locally.", label: 'Accessibility', help: 'Lighthouse accessibility score of the live pages, or of a local build (web.serve)',
     get: (s) => step(s, 'web')?.accessibility, band: highBand(90, 50) },
   { id: 'ci', why: 'How many of lint, static analysis and automated tests CI runs by itself (on a push, pull request or deploy branch). Read from the CI configuration; scripts like `make ci` or `composer check` are followed to what they run.', label: 'CI checks', help: 'Of lint, static analysis and tests, how many CI runs automatically (0-3)',
     get: (s) => step(s, 'practices')?.ci?.ci_check_count, band: highBand(3, 1) },
@@ -174,11 +176,11 @@ const CATEGORIES = [
     { label: 'Production deploy waits on checks', get: (s) => { const g = step(s, 'practices')?.ci?.production_deploy_gated; return g == null ? undefined : Number(g); }, cap: true, scale: high(1, 1, 1, 1), fmt: (v) => yesNo(v) },
     { label: 'Repository practices in place', get: (s) => step(s, 'practices')?.hygiene_pct, scale: high(90, 75, 50, 25), fmt: pct },
   ] },
-  { id: 'performance', label: 'Performance', what: 'How fast the live site loads on a phone (Lighthouse, mobile). Only for repositories with web.urls in targets.json.', measures: [
+  { id: 'performance', label: 'Performance', what: 'How fast the live site loads on a phone (Lighthouse, mobile). Only for repositories with web.urls in targets.json: a local build (web.serve) is measured but not graded.', measures: [
     { label: 'Lighthouse performance score', get: metric('perf'), scale: high(90, 75, 50, 35), fmt: (v) => num(v) },
-    { label: 'Largest contentful paint (seconds)', get: (s) => { const v = step(s, 'web')?.lcp_ms; return v == null ? undefined : v / 1000; }, scale: low(2.5, 4, 6, 8), fmt: (v) => `${num(v, 1)} s` },
+    { label: 'Largest contentful paint (seconds)', get: (s) => { const v = livePerf(s)?.lcp_ms; return v == null ? undefined : v / 1000; }, scale: low(2.5, 4, 6, 8), fmt: (v) => `${num(v, 1)} s` },
   ] },
-  { id: 'accessibility', label: 'Accessibility', what: 'Automated accessibility checks on the live site (Lighthouse/axe). Catches part of what a manual review would.', measures: [
+  { id: 'accessibility', label: 'Accessibility', what: 'Automated accessibility checks on the live site (Lighthouse/axe), or on the audited commit run locally for repositories with web.serve. Catches part of what a manual review would.', measures: [
     { label: 'Lighthouse accessibility score', get: metric('a11y'), scale: high(95, 90, 80, 70), fmt: (v) => num(v) },
     { label: 'Kinds of critical or serious issue across the site (crawl)', get: (s) => { const a = step(s, 'a11y'); return a ? (a.rules || []).filter((x) => x.impact === 'critical' || x.impact === 'serious').length : undefined; }, scale: low(2, 4, 8, 12), fmt: (v) => num(v) },
     { label: 'Keyboard traps (crawl)', get: (s) => step(s, 'a11y')?.keyboard_traps, cap: true, capOnly: true, scale: low(0, 0, 0, 0), fmt: (v) => num(v) },

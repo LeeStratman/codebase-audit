@@ -23,6 +23,9 @@ security find-certificate -a -p \
 # Lighthouse for the web step (runs on the installed Google Chrome, headless).
 (cd tools/lighthouse && npm install --no-audit --no-fund) || echo "Lighthouse not installed: the web step will be skipped"
 
+# WordPress Playground CLI for web.serve's wordpress kind (WordPress on PHP.wasm, no database).
+(cd tools/playground && npm install --no-audit --no-fund) || echo "Playground not installed: web.serve kind wordpress will fail"
+
 # Playwright + axe-core for the a11y crawl, on the installed Chrome (no browser download).
 (cd tools/a11y && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund) || echo "Playwright not installed: the a11y step will be skipped"
 

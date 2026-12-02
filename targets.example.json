@@ -24,6 +24,9 @@
         "prefixes": ["Example_Plugin", "example_plugin"],
         "text_domain": "example-plugin",
         "phpstan_bootstrap": ["phpstan-bootstrap.php"]
+      },
+      "web": {
+        "serve": {"kind": "wordpress", "dir": ".", "blueprint": "config/serve/example.blueprint.json"}
       }
     },
     "example-app": {

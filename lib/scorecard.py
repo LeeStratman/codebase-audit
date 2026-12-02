@@ -75,8 +75,8 @@ def row(s):
         fmt(w.get("commits")),
         fmt(w.get("bus_factor_lines")),
         fmt(max((v["commits_not_in_audited_ref"] for v in (get(r.get("git_health", {}), "unreleased") or {}).values()), default=None)),
-        fmt(get(r.get("web", {}), "performance")),
-        fmt(get(r.get("web", {}), "accessibility")),
+        fmt(get(r.get("web", {}), "performance")) + (" (local)" if get(r.get("web", {}), "source") == "local" else ""),
+        fmt(get(r.get("web", {}), "accessibility")) + (" (local)" if get(r.get("web", {}), "source") == "local" else ""),
         fmt(get(r.get("a11y", {}), "critical_serious")),
     ]
 
@@ -89,7 +89,7 @@ def main():
     headers = ["Target", "Tier", "Code as of", "SLOC", "Mean CCN", "CCN>10", "Dup", "PHPCS err/KLOC (excl. formatting)", "PHPCS err/KLOC (all)",
                "PHPStan L6/KLOC (excl. unresolved)", "MI", "Cycles", "Relative ACD", "Boundary breaks", "Semgrep", "Log/debug risks", "Secrets", "Web-reachable (high)", "npm prod crit/high", "Copied libs w/ advisories",
                "Test:prod", "Commits 12mo", "Bus factor", "Unreleased commits",
-               "Lighthouse perf (live)", "Lighthouse a11y (live)", "a11y crawl crit+serious"]
+               "Lighthouse perf", "Lighthouse a11y", "a11y crawl crit+serious"]
     lines = ["# Code quality scorecard\n",
              "Latest run per target. Per-KLOC figures use non-blank lines of the language measured. "
              "`—` means the check doesn't apply (no PHP, no lockfile, not in git) or was skipped; "

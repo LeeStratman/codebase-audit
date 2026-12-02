@@ -11,6 +11,7 @@ __pycache__/
 /tools/js-lint/node_modules/
 /tools/lighthouse/node_modules/
 /tools/a11y/node_modules/
+/tools/playground/node_modules/
 # Names contributors and their addresses; config/mailmap.example shows the format.
 /config/mailmap
 # Your own setup: which repositories to audit and how. Each has an example
@@ -21,6 +22,8 @@ __pycache__/
 !/config/architecture/example.json
 /config/contributors.local.json
 /config/gitleaks.local.toml
+/config/serve/*
+!/config/serve/example.blueprint.json
 # AI working notes for this machine's projects.
 /.lattice/
 /tools/application-viewer/.lattice/
