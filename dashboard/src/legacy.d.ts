@@ -47,9 +47,19 @@ declare global {
   function gpaLetter(gpa: number | null): LegacyGrade | '—';
   const Trend: { points(t: Target): LegacyTrendPoint[]; summary(t: Target): LegacyTrendSummary };
   const Kit: { explain(id: string): LegacyExplanation | null };
+  function step(s: Summary, name: string): Summary | undefined;
+
+  // A contributor's grades on the code they own in one repository (app.js).
+  type LegacyPersonMeasure = {
+    label: string; value: number | null | undefined; base: number; enough: boolean; pts: number | null;
+    fmt: (v: number) => string; person: { unit?: string };
+  };
+  type LegacyPersonCategory = { id: string; label: string; letter: LegacyGrade | '—'; pts: number | null; cappedBy: string | null; measures: LegacyPersonMeasure[] };
+  const LETTERS: LegacyGrade[];
+  function codeLines(counts: Summary): number;
+  function personReportCard(counts: Summary, s: Summary): { cats: LegacyPersonCategory[]; gpa: number | null; overall: LegacyGrade | '—' };
 
   const RepoView: LegacyView & { categoryRoute(repo: string, categoryId: string): Route };
-  const TeamView: LegacyView;
   const ReferenceView: LegacyView;
 
   interface Window {

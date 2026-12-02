@@ -1,5 +1,5 @@
-// UI kit: the shared pieces every view draws numbers with, so grades, tiles,
-// charts and findings look and explain themselves the same way everywhere.
+// UI kit: the shared pieces every view draws numbers with, so grades, tiles
+// and findings look and explain themselves the same way everywhere.
 // Each function returns an HTML string; the explainer popover is wired once.
 // Uses app.js helpers (esc, num, table, METRICS, CATEGORIES, COLUMN_TIPS) at
 // render time.
@@ -144,87 +144,6 @@ const Kit = (() => {
     </div>`;
   }
 
-  // ---- chart with table -----------------------------------------------------
-
-  const niceMax = (v) => {
-    if (!(v > 0)) return 1;
-    const p = 10 ** Math.floor(Math.log10(v));
-    return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= v);
-  };
-  const fmtTick = (v) => num(v, v < 10 && v % 1 ? 1 : 0);
-
-  function horizontalBars(spec) {
-    const pts = spec.series[0].points;
-    const W = 560, rowH = 28, L = 170, R = 56, T = 4;
-    const H = T + pts.length * rowH + 4;
-    const max = niceMax(Math.max(...pts.map((p) => p.y || 0)));
-    const x = (v) => L + (W - L - R) * (v / max);
-    return `<svg viewBox="0 0 ${W} ${H}" role="img">
-      ${pts.map((p, i) => {
-        const y = T + i * rowH;
-        return `<g><title>${esc(p.x)}: ${num(p.y)}${spec.unit ? ` ${esc(spec.unit)}` : ''}</title>
-          <text x="${L - 8}" y="${y + rowH / 2 + 4}" class="k-cat" text-anchor="end">${esc(p.x)}</text>
-          <rect x="${L}" y="${y + 6}" width="${Math.max(0, x(p.y || 0) - L)}" height="${rowH - 12}" rx="3" class="k-s0"/>
-          <text x="${x(p.y || 0) + 6}" y="${y + rowH / 2 + 4}" class="k-val">${num(p.y)}</text></g>`;
-      }).join('')}
-    </svg>`;
-  }
-
-  function chartSvg(spec) {
-    const xs = [...new Set(spec.series.flatMap((s) => s.points.map((p) => String(p.x))))];
-    if (!xs.length) return '<p class="note">No data yet.</p>';
-    if (spec.kind === 'bar' && spec.series.length === 1 && xs.some((x) => x.length > 8)) return horizontalBars(spec);
-    const val = (s, x) => s.points.find((p) => String(p.x) === x)?.y ?? null;
-    const W = 560, H = 210, L = 40, R = 10, T = 10, B = 28;
-    const stacked = spec.kind === 'stacked-bar';
-    const tops = xs.map((x) => (stacked ? spec.series.reduce((a, s) => a + (val(s, x) || 0), 0) : Math.max(...spec.series.map((s) => val(s, x) || 0))));
-    const max = niceMax(Math.max(...tops));
-    const bw = (W - L - R) / xs.length;
-    const cx = (i) => L + bw * (i + 0.5);
-    const y = (v) => T + (H - T - B) * (1 - v / max);
-    const grid = [0, max / 2, max].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="k-grid"/><text x="${L - 6}" y="${y(v) + 4}" class="k-axis" text-anchor="end">${fmtTick(v)}</text>`).join('');
-    const every = Math.ceil(xs.length / 8);
-    const labels = xs.map((x, i) => ((xs.length - 1 - i) % every === 0 ? `<text x="${cx(i)}" y="${H - 8}" class="k-axis" text-anchor="middle">${esc(x)}</text>` : '')).join('');
-    let marks = '';
-    if (spec.kind === 'line') {
-      spec.series.forEach((s, k) => {
-        let d = '';
-        xs.forEach((x, i) => { const v = val(s, x); if (v == null) return; d += `${d && val(s, xs[i - 1]) != null ? 'L' : 'M'}${cx(i).toFixed(1)},${y(v).toFixed(1)}`; });
-        marks += `<path d="${d}" class="k-line k-s${k}"/>`;
-        marks += xs.map((x, i) => { const v = val(s, x); return v == null ? '' : `<circle cx="${cx(i)}" cy="${y(v)}" r="3.5" class="k-dot k-s${k}"><title>${esc(x)} · ${esc(s.name)}: ${num(v, 1)}</title></circle>`; }).join('');
-      });
-    } else {
-      const inner = bw * 0.7;
-      xs.forEach((x, i) => {
-        let base = 0;
-        spec.series.forEach((s, k) => {
-          const v = val(s, x) || 0;
-          const w = stacked ? inner : inner / spec.series.length;
-          const left = stacked ? cx(i) - inner / 2 : cx(i) - inner / 2 + k * w;
-          const top = stacked ? y(base + v) : y(v);
-          const h = stacked ? y(base) - y(base + v) : y(0) - y(v);
-          if (h > 0) marks += `<rect x="${left.toFixed(1)}" y="${top.toFixed(1)}" width="${Math.max(1, w - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="k-s${k}"><title>${esc(x)} · ${esc(s.name)}: ${num(v)}</title></rect>`;
-          if (stacked) base += v;
-        });
-      });
-    }
-    return `<svg viewBox="0 0 ${W} ${H}" role="img">${grid}${marks}${labels}</svg>`;
-  }
-
-  const cellOf = (v) => (v == null ? '—' : typeof v === 'number' ? num(v) : esc(v));
-
-  /** @param {{ title: string, explanation?: string, chart: ChartSpec, table: TableSpec }} c */
-  function chartTable(c) {
-    const legend = c.chart.series.length > 1
-      ? `<div class="k-legend">${c.chart.series.map((s, k) => `<span><i class="k-sw k-s${k}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
-    return `<section class="card chart-card"><h2>${esc(c.title)}</h2>
-      ${c.explanation ? `<p class="cmp-explain">${esc(c.explanation)}</p>` : ''}
-      ${legend}
-      <div class="kchart" aria-label="${esc(c.title)}">${chartSvg(c.chart)}</div>
-      <details><summary class="note">Table view</summary>${table(c.table.columns, c.table.rows.map((r) => r.map(cellOf)))}</details>
-    </section>`;
-  }
-
   // ---- findings list --------------------------------------------------------
 
   const SEVERITY = {
@@ -275,5 +194,5 @@ const Kit = (() => {
     </nav>`;
   }
 
-  return { gradeChip, metricTile, chartTable, findingsList, sectionIndex, explain };
+  return { gradeChip, metricTile, findingsList, sectionIndex, explain };
 })();

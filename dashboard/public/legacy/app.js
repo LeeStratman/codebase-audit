@@ -265,7 +265,6 @@ const gradeBadge = (l, title = '') => `<span class="grade ${gradeCls(l)}" title=
 const target = (m) => `${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[0])}`;
 
 
-
 function repoReportCard(s) {
   const rc = reportCard(s);
   return `<section class="card wide rc-card"><h2>Report card ${gradeBadge(rc.overall)} <span class="note">${rc.gpa == null ? '' : `GPA ${rc.gpa.toFixed(2)} of 4`}</span></h2>
@@ -325,7 +324,6 @@ function initTips() {
 
 let DATA = null;
 let CONTRIB = null;
-
 
 
 // ---- overview --------------------------------------------------------------
@@ -783,259 +781,9 @@ function gitCard(r) {
     ${r.notes ? `<p class="note">${esc(r.notes)}</p>` : ''}`;
 }
 
-// ---- contributors ------------------------------------------------------------
-// Each person's numbers appear on their own page, drawn against an anonymous
-// team band. Side by side, by request: code contribution here, and every
-// measure on the Compare page (compare.js). Former team members are combined.
-
-function teamPage() {
-  const t = CONTRIB.team;
-  const s = CONTRIB.scope;
-  const bugs = t.production_bugs || {};
-  const counted = Object.entries(bugs).filter(([k]) => !k.includes('not counted')).reduce((a, [, v]) => a + v, 0);
-  const latestYear = Math.max(...t.tracked_work.map((r) => Number(r.year)));
-  const tracked = t.tracked_work.filter((r) => Number(r.year) === latestYear && r.feature_changes >= 3)
-    .sort((a, b) => a.pct - b.pct);
-  const recentQ = t.defects_and_changes_by_quarter.slice(-12);
-  const without = Object.entries(t.people_without_profiles || {}).map(([k, v]) => `${v} ${k}`).join(', ');
-  const bugClasses = Object.entries(bugs).sort((a, b) => b[1] - a[1]);
-  return `
-    <p class="sub">${num(s.targets.length)} repositories since ${esc(s.first_commit)} · ${num(s.jira_issues)} Jira issues (${esc(s.jira_projects.join(', '))}) · generated ${esc(new Date(CONTRIB.generated).toLocaleString())}</p>
-    <div class="tiles">
-      ${tile('Production bugs counted', num(counted), 'confirmed + likely + triaged, all systems')}
-      ${tile('Fixed in these repositories', num(s.szz['with a linked fix']), 'a commit or branch carries the bug’s key')}
-      ${tile('Attributed to a change', num(s.szz.attributed), 'SZZ found the introducing commit')}
-      ${tile('No fix found here', num(s.szz['no linked fix (suggestions made)']), 'another system, or the fix had no Jira key', 'warn')}
-      <a class="tile-link" href="#/bugs?source=triage">${tile('Candidates to triage', num(CONTRIB.triage.candidates.length), 'review them in Bugs →', CONTRIB.triage.candidates.length ? 'warn' : 'good')}</a>
-    </div>
-    <div class="grid">
-      <section class="card"><h2>Profiles</h2>
-        <div class="people">${CONTRIB.people.map((p) => `<a href="#/team/person/${encodeURIComponent(p.name)}">${esc(p.name)}</a>`).join('') || '<span class="note">No active contributors.</span>'}</div>
-        ${without ? `<p class="note">No profile (team figures only): ${esc(without)}. Override in data/people.json.</p>` : ''}
-        <p class="note">Or see every current contributor <a href="#/team/compare">side by side</a>.</p>
-      </section>
-      ${Kit.chartTable({
-        title: 'Production bugs by class',
-        explanation: 'Confirmed and likely bugs count toward defect figures; candidates wait for a decision in Bugs.',
-        chart: { kind: 'bar', series: [{ name: 'Issues', points: bugClasses.map(([k, v]) => ({ x: k, y: v })) }] },
-        table: { columns: ['Class', 'Issues'], rows: bugClasses.map(([k, v]) => [k, v]) },
-      })}
-      ${Kit.chartTable({
-        title: 'Defects introduced per 100 changes, by quarter',
-        explanation: 'By the quarter the defect was introduced. Recent quarters rise as bugs are found later.',
-        chart: { kind: 'line', unit: 'per 100 changes', series: [{ name: 'Defects per 100 changes', points: recentQ.map((q) => ({ x: q.quarter, y: q.changes ? Math.round(1000 * q.defects_introduced / q.changes) / 10 : null })) }] },
-        table: { columns: ['Quarter', 'Changes', 'Defects introduced', 'Per 100 changes'], rows: recentQ.slice().reverse().map((q) => [q.quarter, q.changes, Math.round(10 * q.defects_introduced) / 10, q.changes ? Math.round(1000 * q.defects_introduced / q.changes) / 10 : null]) },
-      })}
-      <section class="card"><h2>Tracked work, ${latestYear}</h2>
-        ${table(['Repository', 'Changes', 'With Jira key', 'Share'], tracked.map((r) => [esc(r.target), num(r.feature_changes), num(r.with_jira_key), `<span class="badge ${r.pct >= 80 ? 'good' : r.pct >= 50 ? 'warn' : 'bad'}">${pct(r.pct)}</span>`]))}
-        <p class="note">Feature-sized changes (20+ lines) with a Jira key in a commit or branch. Repositories with 3+ changes.</p>
-      </section>
-      ${teamQualityCard(t)}
-      ${codeCard(t.code_contribution)}
-      <section class="card wide"><h2>How these are measured</h2><ul>${CONTRIB.notes.map((n) => `<li class="note">${esc(n)}</li>`).join('')}</ul></section>
-    </div>`;
-}
-
-
-// ---- person vs team range strip: one value against the team's middle half
-function strip(label, value, band, opts = {}) {
-  if (value == null) return `<div class="strip"><div class="strip-label">${esc(label)}</div><div class="note">Not enough code to rate.</div></div>`;
-  const vals = [value, band?.p75 ?? 0].filter((v) => v != null);
-  const max = Math.max(...vals, band ? band.p75 * 1.25 : 0, value * 1.1) || 1;
-  const x = (v) => `${Math.min(100, 100 * v / max)}%`;
-  const tip = band ? `${esc(opts.who || 'This person')}: ${num(value, 2)} · team median ${num(band.median, 2)} · middle half ${num(band.p25, 2)}–${num(band.p75, 2)} (${band.n} people)` : `${num(value, 2)} (no team band: fewer than 3 people)`;
-  return `<div class="strip" title="${tip}">
-    <div class="strip-label">${esc(label)} <b>${num(value, 2)}</b>${band ? ` <span class="note">team median ${num(band.median, 2)}</span>` : ''}</div>
-    <div class="strip-track">${band ? `<span class="strip-band" style="left:${x(band.p25)};width:calc(${x(band.p75)} - ${x(band.p25)})"></span><span class="strip-med" style="left:${x(band.median)}"></span>` : ''}<span class="strip-dot" style="left:${x(value)}"></span></div>
-    <div class="note strip-hint">${opts.hint || ''}</div>
-  </div>`;
-}
-
-function qualitySection(p) {
-  const q = p.quality;
-  if (!q) return '';
-  const qb = CONTRIB.team.quality_bands || { current: {}, delta: {} };
-  const w = CONTRIB.team.quality_weights || {};
-  const tierName = { correctness_security: 'Correctness & security', maintainability: 'Maintainability', conventions: 'Conventions' };
-  const c = q.current, d = q.delta;
-  return `
-      <section class="card wide"><h2>Code quality</h2>
-        <div class="legend"><span><i class="sw me"></i>${esc(p.name)}</span><span><i class="sw med"></i>Team median</span><span><i class="sw band"></i>Middle half of the team</span></div>
-        <div class="strips">
-          ${strip('Findings in code they wrote, per 1,000 lines', c.rated ? c.per_1k.total : null, qb.current.total, { who: p.name, hint: `Lower is better. Weighted findings in the ${num(c.lines)} lines of PHP/JS they have in production.` })}
-          ${strip('Findings added per 1,000 lines changed', d.rated ? d.added_per_1k : null, qb.delta.added_per_1k, { who: p.name, hint: `Lower is better. ${num(d.changes)} changes measured, last ${'24'} months.` })}
-          ${strip('Findings removed per 1,000 lines changed', d.rated ? d.removed_per_1k : null, qb.delta.removed_per_1k, { who: p.name, hint: 'Higher is better: cleaning up code as they go. Deleted files count under retired.' })}
-          ${strip('Findings retired by deleting files, per 1,000 lines changed', d.rated ? d.retired_per_1k : null, qb.delta.retired_per_1k, { who: p.name, hint: 'Findings in files their changes deleted, such as a retired feature.' })}
-        </div>
-        <div class="grid inner">
-          <div><h3>By tier (current, per 1,000 lines)</h3>
-            ${table(['Tier', 'Weight', p.name, 'Team median'], Object.keys(tierName).map((t) => [tierName[t], num(w[t]), c.rated ? num(c.per_1k[t], 2) : '—', qb.current[t] ? num(qb.current[t].median, 2) : '—']))}
-          </div>
-          <div><h3>Per change</h3>
-            ${table(['Measure', 'Weighted findings'], [['Added', num(d.added, 1)], ['Removed', num(d.removed, 1)], ['Retired (files deleted)', num(d.retired ?? 0, 1)], ['Net per 1,000 lines changed', d.net_per_1k == null ? '—' : num(d.net_per_1k, 2)]])}
-          </div>
-        </div>
-        <details><summary class="note">Changes that added the most findings, and that removed the most</summary>
-          ${table(['Repository', 'Date', 'Change', 'Added', 'Removed', 'Retired'], [...d.worst, ...d.best].map((x) => [esc(x.repo), esc(x.date), esc(x.label), num(x.added, 1), num(x.removed, 1), num(x.retired ?? 0, 1)]), { text: [2], wrap: [2], empty: 'No changes with findings.' })}
-        </details>
-        <details><summary class="note">Heaviest findings in code they wrote (to check or dispute)</summary>
-          ${table(['Location', 'Tool', 'Rule', 'Tier', 'Their share'], c.examples.map((x) => [`<span class="mono">${esc(x.repo)}/${esc(x.path)}:${x.line}</span>`, esc(x.tool), `<span class="mono">${esc(x.rule)}</span>`, esc(tierName[x.tier] || x.tier), pct(Math.round(100 * x.share))]), { text: [0, 2], wrap: [0, 2], empty: 'None.' })}
-        </details>
-        <p class="note">From the audit's tools: PHPCS, PHPStan (level 6, unresolved symbols ignored), semgrep, ESLint, lizard complexity (over ${'15'}) and long functions (over 80 lines), and duplication. Weights: correctness & security ${num(w.correctness_security)}, maintainability ${num(w.maintainability)}, conventions ${num(w.conventions)}; formatting, doc comments and line length 0. ESLint uses the audit's neutral rule set. The per-change run sees only the files a change touched, so PHPStan's “not found” errors there are left out as missing context. PHPStan errors that vanish because a change made the code unreachable (a redirect and die() at the top of a page, say) don't count as removed. Findings in files a change deleted count as retired, not removed.</p>
-      </section>`;
-}
-
-function teamQualityCard(t) {
-  const qb = t.quality_bands;
-  if (!qb) return '';
-  const row = (label, b) => [label, b ? num(b.median, 2) : '—', b ? `${num(b.p25, 2)}–${num(b.p75, 2)}` : '—', b ? num(b.n) : '—'];
-  return `<section class="card"><h2>Code quality, team</h2>
-    ${table(['Weighted findings', 'Median', 'Middle half', 'People'], [
-      row('In code people wrote, per 1,000 lines', qb.current.total),
-      row('Added per 1,000 lines changed', qb.delta.added_per_1k),
-      row('Removed per 1,000 lines changed', qb.delta.removed_per_1k),
-      row('Retired by deleting files, per 1,000 lines changed', qb.delta.retired_per_1k)])}
-    <p class="note">The band each profile is drawn against. Everyone with ${'2,000'}+ lines in production, or 10+ measured changes, former colleagues included. No names.</p>
-  </section>`;
-}
-
-function codeCard(cc) {
-  if (!cc || !cc.rows.length) return '';
-  const max = Math.max(...cc.rows.map((r) => r.share_of_production_pct || 0)) || 1;
-  const bar = (v, former) => `<span class="hbar"><i class="${former ? 'former' : ''}" style="width:${100 * (v || 0) / max}%"></i></span>`;
-  return `<section class="card wide"><h2>Code contribution</h2>
-    ${table(['Contributor', 'Lines in production today', 'Share', '', 'Lines added (all time)', 'Share', 'Main repositories'], cc.rows.map((r) => {
-      const former = r.people != null;
-      const name = former ? `${esc(r.name)} <span class="note">(${num(r.people)} people)</span>` : `<a href="#/team/person/${encodeURIComponent(r.name)}">${esc(r.name)}</a>`;
-      return [name, num(r.lines_in_production), pct(r.share_of_production_pct), bar(r.share_of_production_pct, former), num(r.lines_added), pct(r.share_of_added_pct), r.top_repos.slice(0, 3).map((x) => esc(x.repo)).join(', ')];
-    }), { text: [6], wrap: [6] })}
-    <p class="note">In production today: ${num(cc.lines_in_production)} non-blank lines of code credited by blame to the last substantive change; whitespace-only, formatting, merge and bulk-import commits are skipped, and ${num(cc.imported_or_generated_lines)} lines from imports and first commits are credited to no one. Lines added: every other commit, vendor and build paths excluded. Volume says nothing about difficulty or quality: read it next to defects and issues resolved. Former team members are combined.</p>
-  </section>`;
-}
-
-function personPage(p) {
-  const rate = p.production_defect_rate_per_100_changes;
-  const quarters = p.by_quarter.slice().reverse();
-  const bands = CONTRIB.team.bands || {};
-  const code = p.code;
-  const features = (p.features || []).map((g) => `<details class="epic"><summary><b>${g.epic ? `${esc(g.epic_summary || g.epic)} <span class="mono note">${esc(g.epic)}</span>` : 'No epic'}</b> <span class="note">${num(g.count)} issue${g.count === 1 ? '' : 's'} · latest ${esc(g.latest || '—')}</span></summary>
-    <ul>${g.issues.map((i) => `<li><span class="mono">${esc(i.key)}</span> ${esc(i.summary)} <span class="note">${esc(i.type)} · ${esc(i.resolved || '')}</span></li>`).join('')}${g.count > g.issues.length ? `<li class="note">and ${num(g.count - g.issues.length)} more</li>` : ''}</ul></details>`).join('');
-  return `
-    <div class="callout">Private to ${esc(p.name)} and their manager. Every attribution can be disputed: bug attribution is an estimate, and a fix often lands in code someone else last touched.</div>
-    <div class="tiles">
-      ${tile('Changes', num(p.changes), 'merged feature branches + days of direct commits')}
-      ${tile('Production defects attributed', num(p.production_defects_attributed, 2), 'shared bugs split by lines')}
-      ${tile('Defects per 100 changes', rate == null ? '—' : num(rate, 1), 'context matters: risky code yields more')}
-      ${tile('Issues resolved (weighted)', num(p.issues_resolved_weighted, 1), 'severity 3/2/1, split across contributors')}
-      ${tile('Production bugs fixed', num(p.production_bugs_fixed), `${num(p.production_bugs_fixed_in_others_code)} in code others wrote`, 'good')}
-    </div>
-    <div class="grid">
-      <section class="card"><h2>Knowledge areas</h2>
-        ${table(['Area', 'Share of changes', 'Lines changed'], p.knowledge_areas.map((a) => [`<span class="mono">${esc(a.area)}</span>`, pct(a.share_pct), num(a.lines)]), { empty: 'No area where this person made 40% or more of the changes in the last 24 months.' })}
-        <p class="note">Where this person is a go-to: 40% or more of the changed lines in a folder over the last 24 months.</p>
-      </section>
-      ${bandChart('resolved', 'Issues resolved per quarter (weighted)', p.by_quarter.map((q) => ({ quarter: q.quarter, value: q.issues_resolved_weighted })), bands.issues_resolved_weighted || [], { who: p.name, note: `Team band: everyone active that quarter, former colleagues included; quarters with fewer than ${CONTRIB.team.band_min_people} active people have none.` })}
-      ${bandChart('defects', 'Production defects per 100 changes (rolling 4 quarters)', p.by_quarter.map((q) => ({ quarter: q.quarter, value: q.defects_per_100_changes_4q })), bands.defects_per_100_changes_4q || [], { who: p.name, digits: 1, note: 'Lower is better. Rolling four quarters, by when the defect was introduced; recent quarters rise as bugs are found later.' })}
-      ${code ? `<section class="card"><h2>Code contribution</h2>
-        ${table(['Measure', 'Lines', 'Share of team'], [['In production today', num(code.lines_in_production), pct(code.share_of_production_pct)], ['Added, all time', num(code.lines_added), pct(code.share_of_added_pct)]])}
-        ${table(['Repository', 'Lines in production'], code.top_repos.map((r) => [esc(r.repo), num(r.lines)]))}
-        <p class="note">Whitespace, formatting, merge and bulk-import commits excluded. Volume, not quality.</p>
-      </section>` : ''}
-      <section class="card"><h2>By quarter</h2>
-        ${table(['Quarter', 'Changes', 'Defects introduced', 'Issues resolved (weighted)'], quarters.map((q) => [esc(q.quarter), num(q.changes), num(q.defects_introduced, 2), num(q.issues_resolved_weighted, 1)]))}
-      </section>
-      ${personGradesSection(p)}
-      ${reportCardSection(p)}
-      ${qualitySection(p)}
-      ${contributionsSection(p)}
-      <section class="card wide"><h2>Work delivered, by epic</h2>
-        ${features || '<p class="note">No completed Jira issues linked to this person’s commits.</p>'}
-        <p class="note">Completed Jira issues whose key appears in this person’s commits or branches, grouped under their epic.</p>
-      </section>
-      <section class="card wide"><h2>Production defects traced to this person’s changes (${num((p.defects || []).length)})</h2>
-        ${table(['Bug', 'Summary', 'Shipped in', 'Reported', 'Share', 'Fixed by', 'Traced to'], (p.defects || []).map((d) => [`<span class="mono">${esc(d.key)}</span>`, esc(d.summary), shippedIn(d.shipped_in), esc(d.reported), num(d.share, 2), d.fixed_by.map(esc).join('<br>'), d.traced_to.map((c) => `<span class="mono">${esc(c.repo)} ${esc(c.sha)}</span> ${esc(c.date)}<br>${esc(c.subject)}`).join('<br>')]), { text: [1, 5, 6], wrap: [1, 5, 6], empty: 'None attributed.' })}
-        <p class="note">To dispute one, check the traced commit against the fix. If the fix was wrong to blame, mark the bug in data/triage.json.</p>
-      </section>
-    </div>`;
-}
-
-
-// ---- person vs team band chart ---------------------------------------------
-// The person's line (series blue) over the team's middle half (gray band) and
-// median (gray line). The band is anonymous: no other person is drawn or named.
-
-function bandChart(id, title, series, band, opts = {}) {
-  const qs = [...new Set([...series.map((d) => d.quarter), ...band.map((d) => d.quarter)])].sort().slice(-12);
-  const pts = new Map(series.map((d) => [d.quarter, d.value]));
-  const bmap = new Map(band.map((d) => [d.quarter, d]));
-  const vals = qs.flatMap((q) => [pts.get(q), bmap.get(q)?.p75]).filter((v) => v != null);
-  if (!qs.length || !vals.length) return `<section class="card"><h2>${esc(title)}</h2><p class="note">Not enough data yet.</p></section>`;
-  const W = 520, H = 200, L = 40, R = 26, T = 12, B = 28;
-  const max = Math.max(...vals) * 1.1 || 1;
-  const x = (i) => L + (qs.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (qs.length - 1));
-  const y = (v) => T + (H - T - B) * (1 - v / max);
-  const ticks = [0, max / 2, max].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" class="axis" text-anchor="end">${num(v, v < 10 ? 1 : 0)}</text>`).join('');
-  const segs = (get) => {
-    const out = []; let cur = [];
-    qs.forEach((q, i) => { const v = get(q); if (v == null) { if (cur.length) out.push(cur); cur = []; } else cur.push([x(i), y(v)]); });
-    if (cur.length) out.push(cur);
-    return out;
-  };
-  const bandPaths = segs((q) => bmap.get(q)?.p75).map((top, k) => {
-    const idx = top.map(([px]) => qs.findIndex((_, i) => x(i) === px));
-    const bottom = idx.map((i) => [x(i), y(bmap.get(qs[i]).p25)]).reverse();
-    return `<path class="band" d="M${top.concat(bottom).map((p) => p.join(',')).join('L')}Z"/>`;
-  }).join('');
-  const line = (get, cls) => segs(get).map((sg) => sg.length > 1 ? `<path class="${cls}" d="M${sg.map((p) => p.join(',')).join('L')}"/>` : '').join('');
-  const dots = qs.map((q, i) => pts.get(q) == null ? '' : `<circle class="pt" cx="${x(i)}" cy="${y(pts.get(q))}" r="4"/>`).join('');
-  const labels = qs.map((q, i) => ((qs.length - 1 - i) % Math.ceil(qs.length / 6) === 0) ? `<text x="${x(i)}" y="${H - 8}" class="axis" text-anchor="middle">${esc(q)}</text>` : '').join('');
-  const hits = qs.map((q, i) => `<rect class="hit" x="${x(i) - (W - L - R) / qs.length / 2}" y="${T}" width="${(W - L - R) / qs.length}" height="${H - T - B}" data-i="${i}"/>`).join('');
-  const rows = qs.map((q) => { const b = bmap.get(q); return [esc(q), pts.get(q) == null ? '—' : num(pts.get(q), opts.digits ?? 1), b ? num(b.median, opts.digits ?? 1) : '—', b ? `${num(b.p25, opts.digits ?? 1)}–${num(b.p75, opts.digits ?? 1)}` : '—']; });
-  CHARTS[id] = { qs, rows };
-  return `<section class="card chart-card"><h2>${esc(title)}</h2>
-    <div class="legend"><span><i class="sw me"></i>${esc(opts.who || 'This person')}</span><span><i class="sw med"></i>Team median</span><span><i class="sw band"></i>Middle half of the team</span></div>
-    <div class="chart" data-chart="${id}">
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${ticks}${bandPaths}${line((q) => bmap.get(q)?.median, 'median')}${line((q) => pts.get(q), 'me')}${dots}${labels}<line class="cross" y1="${T}" y2="${H - B}" x1="-10" x2="-10"/>${hits}</svg>
-      <div class="tip" hidden></div>
-    </div>
-    ${opts.note ? `<p class="note">${opts.note}</p>` : ''}
-    <details><summary class="note">Table view</summary>${table(['Quarter', opts.who || 'This person', 'Team median', 'Middle half'], rows.slice().reverse())}</details>
-  </section>`;
-}
-
-const CHARTS = {};
-
-function wireCharts() {
-  document.querySelectorAll('.chart').forEach((el) => {
-    const c = CHARTS[el.dataset.chart];
-    const tip = el.querySelector('.tip');
-    const cross = el.querySelector('.cross');
-    el.querySelectorAll('.hit').forEach((h) => {
-      h.addEventListener('mouseenter', () => {
-        const i = Number(h.dataset.i);
-        const r = c.rows[i];
-        const cx = Number(h.getAttribute('x')) + Number(h.getAttribute('width')) / 2;
-        cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
-        tip.innerHTML = `<b>${r[0]}</b><div><i class="sw me"></i>${r[1]}</div><div><i class="sw med"></i>median ${r[2]}</div><div><i class="sw band"></i>middle half ${r[3]}</div>`;
-        tip.hidden = false;
-        const box = el.getBoundingClientRect();
-        const px = cx / 520 * box.width;
-        tip.style.left = `${Math.min(px + 10, box.width - 150)}px`;
-      });
-    });
-    el.addEventListener('mouseleave', () => { tip.hidden = true; cross.setAttribute('x1', -10); cross.setAttribute('x2', -10); });
-  });
-}
-
-
-
-
 // ---- releases ----------------------------------------------------------------
 // A release is a day of changes landing on a repository's production branch.
-
-const shippedIn = (r) => (r ? `<span class="mono">${esc(r.repo)}</span><br>${esc(r.date)}${r.rfc ? `<br><span class="note">${esc(r.rfc)}</span>` : ''}` : '<span class="note">—</span>');
-const failBadge = (v) => (v == null ? '—' : `<span class="badge ${v === 0 ? 'good' : v <= 15 ? 'warn' : 'bad'}">${pct(v)}</span>`);
-const relView = { repo: '', failedOnly: false };
+// The Team view's Delivery tab is in src/views/team/; this is the Repo People tab's.
 
 function releaseDefects(r) {
   if (!r.defects.length) return '<span class="note">None traced</span>';
@@ -1048,97 +796,10 @@ function releaseTable(list) {
     { text: [2, 5], wrap: [2, 5], empty: 'No releases match.' });
 }
 
-function restoreCell(r) {
-  if (r.median_restore_days != null) return `${num(r.median_restore_days)} <span class="note">(${num(r.restores_12m)})</span>`;
-  if (r.median_restore_days_all_time != null) return `<span class="note">${num(r.median_restore_days_all_time)} (${num(r.restores_all_time)}, all time)</span>`;
-  return '—';
-}
-
 const days = (v) => (v == null ? '—' : `${num(v)} ${v === 1 ? 'day' : 'days'}`);
 
-// The four DORA keys, measured from git history and Jira (see the notes on each).
-function doraPanel(R, allTime) {
-  const D = R.dora;
-  if (!D) return '';
-  const cfrAll = allTime.n ? Math.round(1000 * allTime.f / allTime.n) / 10 : null;
-  return `
-    <section class="card wide dora"><h2>DORA metrics <span class="note">last ${num(D.window_months)} months, all repositories</span></h2>
-      <div class="tiles">
-        ${tile('Deployment frequency', `${num(D.deployment_frequency_per_month, 1)} / month`, `${num(D.deployments)} releases across ${num(D.active_repos)} repositories`)}
-        ${tile('Lead time for changes', days(D.lead_time_days), 'median release, commit to production')}
-        ${tile('Change failure rate', D.change_failure_pct == null ? '—' : pct(D.change_failure_pct), `${num(D.failed_deployments)} of ${num(D.deployments)} · all time ${cfrAll == null ? '—' : pct(cfrAll)}`, D.failed_deployments ? 'warn' : '')}
-        ${tile('Time to restore', D.time_to_restore_days != null ? days(D.time_to_restore_days) : D.time_to_restore_days_all_time != null ? `<span class="note-value">${days(D.time_to_restore_days_all_time)}</span>` : '—',
-          D.restores ? `median of ${num(D.restores)} fixes` : `no traced fix in ${num(D.window_months)} months · all time, ${num(D.restores_all_time)} fixes`)}
-      </div>
-      <p class="note">Deployments are release days on each production branch (git first-parent history), not deploy events. Change failure rate and time to restore count only production bugs SZZ can trace to code, so both rest on a small sample. Time to restore runs from the Jira report to the release that shipped the fix.</p>
-    </section>`;
-}
 
-function releasesPage() {
-  const R = CONTRIB.releases;
-  if (!R) return '<h1>No release data yet</h1><p class="sub">Run <code>bin/contributors analyze</code>, then refresh.</p>';
-  const recent = R.summary.reduce((a, r) => ({ n: a.n + r.releases_12m, f: a.f + r.failed_12m }), { n: 0, f: 0 });
-  const allTime = R.summary.reduce((a, r) => ({ n: a.n + r.releases_all_time, f: a.f + r.failed_all_time }), { n: 0, f: 0 });
-  const leads = R.summary.map((r) => r.median_lead_time_days).filter((v) => v != null).sort((a, b) => a - b);
-  const list = R.list.filter((r) => (!relView.repo || r.repo === relView.repo) && (!relView.failedOnly || r.defects.length));
-  const repos = [...new Set(R.list.map((r) => r.repo))].sort();
-  setTimeout(bindReleases);
-  return `
-    <p class="sub">A release is a day of changes landing on a repository's production branch. Each production bug that SZZ traces to a commit is traced on to the release that first shipped it.</p>
-    <div class="callout">Change failure rates here are a floor. Only bugs whose fix carries a Jira key can be traced to code, and recent releases have had less time for bugs to surface.</div>
-    ${doraPanel(R, allTime)}
-    <div class="tiles">
-      ${tile('Releases, last 12 months', num(recent.n), `${num(R.summary.filter((r) => r.releases_12m).length)} repositories`)}
-      ${tile('Shipped a traced defect', num(recent.f), 'last 12 months', recent.f ? 'warn' : 'good')}
-      ${tile('Change failure rate, all time', allTime.n ? pct(Math.round(1000 * allTime.f / allTime.n) / 10) : '—', `${num(allTime.f)} of ${num(allTime.n)} releases`)}
-      ${tile('Median lead time', leads.length ? `${num(leads[Math.floor(leads.length / 2)])} days` : '—', 'commit to production, median repository')}
-    </div>
-    <div class="grid">
-      <section class="card wide"><h2>By repository</h2>
-        ${table(['Repository', 'Releases (12 mo)', 'Failed (12 mo)', 'Failure rate (12 mo)', 'Lead time (days)', 'Time to restore (days)', 'Last release', 'Failure rate, all time'],
-          R.summary.filter((r) => r.releases_all_time).sort((a, b) => b.releases_12m - a.releases_12m || b.releases_all_time - a.releases_all_time).map((r) => [
-            `<a href="#/repo/${encodeURIComponent(r.repo)}">${esc(r.repo)}</a>`, num(r.releases_12m), num(r.failed_12m), failBadge(r.change_failure_pct),
-            num(r.median_lead_time_days), restoreCell(r), esc(r.last_release || '—'),
-            `${failBadge(r.releases_all_time ? Math.round(1000 * r.failed_all_time / r.releases_all_time) / 10 : null)} <span class="note">${num(r.failed_all_time)} of ${num(r.releases_all_time)}</span>`]))}
-        <p class="note">Time to restore: median of the last 12 months, or all time in grey when no fix shipped in the last 12 months.</p>
-      </section>
-      ${R.dora ? `<section class="card wide"><h2>Time to restore</h2>
-        ${table(['Fix released', 'Repository', 'Bug', 'Reported', 'Days to restore'],
-          R.dora.restore_list.map((x) => [esc(x.fixed), `<a href="#/repo/${encodeURIComponent(x.repo)}">${esc(x.repo)}</a>`, `<span class="mono">${esc(x.key)}</span> ${esc(x.summary)}`, esc(x.reported), num(x.days)]),
-          { text: [2], wrap: [2], empty: 'No traced production bug has a released fix yet.' })}
-        <p class="note">Days from the Jira report to the first release on that repository that shipped the fix commit. Fixes released before the bug was reported are left out.</p>
-      </section>` : ''}
-      ${Kit.chartTable({
-        title: 'Releases by quarter',
-        explanation: 'Each bar is a quarter’s releases; the red part shipped a defect we could trace. Recent quarters look cleaner than they are: bugs surface months later.',
-        chart: { kind: 'stacked-bar', unit: 'releases', series: [
-          { name: 'Clean', points: R.by_quarter.slice(-12).map((q) => ({ x: q.quarter, y: q.releases - q.failed })) },
-          { name: 'Shipped a defect', points: R.by_quarter.slice(-12).map((q) => ({ x: q.quarter, y: q.failed })) }] },
-        table: { columns: ['Quarter', 'Releases', 'Shipped a defect', 'Failure rate'], rows: R.by_quarter.slice(-12).reverse().map((q) => [q.quarter, q.releases, q.failed, q.change_failure_pct == null ? null : `${q.change_failure_pct}%`]) },
-      })}
-      <section class="card wide"><h2>Release log</h2>
-        <div class="filters"><label>Repository <select id="rel-repo"><option value="">All</option>${repos.map((r) => `<option ${r === relView.repo ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
-          <label><input type="checkbox" id="rel-failed" ${relView.failedOnly ? 'checked' : ''}> Only releases that shipped a defect</label></div>
-        <div id="rel-table">${releaseTable(list)}</div>
-        <p class="note">The last 12 months, plus older releases that shipped a traced defect. People are named by share of the traced lines; former colleagues are combined. Lead time: median days from a release's commits to the release.</p>
-      </section>
-    </div>`;
-}
-
-function bindReleases() {
-  const sel = document.getElementById('rel-repo');
-  const chk = document.getElementById('rel-failed');
-  if (!sel) return;
-  const redraw = () => {
-    relView.repo = sel.value; relView.failedOnly = chk.checked;
-    const list = CONTRIB.releases.list.filter((r) => (!relView.repo || r.repo === relView.repo) && (!relView.failedOnly || r.defects.length));
-    document.getElementById('rel-table').innerHTML = releaseTable(list);
-  };
-  sel.addEventListener('change', redraw);
-  chk.addEventListener('change', redraw);
-}
-
-// ---- developer report card: positions against the anonymous team band, no letters
+// ---- positions against the anonymous team band, no letters
 
 const POSITION = {
   strength: ['good', 'Better than most of the team'],
@@ -1146,26 +807,6 @@ const POSITION = {
   growth: ['warn', 'Room to grow'],
 };
 
-function reportCardSection(p) {
-  const rc = p.report_card;
-  if (!rc) return '';
-  const fmt = (m) => (m.value == null ? '—' : PCT_MEASURES.includes(m.id) ? pct(m.value) : num(m.value, 2));
-  const rows = rc.measures.map((m) => {
-    const [cls, text] = POSITION[m.position] || ['na', m.value == null ? 'Not enough data' : 'Too few people to compare'];
-    const band = m.band ? `${fmt({ ...m, value: m.band.median })} <span class="note">(${fmt({ ...m, value: m.band.p25 })}–${fmt({ ...m, value: m.band.p75 })}, ${m.band.n} people)</span>` : '—';
-    return [esc(m.area), esc(m.label), `<b>${fmt(m)}</b>`, band, m.better === 'low' ? 'Lower' : 'Higher', `<span class="badge ${cls}">${esc(text)}</span>`];
-  });
-  const list = (xs, empty) => (xs.length ? `<ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="note">${empty}</p>`);
-  return `
-      <section class="card wide"><h2>Report card</h2>
-        <div class="grid inner">
-          <div><h3>Strengths</h3>${list(rc.strengths, 'None stand out from the team’s middle half.')}</div>
-          <div><h3>Growth areas</h3>${list(rc.growth_areas, 'None: every measure is in or better than the middle half.')}</div>
-        </div>
-        ${table(['Area', 'Measure', p.name, 'Team median (middle half)', 'Better', 'Position'], rows, { text: [1], wrap: [1] })}
-        <p class="note">Each measure is placed against the middle half of everyone with enough data, former colleagues included; no one else is named. A position is shown only when at least 5 people can be compared.${rc.tm_test_cases == null ? '' : ` ${num(rc.tm_test_cases)} completed Jira test cases name ${esc(p.name)} as assignee or reporter.`} No grades: this is evidence for a conversation.</p>
-      </section>`;
-}
 
 // ---- per-repository contributor section
 
@@ -1281,32 +922,6 @@ function repoGradesCard(target) {
       </section>`;
 }
 
-function personGradesSection(p) {
-  const repos = (p.grades?.repos || []).map((r) => {
-    const t = DATA?.targets?.find((x) => x.target === r.repo);
-    return t ? { ...r, rc: personReportCard(r.counts, latest(t)), lines: codeLines(r.counts) } : null;
-  }).filter((r) => r && (r.lines || r.counts.secrets));
-  if (!repos.length) return '';
-  const cats = repos[0].rc.cats;
-  // Across repositories: each category's points weighted by the person's lines in each repository.
-  const all = cats.map((c) => {
-    const parts = repos.map((r) => ({ pts: r.rc.cats.find((x) => x.id === c.id).pts, w: r.lines || 1 })).filter((x) => x.pts != null);
-    const w = parts.reduce((a, x) => a + x.w, 0);
-    const pts = w ? parts.reduce((a, x) => a + x.pts * x.w, 0) / w : null;
-    return { ...c, pts, letter: gpaLetter(pts), n: parts.length };
-  });
-  const scored = all.filter((c) => c.pts != null);
-  const gpa = scored.length ? scored.reduce((a, c) => a + c.pts, 0) / scored.length : null;
-  const rows = repos.map((r) => [`<a href="${esc(Router.format({ view: 'repo', repo: r.repo, tab: 'people' }))}">${esc(r.repo)}</a>`, num(r.lines), gpaCell(r.rc), ...r.rc.cats.map((c) => personGradeCell(c, `${p.name}, ${r.repo}`))]);
-  rows.unshift(['<b>All repositories</b>', num(repos.reduce((a, r) => a + r.lines, 0)), gpaCell({ gpa, overall: gpaLetter(gpa) }),
-    ...all.map((c) => (c.pts == null ? '<span class="note">—</span>' : `<span class="grade ${gradeCls(c.letter)} tip-target"${tipAttrs(`${p.name}: ${c.label}, all repositories`, `Weighted by their lines in each of the ${c.n} repositor${c.n === 1 ? 'y' : 'ies'} graded for it.`)}>${esc(c.letter)}</span>`))]);
-  return `
-      <section class="card wide"><h2>Grades on the code they wrote</h2>
-        <p class="card-lead">Each repository’s report card, rated on the code ${esc(p.name)} owns there today (git blame) and graded on that repository’s scales.</p>
-        ${table(['Repository', 'Their PHP/JS lines', 'Average', ...cats.map((c) => c.label)], rows)}
-        <p class="note">All repositories weights each repository’s grade by their lines there. Hover a grade for its measures. Blame credits whoever last changed a line in substance, so inherited code they edited heavily counts as theirs. ${PERSON_SPLIT_NOTE}</p>
-      </section>`;
-}
 
 // ---- per-repository contributor report card: positions, not grades
 
@@ -1345,84 +960,4 @@ function repoContributorCard(pr) {
         </details>
         <p class="note">Each measure counts only this person's work in this repository, and is placed against the middle half of every person-repository pair with enough data (former colleagues included, not shown). A dash means too little work here to measure. The last 12 months for rework, cleanup by others, tests and Jira keys; current code for findings; 24 months for per-change findings. Hover a heading for its definition. Positions, not grades: read it alongside the work itself.</p>
       </section>`;
-}
-
-
-// ---- contribution reviews: each change, its quality and the work it left for others
-
-const FLAG_CLASS = { bad: 'bad', warn: 'warn', good: 'good', info: 'info' };
-const CONTRIB_FILTERS = [
-  ['all', 'All'],
-  ['flagged', 'Needs a look'],
-  ['cleanup', 'Cleaned up by others'],
-  ['good', 'Clean'],
-];
-
-function contributionMatches(c, f) {
-  if (f === 'flagged') return c.flags.some((x) => x.level === 'bad' || x.level === 'warn');
-  if (f === 'cleanup') return c.cleanup.lines > 0;
-  if (f === 'good') return c.flags.some((x) => x.level === 'good') && !c.flags.some((x) => x.level === 'bad' || x.level === 'warn');
-  return true;
-}
-
-function contributionRow(c, i) {
-  const cl = c.cleanup;
-  const flags = c.flags.map((f) => `<span class="badge ${FLAG_CLASS[f.level]}">${esc(f.text)}</span>`).join(' ');
-  const findings = c.findings
-    ? `+${num(c.findings.added, 1)} / −${num(c.findings.removed, 1)}`
-    : '<span class="note">not measured</span>';
-  const cleanupCell = !c.code_added ? '<span class="note">no code</span>'
-    : `${num(cl.lines)} lines${cl.pct != null ? ` (${pct(cl.pct)})` : ''}${cl.window_open ? ` <span class="note">still open, ${num(cl.days_old)} days old</span>` : ''}`;
-  const facts = table(['Measure', 'Value'], [
-    ['Code lines added', num(c.code_added)],
-    ['Weighted findings added / removed', findings],
-    ['Rewritten or deleted by others', cleanupCell],
-    ['…of which in fix commits', cl.lines ? `${num(cl.fix_lines)} lines` : '—'],
-    ['Follow-up commits by others', cl.commit_count ? `${num(cl.commit_count)} by ${num(cl.people)} ${cl.people === 1 ? 'person' : 'people'}` : '—'],
-    ['Own rework within 21 days', `${num(c.own_rework)} lines`],
-    ['Reverted', c.reverted_by.length ? c.reverted_by.map((r) => `<span class="mono">${esc(r.sha)}</span> ${esc(r.date)} by ${esc(r.author)}`).join('<br>') : 'No'],
-    ['Production bugs traced here', c.bugs.length ? c.bugs.map((b) => `<span class="mono">${esc(b)}</span>`).join(', ') : 'None'],
-    ['Touched tests', c.tests ? 'Yes' : 'No'],
-    ['Jira', c.keys.length ? c.keys.map((k) => `<span class="mono">${esc(k)}</span>`).join(', ') : 'No key'],
-  ]);
-  const followups = cl.commits.length ? `<h3>Who cleaned it up</h3>${table(['Commit', 'Date', 'By', 'Subject', 'Lines', 'Fix?'], cl.commits.map((x) => [
-    `<span class="mono">${esc(x.sha)}</span>`, esc(x.date), esc(x.author), esc(x.subject), num(x.lines), x.fix ? '<span class="badge bad">fix</span>' : '<span class="note">change</span>']), { text: [3], wrap: [3] })}` : '';
-  const rules = c.findings?.top_added?.length ? `<h3>Findings it added</h3>${table(['Tool', 'Rule', 'Tier', 'Net'], c.findings.top_added.map((r) => [esc(r.tool), `<span class="mono">${esc(r.rule)}</span>`, esc(r.tier.replace('_', ' & ')), `+${num(r.n)}`]), { text: [1], wrap: [1] })}` : '';
-  return `<details class="contrib" data-i="${i}">
-    <summary><span class="note">${esc(c.date)}</span> <b>${esc(c.repo)}</b> <span class="${c.kind === 'branch' ? 'mono' : ''}">${esc(c.label)}</span>
-      <span class="note">· ${num(c.code_added)} code lines</span><div class="flags">${flags}</div></summary>
-    <div class="contrib-body"><div>${facts}</div><div>${followups}${rules}${!followups && !rules ? '<p class="note">No follow-up work by others and no findings added.</p>' : ''}</div></div>
-  </details>`;
-}
-
-function contributionsSection(p) {
-  const ct = p.contributions;
-  if (!ct || !ct.list.length) return '';
-  const s = ct.summary || {};
-  const counts = Object.fromEntries(CONTRIB_FILTERS.map(([id]) => [id, ct.list.filter((c) => contributionMatches(c, id)).length]));
-  return `
-      <section class="card wide" id="contribs"><h2>Contribution reviews, last 12 months</h2>
-        <div class="tiles">
-          ${tile('Changes reviewed', num(s.changes), `${num(s.flagged)} with a red flag`)}
-          ${tile('Cleaned up by others', s.cleanup_pct == null ? '—' : pct(s.cleanup_pct), `${num(s.cleanup_lines)} of ${num(s.code_added)} lines, changes 90+ days old`, s.cleanup_pct >= 25 ? 'warn' : '')}
-          ${tile('…in fixes', s.cleanup_lines ? pct(100 * s.cleanup_fix_lines / s.cleanup_lines) : '—', `${num(s.cleanup_fix_lines)} lines; the rest is later change`)}
-          ${tile('Changes needing cleanup', num(s.needed_cleanup), `25%+ rewritten by others, of ${num(s.closed_changes)} old enough`, s.needed_cleanup ? 'warn' : '')}
-          ${tile('Reverted', num(s.reverted), `${num(s.with_bugs)} with a production bug traced`, s.reverted ? 'warn' : '')}
-          ${tile('Cleanup done for others', num(s.done_for_others_lines), 'lines of others’ recent changes they rewrote', 'good')}
-        </div>
-        <div class="seg" role="group" aria-label="Filter contributions">${CONTRIB_FILTERS.map(([id, label], k) => `<button type="button" data-cf="${id}" class="${k === 0 ? 'on' : ''}">${esc(label)} <span class="note">${num(counts[id])}</span></button>`).join('')}</div>
-        <div class="contrib-list">${ct.list.map(contributionRow).join('')}</div>
-        <p class="note">A change is a merged feature branch, or one day’s direct commits. Cleanup by others: lines of the change that someone else rewrote or deleted within 90 days (blame, whitespace and formatting skipped; commits inside the same change don’t count). A rewrite is a fix when its subject has a fix word or it is linked to a production bug; the rest is often a later requirement change, not a mistake, so read the commits before drawing a conclusion. Changes under 90 days old are still open and don’t count toward the rate. Flags are things to look at, not grades.</p>
-      </section>`;
-}
-
-function bindContributions(p) {
-  const sec = document.getElementById('contribs');
-  if (!sec || !p) return;
-  sec.querySelectorAll('[data-cf]').forEach((b) => b.addEventListener('click', () => {
-    sec.querySelectorAll('[data-cf]').forEach((x) => x.classList.toggle('on', x === b));
-    sec.querySelectorAll('details.contrib').forEach((d) => {
-      d.hidden = !contributionMatches(p.contributions.list[+d.dataset.i], b.dataset.cf);
-    });
-  }));
 }

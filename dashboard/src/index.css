@@ -46,6 +46,16 @@
   --warn-bg: #fbf0d6;
   --bad: #b3261e;
   --bad-bg: #fbe4e2;
+  /* Charts: a person's series, the team's middle half and median, and up to
+     four categorical series. */
+  --series-1: #2a78d6;
+  --band: rgba(110, 110, 105, 0.14);
+  --band-line: #8a8984;
+  --grid-line: #ecebe7;
+  --cat-1: #2a78d6;
+  --cat-2: #eb6834;
+  --cat-3: #1baf7a;
+  --cat-4: #eda100;
 }
 
 .dark {
@@ -82,6 +92,14 @@
   --warn-bg: #3a2e12;
   --bad: #ff9a92;
   --bad-bg: #3d1a18;
+  --series-1: #3987e5;
+  --band: rgba(170, 170, 165, 0.14);
+  --band-line: #8f8e88;
+  --grid-line: #2c2b28;
+  --cat-1: #3987e5;
+  --cat-2: #d95926;
+  --cat-3: #199e70;
+  --cat-4: #c98500;
 }
 
 @theme inline {
@@ -122,6 +140,10 @@
   --color-warn-bg: var(--warn-bg);
   --color-bad: var(--bad);
   --color-bad-bg: var(--bad-bg);
+  --color-series-1: var(--series-1);
+  --color-band: var(--band);
+  --color-band-line: var(--band-line);
+  --color-grid-line: var(--grid-line);
 }
 
 @layer base {
