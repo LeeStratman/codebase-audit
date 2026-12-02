@@ -11,7 +11,8 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { useLocationHash } from '@/hooks/use-location-hash';
-import { type Route, type RouteError, format, parse } from '@/lib/router';
+import { reportCard } from '@/lib/grading';
+import { type Crumb, type Route, type RouteError, format, parse } from '@/lib/router';
 import { type Dataset, load } from '@/lib/store';
 import { BugsPage } from '@/views/bugs/bugs-page';
 import { PortfolioPage } from '@/views/portfolio/portfolio-page';
@@ -19,7 +20,7 @@ import { ReferencePage } from '@/views/reference/reference-page';
 import { RepoPage, repoTitle } from '@/views/repo/repo-page';
 import { TeamPage, teamTitle } from '@/views/team/team-page';
 
-type Page = { title: string; crumbs: LegacyCrumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
+type Page = { title: string; crumbs: Crumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
 
 /** What the route shows. `key` changes on every navigation, so each view starts afresh, as before. */
 function resolve(route: Route | RouteError, data: Dataset, key: string): Page {

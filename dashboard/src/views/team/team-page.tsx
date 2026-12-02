@@ -4,7 +4,7 @@
 import { Callout } from '@/components/kit';
 import { PageHeader } from '@/components/page-header';
 import { TabNav } from '@/components/tab-nav';
-import { type Route, type TeamTab, format } from '@/lib/router';
+import { type Crumb, type Route, type TeamTab, format } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 
 import { CompareTab } from './compare-tab';
@@ -24,9 +24,9 @@ const TABS: [TeamTab, string][] = [
 const tabLabel = (tab: TeamTab) => TABS.find(([id]) => id === tab)![1];
 
 /** The page title and breadcrumbs, or null for a person with no profile. */
-export function teamTitle(route: TeamRoute, data: Dataset): { title: string; crumbs: LegacyCrumb[] } | null {
+export function teamTitle(route: TeamRoute, data: Dataset): { title: string; crumbs: Crumb[] } | null {
   if (!data.contributors) return { title: 'Team', crumbs: [] };
-  const team: LegacyCrumb = { label: 'Team', route: { view: 'team', tab: 'delivery' } };
+  const team: Crumb = { label: 'Team', route: { view: 'team', tab: 'delivery' } };
   if (route.person) {
     if (!data.contributors.people.some((p) => p.name === route.person)) return null;
     return { title: route.person, crumbs: [team, { label: 'Contributors', route: { view: 'team', tab: 'contributors' } }, { label: route.person, route }] };

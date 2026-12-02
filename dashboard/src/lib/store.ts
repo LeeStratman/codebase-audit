@@ -1,6 +1,7 @@
 // Data store: loads the three feeds once and shapes them for the views.
 // The feeds and their formats are unchanged (lib/dashboard.py serves them);
 // reports.json is required, the other two are optional.
+import { Trend, setBugRisk, setContributors } from '@/lib/grading';
 
 export type FeedName = 'reports' | 'contributors' | 'bugrisk';
 export type FeedStatus =
@@ -73,10 +74,9 @@ export async function load(): Promise<Dataset> {
     const s = reports.status as Extract<FeedStatus, { ok: false }>;
     throw new FatalLoadError(s.detail, s.code);
   }
-  // The card renderers in public/legacy/ read these globals.
-  DATA = reports.data;
-  CONTRIB = contributors.data;
-  FixFirst.use(bugrisk.data);
+  // Team & process grades read the contributor feed; Fix these first, the bug-risk one.
+  setContributors(contributors.data);
+  setBugRisk(bugrisk.data);
   return {
     reports: reports.data,
     repos: reports.data.targets.map(toRecord),

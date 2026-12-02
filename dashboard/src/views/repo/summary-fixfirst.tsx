@@ -1,10 +1,11 @@
 // "Fix these first": the short, ranked list of what to improve in one
-// repository. The ranking is FixFirst.items (public/legacy/fixfirst.js); this
+// repository. The ranking is fixFirstItems (src/lib/grading/fix-first.ts); this
 // draws it, the five most urgent first and the rest behind "Show all".
 import { useState } from 'react';
 
 import { Note, Section, ToneBadge, type Tone, plural } from '@/components/kit';
 import { Button } from '@/components/ui/button';
+import { type FixItem, fixFirstItems, step } from '@/lib/grading';
 import type { Summary } from '@/lib/store';
 
 import { Path } from './parts';
@@ -29,7 +30,7 @@ function Formatted({ text }: { text: string }) {
   );
 }
 
-function Item({ it }: { it: LegacyFixItem }) {
+function Item({ it }: { it: FixItem }) {
   const p = PRIORITY[it.prio];
   return (
     <li className="border-t py-3 first:border-t-0 first:pt-1">
@@ -63,7 +64,7 @@ function Item({ it }: { it: LegacyFixItem }) {
 
 export function FixFirstSection({ s }: { s: Summary }) {
   const [all, setAll] = useState(false);
-  const items = FixFirst.items(s);
+  const items = fixFirstItems(s);
   const idle = !(step(s, 'git_health')?.window_stats?.commits > 0) && s.ref !== 'working-tree';
   const list = idle ? items.filter((i) => i.prio <= 2) : items;
   const hidden = items.length - list.length;

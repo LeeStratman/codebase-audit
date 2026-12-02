@@ -6,6 +6,7 @@ import { ExplainButton } from '@/components/explain-button';
 import { GradeBadge } from '@/components/grade-badge';
 import { TrendCell } from '@/components/trend-cell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { CATEGORIES, TIER_ORDER } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { categoryRoute } from '@/views/repo/repo-page';

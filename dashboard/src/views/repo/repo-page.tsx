@@ -4,7 +4,8 @@
 import { GradeBadge } from '@/components/grade-badge';
 import { Callout } from '@/components/kit';
 import { TabNav } from '@/components/tab-nav';
-import { type RepoTab, type Route, format } from '@/lib/router';
+import { type Grade, reportCard } from '@/lib/grading';
+import { type Crumb, type RepoTab, type Route, format } from '@/lib/router';
 import type { Dataset, RepoRecord } from '@/lib/store';
 
 import { CodeTab } from './code-tab';
@@ -43,7 +44,7 @@ export function categoryRoute(repo: string, categoryId: string): Route {
   return { view: 'repo', repo, tab: 'code', section: categoryId };
 }
 
-export function repoTitle(route: RepoRoute, data: Dataset): { title: string; crumbs: LegacyCrumb[] } | null {
+export function repoTitle(route: RepoRoute, data: Dataset): { title: string; crumbs: Crumb[] } | null {
   if (!data.repos.some((r) => r.name === route.repo)) return null;
   return {
     title: route.repo,
@@ -64,7 +65,7 @@ export function RepoPage({ route, data }: { route: RepoRoute; data: Dataset }) {
     <RepoProvider value={{ repo, s }}>
       <header className="mb-5">
         <div className="flex items-center gap-3.5">
-          <GradeBadge grade={rc.gpa == null ? null : rc.overall as LegacyGrade} gpa={rc.gpa} label="Overall" size="lg" />
+          <GradeBadge grade={rc.gpa == null ? null : rc.overall as Grade} gpa={rc.gpa} label="Overall" size="lg" />
           <div className="min-w-0">
             <h1 tabIndex={-1} className="text-2xl font-semibold tracking-tight break-words outline-none">{repo.name}</h1>
             <p className="mt-0.5 text-sm [overflow-wrap:anywhere] text-muted-foreground">

@@ -11,6 +11,7 @@ import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { LETTERS, type PersonCategory, type ReportCard, codeLines, gpaLetter, personReportCard } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -39,7 +40,7 @@ export function GpaCell({ rc }: { rc: { gpa: number | null; overall: string } })
   );
 }
 
-export function PersonGradeCell({ c, who }: { c: LegacyPersonCategory; who: string }) {
+export function PersonGradeCell({ c, who }: { c: PersonCategory; who: string }) {
   if (c.pts == null) {
     const why = c.measures.every((m) => m.base === 0) ? 'No code of this kind.' : 'Too little code of this kind to grade, or not measured in this audit.';
     return (

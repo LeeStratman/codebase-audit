@@ -1,18 +1,19 @@
 // The History tab: the repository's report card over time (quarter-end
 // snapshots from bin/trend plus each audit, graded on today's thresholds),
-// and the list of audit runs. Trend.points and Trend.summary (trend.js) are the model.
+// and the list of audit runs. Trend.points and Trend.summary (src/lib/grading/trend.ts) are the model.
 import { useState } from 'react';
 
 import { GradeBadge, toGrade } from '@/components/grade-badge';
 import { Fold, Grid, Muted, Note, Section, num } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
+import { CATEGORIES, type CategoryGrade, LETTERS, type Measure, type ReportCard, Trend, type TrendPoint, gpaLetter, step } from '@/lib/grading';
 import type { Dataset, Target } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 import { useRepo } from './parts';
 import type { RepoRoute } from './repo-page';
 
-type Point = LegacyTrendPoint & { rc: LegacyReportCard & { cats: LegacyCategoryGrade[] } };
+type Point = TrendPoint & { rc: ReportCard & { cats: CategoryGrade[] } };
 
 const LIVE = new Set(['performance', 'accessibility']);
 const STEADY = 0.15;
@@ -36,7 +37,7 @@ function direction(delta: number | null) {
   return { cls: 'steady' as const, word: 'steady', arrow: '▶' };
 }
 
-const catTitle = (c: LegacyCategoryGrade) => c.measures.filter((m) => m.pts != null).map((m) => `${m.label}: ${m.fmt(m.value!)} (${LETTERS[m.pts!]})`).join('\n') || 'Not graded';
+const catTitle = (c: CategoryGrade) => c.measures.filter((m) => m.pts != null).map((m) => `${m.label}: ${m.fmt(m.value!)} (${LETTERS[m.pts!]})`).join('\n') || 'Not graded';
 
 /** Latest against the baseline: ▲ better, ▼ worse, by which way the measure improves.
  *  Changes under `eps` read as the same. */
@@ -195,7 +196,7 @@ function TrendSection({ t }: { t: Target }) {
           </tr>
           {CATEGORIES.filter((c) => !LIVE.has(c.id)).flatMap((c) => {
             const ci = CATEGORIES.indexOf(c);
-            return (c as unknown as { measures: LegacyMeasure[] }).measures.map((m, mi) => {
+            return (c as unknown as { measures: Measure[] }).measures.map((m, mi) => {
               const ms = pts.map((p) => p.rc.cats[ci].measures[mi]);
               if (ms.every((x) => x?.value == null)) return null;
               return (

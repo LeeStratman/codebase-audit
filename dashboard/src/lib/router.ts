@@ -21,6 +21,8 @@ export type Route =
   | { view: 'bugs'; filters: BugFilters }
   | { view: 'team'; tab: TeamTab; person?: string }
   | { view: 'reference'; anchor?: string };
+/** One breadcrumb: its label and where it goes. */
+export type Crumb = { label: string; route: Route };
 export type RouteError =
   | { error: 'unknown-path'; hash: string }
   | { error: 'unknown-repo'; repo: string }

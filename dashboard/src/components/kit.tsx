@@ -10,9 +10,7 @@ import { cn } from '@/lib/utils';
 
 // ---- formats (as the old views: a dash for no value) -----------------------
 
-export const num = (v: number | null | undefined, digits?: number) =>
-  (v == null ? '—' : v.toLocaleString(undefined, digits != null ? { maximumFractionDigits: digits } : {}));
-export const pct = (v: number | null | undefined) => (v == null ? '—' : `${num(v, 1)}%`);
+export { num, pct } from '@/lib/format';
 export const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
 
 // ---- layout ------------------------------------------------------------------

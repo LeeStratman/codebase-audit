@@ -1,10 +1,11 @@
 // The "?" beside a grade or number: what it means, its target and how it's
 // measured, with a link to the Reference page.
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { explanation } from '@/lib/grading';
 import { cn } from '@/lib/utils';
 
 export function ExplainButton({ id, label, className }: { id: string; label: string; className?: string }) {
-  if (!Kit.explain(id)) return null;
+  if (!explanation(id)) return null;
   return (
     <Explainer id={id}>
       <button
@@ -23,7 +24,7 @@ export function ExplainButton({ id, label, className }: { id: string; label: str
 
 /** Opens the explainer for `id` from any trigger (a "?" button, a grade chip). */
 export function Explainer({ id, children }: { id: string; children: React.ReactElement }) {
-  const e = Kit.explain(id);
+  const e = explanation(id);
   if (!e) return children;
   return (
     <Popover>

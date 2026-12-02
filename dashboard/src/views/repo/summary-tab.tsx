@@ -5,6 +5,7 @@ import { GradeBadge, toGrade } from '@/components/grade-badge';
 import { Fold, Grid, Link, ToneBadge, num } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { Card } from '@/components/ui/card';
+import { type CategoryGrade, METRICS, Trend, explanation, gradeTarget, reportCard } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -16,12 +17,12 @@ import { NarrativeCard, ReportCard } from './summary-report';
 
 const monthYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 
-function worstMeasure(c: LegacyCategoryGrade) {
+function worstMeasure(c: CategoryGrade) {
   const graded = c.measures.filter((m) => m.pts != null);
   if (!graded.length) return c.notGraded || 'Not measured in this audit.';
   const w = graded.slice().sort((a, b) => a.pts! - b.pts!)[0];
   if (w.pts === 4) return 'Every measure meets its target.';
-  return `${w.label}: ${w.fmt(w.value!)} (A needs ${target(w)})`;
+  return `${w.label}: ${w.fmt(w.value!)} (A needs ${gradeTarget(w)})`;
 }
 
 /** Which way is better for a metric, read from its colour band. */
@@ -69,7 +70,7 @@ function Tile({ id, label, value, band = 'na', previous, series, meaning, href }
 }) {
   return (
     <MetricTile
-      label={label} value={metricFmt(id)(value)} band={band} explain={Kit.explain(id) ? id : undefined} meaning={meaning} href={href}
+      label={label} value={metricFmt(id)(value)} band={band} explain={explanation(id) ? id : undefined} meaning={meaning} href={href}
       aside={<><Delta id={id} value={value} previous={previous} />{series && <Spark series={series} />}</>}
     />
   );
@@ -78,7 +79,7 @@ function Tile({ id, label, value, band = 'na', previous, series, meaning, href }
 export function SummaryTab({ data }: { route: RepoRoute; data: Dataset }) {
   const { repo, s } = useRepo();
   const t = data.reports.targets.find((x) => x.target === repo.name)!;
-  const rc = reportCard(s) as LegacyReportCard & { cats: LegacyCategoryGrade[] };
+  const rc = reportCard(s);
   const graded = rc.cats.filter((c) => c.pts != null);
   const best = graded.slice().sort((a, b) => b.pts! - a.pts!)[0];
   const worst = graded.slice().sort((a, b) => a.pts! - b.pts!)[0];

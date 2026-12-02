@@ -8,7 +8,7 @@ lib/contrib/authorship.py does). The lines each person owns in the files the
 audit measured are counted from the same blame, so a person's rate uses the
 report card's own units: PHPStan errors per 1,000 of *their* PHP lines, the
 share of *their* functions over complexity 10, and so on. The dashboard then
-grades those rates on the report card's scales (dashboard/public/legacy/app.js CATEGORIES).
+grades those rates on the report card's scales (dashboard/src/lib/grading/model.ts CATEGORIES).
 
 Counted the way lib/audit.py counts them for the repository:
   secrets         gitleaks findings in the current tree, by the line they're on

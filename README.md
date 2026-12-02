@@ -752,7 +752,7 @@ Each repository is graded A–F in up to nine categories, with an overall grade.
 A category averages its measures (A 4 … F 0), Correctness weighted by lines;
 overall averages the categories.
 The thresholds are this audit's own targets, calibrated against these
-repositories, in `CATEGORIES` in `dashboard/public/legacy/app.js`. It reads the reports on
+repositories, in `CATEGORIES` in `dashboard/src/lib/grading/model.ts`. It reads the reports on
 every page load, so a new `bin/audit` run shows up on refresh.
 
 Code layout, in `dashboard/`: `src/App.tsx` (the shell: sidebar, repository
@@ -761,9 +761,9 @@ search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
 grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
 holds the shadcn components, copied in and owned here) and `src/views/` (one
 folder per place: Portfolio, Bugs, Team, Repo, Reference).
-The grading model the React views read still runs from `public/legacy/` as
-classic scripts (`app.js`, `trend.js`, `fixfirst.js`, and `kit.js` for the
-explainer text); `src/legacy.d.ts` declares what the React side uses from it.
+`src/lib/grading/` is the grading model every view reads: the metrics and
+report card (`model.ts`), trends (`trend.ts`), Fix these first (`fix-first.ts`)
+and the explainer text (`explain.ts`).
 
 **Reference** (`#/reference`, `dashboard/src/views/reference/reference-page.tsx`) explains, for anyone
 reading the dashboard, how each number is gathered, which tools run, how grades
@@ -771,7 +771,7 @@ are calculated and what the figures can't tell you. Tool versions come from the
 latest reports and the grade table from `CATEGORIES`, so neither goes stale;
 the prose is hand-written, so update it when a step changes.
 
-**Fix these first** (`dashboard/public/legacy/fixfirst.js`) is a short, ranked to-do list
+**Fix these first** (`dashboard/src/lib/grading/fix-first.ts`) is a short, ranked to-do list
 for the developer working in the repository. Each item says what is wrong,
 where (up to four files or lines, marked when the file changed three or more
 times this year), why it matters, a first step and a rough effort (S under an
@@ -812,7 +812,7 @@ and phrase. Priorities:
 
 Within a priority, larger and more active problems come first. Five show, the
 rest behind "Show all". A repository with no commits in a year shows only
-Now and Next. The thresholds and wording are in `RULES` in `dashboard/public/legacy/fixfirst.js`.
+Now and Next. The thresholds and wording are in `RULES` in `dashboard/src/lib/grading/fix-first.ts`.
 
 Clicking a file path opens the file as it was at the commit the run audited,
 read from the local repo (`/api/source`), with the finding's line highlighted
@@ -826,7 +826,7 @@ everything else, so the dashboard loads nothing from outside this machine; files
 It listens on 127.0.0.1 only and serves `dashboard/dist/` plus the summaries; raw
 tool output is never served. The reports name authors and the files that
 held secrets, so the dashboard is not meant to be hosted as is. The colour
-bands are starting thresholds, set in `METRICS` in `dashboard/public/legacy/app.js`.
+bands are starting thresholds, set in `METRICS` in `dashboard/src/lib/grading/model.ts`.
 
 ## Adding a target
 

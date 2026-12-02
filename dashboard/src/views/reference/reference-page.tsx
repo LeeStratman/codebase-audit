@@ -1,6 +1,6 @@
 // Reference: how every number on the dashboard is gathered, which tools produce
 // it, and what it can't tell you. Tool versions and grade thresholds are read
-// from the loaded reports and CATEGORIES (public/legacy/app.js), so they stay in
+// from the loaded reports and CATEGORIES (src/lib/grading/model.ts), so they stay in
 // step with what the dashboard actually uses; the prose is hand-written.
 import { useEffect } from 'react';
 
@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/page-header';
 import { SimpleTable } from '@/components/simple-table';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { CATEGORIES } from '@/lib/grading';
 import { type Route, format, replace } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -191,7 +192,7 @@ export function ReferencePage({ route, data }: { route: ReferenceRoute; data: Da
         <Section id="about-grades" title="How grades are calculated">
           <P>Each measure scores 4 (A) to 0 (F) against the thresholds below; anything worse than D is F. A category is the average of its measures, but a measure marked <i>caps category</i> can pull it down on its own: one leaked secret fails Security however clean the rest is, and a production deploy that doesn’t wait on checks fails Delivery. The overall grade averages the categories that could be graded. Missing data is left out, never counted as a fail. Team &amp; process isn’t graded for repositories with no commits in a year, or when commit history couldn’t be measured. Testing isn’t graded when there is no production code.</P>
           <GradesTable />
-          <Note>Thresholds live in <C>CATEGORIES</C> in <C>dashboard/public/legacy/app.js</C>; this table is read from it. Column colour bands on the scorecard use <C>METRICS</C> in the same file. <b>Fix these first</b> ranks items by priority (live security exposure, then likely bugs and unguarded deploys, then code health and design, then basics), using the rules in <C>dashboard/public/legacy/fixfirst.js</C>.</Note>
+          <Note>Thresholds live in <C>CATEGORIES</C> in <C>dashboard/src/lib/grading/model.ts</C>; this table is read from it. Column colour bands on the scorecard use <C>METRICS</C> in the same file. <b>Fix these first</b> ranks items by priority (live security exposure, then likely bugs and unguarded deploys, then code health and design, then basics), using the rules in <C>dashboard/src/lib/grading/fix-first.ts</C>.</Note>
         </Section>
 
         <Section id="about-mmi" title="Modularity Maturity Index">

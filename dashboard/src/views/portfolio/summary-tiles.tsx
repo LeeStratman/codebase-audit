@@ -1,5 +1,6 @@
 import { type Grade, gradeVariants } from '@/components/grade-badge';
 import { MetricTile } from '@/components/metric-tile';
+import { gpaLetter } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';

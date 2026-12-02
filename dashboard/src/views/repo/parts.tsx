@@ -5,6 +5,7 @@ import { createContext, useContext } from 'react';
 
 import { FileLink } from '@/components/file-link';
 import { Note, Section } from '@/components/kit';
+import { step } from '@/lib/grading';
 import type { RepoRecord, Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
 

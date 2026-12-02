@@ -1,5 +1,6 @@
 // A repository's code grade over time, as a sparkline and the change since
 // about a year ago (Trend.summary). Live-site categories are left out.
+import { Trend, gpaLetter } from '@/lib/grading';
 import type { Target } from '@/lib/store';
 import { cn } from '@/lib/utils';
 

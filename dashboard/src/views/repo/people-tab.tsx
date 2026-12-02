@@ -4,6 +4,7 @@
 import { Fold, Grid, Lead, Link, Mono, Muted, Note, Section, Tiles, Tip, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
+import { codeLines, gpaLetter, personReportCard, reportCard } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { ReleaseTable } from '@/views/team/delivery-tab';

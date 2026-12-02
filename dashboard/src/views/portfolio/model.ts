@@ -1,8 +1,9 @@
 // Portfolio model: the health of every repository, why each needs attention,
-// and which moved most over about a year. Grades come from the report card
-// in public/legacy/app.js (reportCard, Trend) until that is ported.
+// and which moved most over about a year. Grades come from the grading model
+// (src/lib/grading: reportCard, Trend).
 import type { Severity } from '@/components/findings-list';
 import { type Grade, toGrade } from '@/components/grade-badge';
+import { CATEGORIES, type ReportCard, Trend, metric, reportCard } from '@/lib/grading';
 import type { Route } from '@/lib/router';
 import type { Dataset, RepoRecord, Target } from '@/lib/store';
 
@@ -46,7 +47,7 @@ function openHighLeads(data: Dataset) {
   return out;
 }
 
-function reasons(r: RepoRecord, rc: LegacyReportCard, change: GradeChange | null, highLeads: Record<string, number>) {
+function reasons(r: RepoRecord, rc: ReportCard, change: GradeChange | null, highLeads: Record<string, number>) {
   const s = r.latest;
   const code = (section: string): Route => ({ view: 'repo', repo: r.name, tab: 'code', section });
   const out: AttentionReason[] = [];

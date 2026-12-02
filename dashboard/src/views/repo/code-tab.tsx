@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import { GradeBadge } from '@/components/grade-badge';
 import { Grid } from '@/components/kit';
+import { CATEGORIES, type CategoryGrade, reportCard } from '@/lib/grading';
 import { replace } from '@/lib/router';
 import type { Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -81,7 +82,7 @@ export function CodeTab({ route }: { route: RepoRoute }) {
       </nav>
       <div className="min-w-0">
         {CODE_GROUPS.map((g) => {
-          const c = rc.cats.find((x) => x.id === g.id) as (LegacyCategoryGrade & { what: string }) | undefined;
+          const c = rc.cats.find((x) => x.id === g.id) as (CategoryGrade & { what: string }) | undefined;
           const label = groupLabel(g);
           return (
             <section key={g.id} id={`grp-${g.id}`} className="mb-8 scroll-mt-4">

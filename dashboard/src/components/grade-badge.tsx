@@ -1,9 +1,10 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 
 import { Explainer } from '@/components/explain-button';
+import { type Grade, explanation } from '@/lib/grading';
 import { cn } from '@/lib/utils';
 
-export type Grade = 'A' | 'B' | 'C' | 'D' | 'F';
+export type { Grade };
 export const toGrade = (g: unknown): Grade | null => (['A', 'B', 'C', 'D', 'F'].includes(g as string) ? (g as Grade) : null);
 
 // The dashboard's A–F colours: green, pale green, amber, pale red, red.
@@ -46,7 +47,7 @@ type Props = {
 export function GradeBadge({ grade, label, gpa, href, explain, size, className }: Props) {
   const name = `${label ? `${label}: ` : ''}${grade ? `grade ${grade}` : 'not graded'}${gpa != null ? `, GPA ${gpa.toFixed(2)}` : ''}`;
   const cls = cn(gradeVariants({ grade: grade ?? 'none', size }), href && 'hover:brightness-95 hover:ring-1 hover:ring-current', className);
-  if (explain && Kit.explain(explain)) {
+  if (explain && explanation(explain)) {
     return (
       <Explainer id={explain}>
         <button type="button" aria-label={`${name}. What this means`} title={name} className={cn(cls, 'cursor-pointer hover:brightness-95 hover:ring-1 hover:ring-current')}>

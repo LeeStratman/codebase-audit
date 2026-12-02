@@ -2,6 +2,7 @@
 // site as deployed today rather than the audited commit.
 import { GradeBadge } from '@/components/grade-badge';
 import { Callout } from '@/components/kit';
+import { reportCard } from '@/lib/grading';
 
 import { A11yCard, WebCard } from './cards/live';
 import { StepCards } from './code-tab';

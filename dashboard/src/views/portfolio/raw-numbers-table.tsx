@@ -1,10 +1,11 @@
 // Every repository's latest numbers, one column per metric, coloured by the
-// metric's band (METRICS in public/legacy/app.js). Click a heading to sort.
+// metric's band (METRICS in src/lib/grading/model.ts). Click a heading to sort.
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { COLUMN_TIPS, METRICS, type Metric, TIER_ORDER, metricTip } from '@/lib/grading';
 import { format } from '@/lib/router';
 import type { Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
@@ -52,7 +53,7 @@ function SortHead({ id, label, tip, sort, onSort, className }: {
   );
 }
 
-function MetricCell({ m, s }: { m: LegacyMetric; s: Summary }) {
+function MetricCell({ m, s }: { m: Metric; s: Summary }) {
   const v = m.get(s);
   if (v == null) return <TableCell className="text-right text-muted-foreground">—</TableCell>;
   return (

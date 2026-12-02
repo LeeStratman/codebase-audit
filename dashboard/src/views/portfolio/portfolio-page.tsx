@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header';
 import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { TIER_ORDER } from '@/lib/grading';
 import { type PortfolioFilters, replace } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';
