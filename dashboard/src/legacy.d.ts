@@ -1,6 +1,6 @@
 // Globals defined by the classic scripts in public/legacy/, which index.html loads
-// before the React app (the code viewer and the grading model). Only what the
-// React side touches is declared; remove entries as their modules are ported.
+// before the React app (the grading model). Only what the React side touches is
+// declared; remove entries as their modules are ported.
 
 import type { Route } from './lib/router';
 import type { Contributors, Reports, Summary, Target } from './lib/store';

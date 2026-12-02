@@ -1,11 +1,7 @@
-/* The "legacy" layer (styles for views not yet ported) sits above Tailwind's
-   reset but below shadcn's components and utilities. */
-@layer theme, base, legacy, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./legacy.css" layer(legacy);
 
-/* The old views' class names must not generate utilities. */
+/* The classic scripts and vendored files in public/ must not generate utilities. */
 @source not "../public";
 
 @custom-variant dark (&:is(.dark *));
@@ -153,4 +149,28 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* The code viewer's lines (components/code-viewer.tsx draws them as one HTML
+   string): numbers in a gutter, the finding's lines marked, highlight.js colours. */
+:root { --hl-keyword: #cf222e; --hl-string: #0a3069; --hl-comment: #6e7781; --hl-number: #0550ae; --hl-func: #8250df; --hl-type: #953800; --hl-tag: #116329; }
+.dark { --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-comment: #8b949e; --hl-number: #79c0ff; --hl-func: #d2a8ff; --hl-type: #ffa657; --hl-tag: #7ee787; }
+
+@layer components {
+  .cv-line { display: block; position: relative; min-height: 1.5em; padding: 0 16px 0 calc(var(--cv-gutter) + 28px); white-space: pre; }
+  .cv-line::before { content: attr(data-n); position: absolute; left: 12px; width: var(--cv-gutter); text-align: right; color: var(--muted-foreground); user-select: none; }
+  .cv-hit { background: var(--warn-bg); }
+  .cv-hit::before { color: var(--warn); font-weight: 600; }
+
+  .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword, .hljs-doctag, .hljs-template-tag { color: var(--hl-keyword); }
+  .hljs-string, .hljs-regexp, .hljs-meta .hljs-string { color: var(--hl-string); }
+  .hljs-comment, .hljs-quote, .hljs-meta { color: var(--hl-comment); }
+  .hljs-comment { font-style: italic; }
+  .hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id { color: var(--hl-number); }
+  .hljs-title, .hljs-section { color: var(--hl-func); }
+  .hljs-type, .hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-symbol, .hljs-bullet { color: var(--hl-type); }
+  .hljs-name, .hljs-tag, .hljs-selector-pseudo, .hljs-addition { color: var(--hl-tag); }
+  .hljs-deletion { color: var(--bad); }
+  .hljs-emphasis { font-style: italic; }
+  .hljs-strong { font-weight: 600; }
 }

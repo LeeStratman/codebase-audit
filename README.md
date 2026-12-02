@@ -761,11 +761,9 @@ search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
 grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
 holds the shadcn components, copied in and owned here) and `src/views/` (one
 folder per place: Portfolio, Bugs, Team, Repo, Reference).
-Two parts still run from `public/legacy/` as classic scripts: the code viewer
-(`codeview.js`, styled by `src/legacy.css`, which applies only inside `.legacy`
-regions) and the grading model the React views read (`app.js`, `trend.js`,
-`fixfirst.js`, and `kit.js` for the explainer text). `src/legacy.d.ts` declares
-what the React side uses from them.
+The grading model the React views read still runs from `public/legacy/` as
+classic scripts (`app.js`, `trend.js`, `fixfirst.js`, and `kit.js` for the
+explainer text); `src/legacy.d.ts` declares what the React side uses from it.
 
 **Reference** (`#/reference`, `dashboard/src/views/reference/reference-page.tsx`) explains, for anyone
 reading the dashboard, how each number is gathered, which tools run, how grades
@@ -817,11 +815,12 @@ rest behind "Show all". A repository with no commits in a year shows only
 Now and Next. The thresholds and wording are in `RULES` in `dashboard/public/legacy/fixfirst.js`.
 
 Clicking a file path opens the file as it was at the commit the run audited,
-read from the local repo (`/api/source`), with the finding's line highlighted.
+read from the local repo (`/api/source`), with the finding's line highlighted
+(`dashboard/src/components/code-viewer.tsx`).
 Paths in the secrets table, the "secrets still in the code" fix, Semgrep
 credential findings and non-PHP files reachable from the web root aren't
 linked, so a secret isn't put on screen. Syntax colouring is highlight.js 11.9.0
-(BSD-3-Clause), vendored in `dashboard/public/legacy/vendor/`; the build bundles
+(BSD-3-Clause), vendored in `dashboard/public/vendor/`; the build bundles
 everything else, so the dashboard loads nothing from outside this machine; files over 300 KB are shown plain.
 
 It listens on 127.0.0.1 only and serves `dashboard/dist/` plus the summaries; raw

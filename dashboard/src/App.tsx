@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppSidebar } from '@/components/app-sidebar';
+import { CodeViewerProvider } from '@/components/code-viewer';
 import { type RepoMatch, RepoSearch } from '@/components/repo-search';
 import {
   Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
@@ -91,50 +92,52 @@ export default function App() {
   const active = route && !('error' in route) && shown ? route.view : null;
 
   return (
-    <SidebarProvider>
-      <a href="#app" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-1.5">
-        Skip to content
-      </a>
-      <AppSidebar active={active} data={data} onSearch={openSearch} routeKey={key} />
-      <SidebarInset className="min-w-0">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger className="-ml-1" />
-          {crumbs.length > 1 && (
-            <>
-              <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
-              <Breadcrumb>
-                <BreadcrumbList>
-                  {crumbs.map((c, i) => (
-                    <Fragment key={i}>
-                      {i > 0 && <BreadcrumbSeparator />}
-                      <BreadcrumbItem>
-                        {i < crumbs.length - 1
-                          ? <BreadcrumbLink href={format(c.route)}>{c.label}</BreadcrumbLink>
-                          : <BreadcrumbPage>{c.label}</BreadcrumbPage>}
-                      </BreadcrumbItem>
-                    </Fragment>
-                  ))}
-                </BreadcrumbList>
-              </Breadcrumb>
-            </>
-          )}
-        </header>
-        <div id="app" tabIndex={-1} className="w-full max-w-[1320px] px-4 pt-5 pb-16 outline-none md:px-9">
-          {loadError ? (
-            <Message title="Couldn’t load the reports">{loadError}. Start the dashboard with <code className="font-mono">bin/dashboard</code>.</Message>
-          ) : !data ? (
-            <p className="text-muted-foreground">Loading reports…</p>
-          ) : shown ? (
-            shown.element
-          ) : (
-            <Message title="Not found">
-              {notFoundMessage(page && 'notFound' in page ? page.notFound : {})}{' '}
-              <a href="#/" className="underline underline-offset-4">Go to the portfolio</a> or search for a repository.
-            </Message>
-          )}
-        </div>
-      </SidebarInset>
-      <RepoSearch repos={repos} open={searchOpen} onOpenChange={setSearchOpen} />
-    </SidebarProvider>
+    <CodeViewerProvider>
+      <SidebarProvider>
+        <a href="#app" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-1.5">
+          Skip to content
+        </a>
+        <AppSidebar active={active} data={data} onSearch={openSearch} routeKey={key} />
+        <SidebarInset className="min-w-0">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+            <SidebarTrigger className="-ml-1" />
+            {crumbs.length > 1 && (
+              <>
+                <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+                <Breadcrumb>
+                  <BreadcrumbList>
+                    {crumbs.map((c, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && <BreadcrumbSeparator />}
+                        <BreadcrumbItem>
+                          {i < crumbs.length - 1
+                            ? <BreadcrumbLink href={format(c.route)}>{c.label}</BreadcrumbLink>
+                            : <BreadcrumbPage>{c.label}</BreadcrumbPage>}
+                        </BreadcrumbItem>
+                      </Fragment>
+                    ))}
+                  </BreadcrumbList>
+                </Breadcrumb>
+              </>
+            )}
+          </header>
+          <div id="app" tabIndex={-1} className="w-full max-w-[1320px] px-4 pt-5 pb-16 outline-none md:px-9">
+            {loadError ? (
+              <Message title="Couldn’t load the reports">{loadError}. Start the dashboard with <code className="font-mono">bin/dashboard</code>.</Message>
+            ) : !data ? (
+              <p className="text-muted-foreground">Loading reports…</p>
+            ) : shown ? (
+              shown.element
+            ) : (
+              <Message title="Not found">
+                {notFoundMessage(page && 'notFound' in page ? page.notFound : {})}{' '}
+                <a href="#/" className="underline underline-offset-4">Go to the portfolio</a> or search for a repository.
+              </Message>
+            )}
+          </div>
+        </SidebarInset>
+        <RepoSearch repos={repos} open={searchOpen} onOpenChange={setSearchOpen} />
+      </SidebarProvider>
+    </CodeViewerProvider>
   );
 }
