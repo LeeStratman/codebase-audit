@@ -158,6 +158,9 @@ class Ctx:
         known = set(self.test_files)
         self.test_files += sorted(colocated - known)
         self.results = {}
+        # Folders the audit itself installed into src (composer install for
+        # PHPStan): not the target's own files, so no check may count them.
+        self.installed = set()
         self.is_git = ref != WORKTREE
         # The day the measurements are "as of": today, or a history snapshot's
         # commit date, so time windows (commits in the last year) end there.
@@ -629,6 +632,7 @@ def s_phpstan(ctx):
         # vendor/ is scanned for symbols, never analysed or executed.
         run(["composer", "install", "--no-scripts", "--no-plugins", "--no-interaction", "--no-progress",
              "--ignore-platform-reqs", "--no-dev"], cwd=ctx.src, log=ctx.raw / "composer-install.log")
+        ctx.installed.add(ctx.src / "vendor")
 
     def neon_list(items):
         return "".join(f"\n        - {json.dumps(str(i))}" for i in items) or " []"

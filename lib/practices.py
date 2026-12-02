@@ -681,14 +681,18 @@ def node_pins(ctx, m):
 
 
 def committed_deps_check(ctx, m):
+    def committed_dir(d):
+        # A folder the audit installed itself (vendor/ for PHPStan) was never in the repository.
+        return d.is_dir() and d not in ctx.installed
+
     committed = []
     for f in m["composer.json"]:
         comp = load_json(f) or {}
         vendor = (comp.get("config") or {}).get("vendor-dir", "vendor")
-        if (comp.get("require") or comp.get("require-dev")) and (f.parent / vendor).is_dir():
+        if (comp.get("require") or comp.get("require-dev")) and committed_dir(f.parent / vendor):
             committed.append(ctx.rel(f.parent / vendor))
     for f in m["package.json"]:
-        if (f.parent / "node_modules").is_dir():
+        if committed_dir(f.parent / "node_modules"):
             committed.append(ctx.rel(f.parent / "node_modules"))
     return check("deps_not_committed", "Reproducibility", "Dependencies installed at build, not committed", not committed,
                  ("committed: " + ", ".join(committed)) if committed else "no vendor/ or node_modules/ beside a manifest",
