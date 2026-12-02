@@ -51,7 +51,7 @@ LIZARD_EXT = PHP_EXT | JS_EXT
 
 STEPS = [
     "size", "complexity", "duplication", "smells", "comments", "phpcs", "phpstan", "phpmetrics", "architecture", "design",
-    "semgrep", "logging", "secrets", "webroot", "slim", "dependencies", "vendored_libs", "js_lint", "tests", "git_health",
+    "semgrep", "logging", "secrets", "webroot", "slim", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
     "web", "a11y",
     "practices", "guidance", "mmi_review", "mmi", "narrative",
 ]
@@ -1354,15 +1354,124 @@ def s_js_lint(ctx):
     security = sum(n for r, n in rules.items() if r.startswith("security/"))
     return {
         "tool": "ESLint 9 with the audit's neutral rule set (tools/js-lint: eslint recommended, typescript-eslint, react, "
-                "eslint-plugin-security; no style rules)",
+                "react-hooks, eslint-plugin-security; no style rules)",
         "files": len(js),
         "findings": total,
         "per_kloc": per_kloc(total, sloc) if sloc else None,
+        # Correctness grades the findings that aren't security rules; Security grades those.
+        "correctness_per_kloc": per_kloc(total - security, sloc) if sloc else None,
+        "security_per_kloc": per_kloc(security, sloc) if sloc else None,
         "security_findings": security,
         "by_type": dict(types),
         "files_not_parsed": parse_errors,
         "top_rules": [{"rule": r, "count": n} for r, n in rules.most_common(12)],
     }
+
+
+TSC = ROOT / "tools" / "js-lint" / "node_modules" / ".bin" / "tsc"
+TS_EXT = {".ts", ".tsx"}
+TSC_ERROR_RE = re.compile(r"^(.+?)\((\d+),(\d+)\): error TS(\d+): (.*)$")
+# Errors that mean a module or its types couldn't be found, not a defect: the
+# export has no node_modules unless the target's checkout does (see s_typecheck).
+# Cannot find module / type definition file / declaration file / name 'process'
+# (no @types/node) / namespace 'React' / jsx-runtime, and JSX without React types.
+TSC_UNRESOLVED = {2307, 2688, 7016, 2580, 2591, 2503, 2875, 7026, 2792}
+# Implicit any on a parameter or destructured binding: in a file with an
+# unresolved import, usually a callback typed by the module tsc couldn't find.
+TSC_CASCADE = {7006, 7031}
+
+
+def _tsconfigs(ctx, ts_files):
+    """tsconfig.json files in the export that sit above at least one production TS file."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk(ctx.src):
+        dirnames[:] = [d for d in dirnames if d not in ctx.exclude | {"node_modules", "vendor"} and not d.startswith(".")]
+        if "tsconfig.json" in filenames:
+            d = Path(dirpath)
+            if any(d in f.parents for f in ts_files):
+                found.append(d / "tsconfig.json")
+    return sorted(found)
+
+
+@step
+def s_typecheck(ctx):
+    ts = ctx.of(ctx.prod_files, TS_EXT)
+    if not ts:
+        return skipped("no TypeScript files")
+    if not TSC.exists():
+        return skipped("TypeScript not installed: cd tools/js-lint && npm install --offline")
+    configs = _tsconfigs(ctx, ts)
+    if not configs:
+        return skipped("no tsconfig.json above the TypeScript files")
+    # Types come from the target's own node_modules when its checkout has them:
+    # linked into the export for this step only (read-only, removed after), so no
+    # other step sees them. Without them, import errors are counted apart.
+    linked = []
+    for d in sorted({c.parent for c in configs}):
+        mine, theirs = d / "node_modules", Path(ctx.repo) / d.relative_to(ctx.src) / "node_modules"
+        if theirs.is_dir() and not mine.exists():
+            mine.symlink_to(theirs.resolve(), target_is_directory=True)
+            linked.append(mine)
+    prod = {f.resolve() for f in ts}
+    checked, errors, config_errors, used = set(), {}, [], set()
+    try:
+        for i, cfg_file in enumerate(configs):
+            # The repo's own TypeScript when it's installed: its tsconfig is written for that version.
+            own = cfg_file.parent / "node_modules" / ".bin" / "tsc"
+            tsc = own if own.exists() else TSC
+            used.add(f"tsc {tsc_version(tsc)}" + (" (the repo's own)" if tsc == own else ""))
+            _, out, _ = run([tsc, "--noEmit", "--pretty", "false", "--listFiles", "--incremental", "false",
+                             "-p", cfg_file], cwd=cfg_file.parent, log=ctx.raw / f"tsc-{i}.log")
+            (ctx.raw / f"tsc-{i}.txt").write_text(out)
+            for line in out.splitlines():
+                m = TSC_ERROR_RE.match(line)
+                if m:
+                    path = (cfg_file.parent / m.group(1)).resolve()
+                    if path in prod:
+                        key = (ctx.rel(path), int(m.group(2)), int(m.group(3)), int(m.group(4)))
+                        errors[key] = m.group(5)
+                    elif path.name.startswith("tsconfig"):
+                        config_errors.append(f"{ctx.rel(path)}:{m.group(2)} TS{m.group(4)} {m.group(5)}"[:300])
+                elif line.startswith("error TS") or ": error TS" in line:
+                    config_errors.append(line[:300])
+                elif line.startswith("/") and Path(line).resolve() in prod:
+                    checked.add(Path(line).resolve())
+    finally:
+        for link in linked:
+            link.unlink()
+    if not checked:
+        return skipped("tsc checked none of the production TypeScript files; see raw/tsc-*.log")
+    rows = [{"file": f, "line": l, "col": c, "code": code, "message": msg[:300]}
+            for (f, l, c, code), msg in sorted(errors.items())]
+    (ctx.raw / "tsc.json").write_text(json.dumps({"checked": sorted(ctx.rel(f) for f in checked), "errors": rows}, indent=1))
+    unresolved_in = {r["file"] for r in rows if r["code"] in TSC_UNRESOLVED}
+    real = [r for r in rows if r["code"] not in TSC_UNRESOLVED
+            and not (r["code"] in TSC_CASCADE and r["file"] in unresolved_in)]
+    sloc = sum(1 for f in checked for line in f.read_text(errors="replace").splitlines() if line.strip())
+    codes, files = Counter(f"TS{r['code']}" for r in real), Counter(r["file"] for r in real)
+    return {
+        "tool": f"{', '.join(sorted(used))} with the repo's own tsconfig.json, --noEmit",
+        "tsconfigs": [ctx.rel(c) for c in configs],
+        "node_modules_linked": bool(linked),
+        "files_checked": len(checked),
+        "files_not_checked": len(prod - checked),
+        "sloc": sloc,
+        "errors": len(real),
+        "per_kloc": per_kloc(len(real), sloc),
+        "unresolved": len(rows) - len(real),
+        "config_errors": config_errors[:10],
+        "top_codes": [{"code": c, "count": n} for c, n in codes.most_common(10)],
+        "top_files": [{"file": f, "errors": n} for f, n in files.most_common(8)],
+        "note": "Errors in production .ts/.tsx files under the repo's own compiler settings (so a loose tsconfig "
+                "reports less). Types come from the target checkout's node_modules, which can be ahead of or behind "
+                "the audited commit. unresolved counts missing-module and missing-types errors, and implicit-any "
+                "errors in files that have them; all left out of per_kloc.",
+    }
+
+
+def tsc_version(tsc=TSC):
+    _, out, _ = run([tsc, "--version"])
+    return out.strip().removeprefix("Version ")
 
 
 @step
@@ -1796,7 +1905,7 @@ def s_narrative(ctx):
 STEP_FUNCS = {
     "size": s_size, "complexity": s_complexity, "duplication": s_duplication, "phpcs": s_phpcs,
     "smells": s_smells, "comments": s_comments, "phpstan": s_phpstan, "phpmetrics": s_phpmetrics, "architecture": s_architecture, "design": s_design, "semgrep": s_semgrep, "logging": s_logging, "secrets": s_secrets, "webroot": s_webroot, "slim": s_slim,
-    "dependencies": s_dependencies, "vendored_libs": s_vendored_libs, "js_lint": s_js_lint, "tests": s_tests, "git_health": s_git_health,
+    "dependencies": s_dependencies, "vendored_libs": s_vendored_libs, "js_lint": s_js_lint, "typecheck": s_typecheck, "tests": s_tests, "git_health": s_git_health,
     "web": s_web,
     "a11y": s_a11y,
     "practices": s_practices,

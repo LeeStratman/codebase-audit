@@ -283,13 +283,30 @@ const FixFirst = (() => {
     },
     function eslint(s) {
       const r = step(s, 'js_lint');
-      if (!r || (r.per_kloc || 0) < 10 || (r.findings || 0) < 20) return null;
+      // Security rules are graded under Security, so they don't count here either.
+      const per = eslintCorrectnessPerK(s);
+      const n = (r?.findings || 0) - (r?.security_findings || 0);
+      if (!r || (per || 0) < 10 || n < 20) return null;
       return {
-        prio: 3, area: 'Correctness', weight: 25 + Math.min(r.per_kloc / 5, 10),
-        title: `${num(r.findings)} ESLint findings (${num(r.per_kloc, 0)} per 1,000 lines)`,
+        prio: 3, area: 'Correctness', weight: 25 + Math.min(per / 5, 10),
+        title: `${num(n)} ESLint findings (${num(per, 0)} per 1,000 lines)`,
         why: 'Unused variables, undefined names and unreachable code: small bugs, cheap to fix.',
-        where: (r.top_rules || []).slice(0, 4).map((x) => ({ path: x.rule, label: `${num(x.count)}×`, notFile: true })),
+        where: (r.top_rules || []).filter((x) => !x.rule.startsWith('security/')).slice(0, 4).map((x) => ({ path: x.rule, label: `${num(x.count)}×`, notFile: true })),
         fix: 'Run ESLint with the project’s config and `--fix` for what it can do. Treat no-undef and no-unreachable as bugs, the rest as clean-up.',
+        effort: 'M',
+      };
+    },
+    function typecheck(s, act) {
+      const r = step(s, 'typecheck');
+      if (!r || (r.per_kloc || 0) < 5 || (r.errors || 0) < 10) return null;
+      const files = (r.top_files || []).slice().sort((a, b) => isActive(act, b.file) - isActive(act, a.file) || b.errors - a.errors);
+      const top = (r.top_codes || [])[0];
+      return {
+        prio: 3, area: 'Correctness', weight: 30 + Math.min(r.per_kloc / 2, 15),
+        title: `${num(r.errors)} TypeScript type errors (${num(r.per_kloc, 0)} per 1,000 lines)`,
+        why: 'The code doesn’t compile under its own tsconfig, so the types can’t be trusted to catch the next mistake.',
+        where: files.slice(0, 3).map((f) => ({ path: f.file, label: `${num(f.errors)} errors` })),
+        fix: `Run \`tsc --noEmit\`, starting with ${top ? `${top.code} (${num(top.count)})` : 'the most common error'} in the files above, then add it to CI so new errors fail the build.`,
         effort: 'M',
       };
     },

@@ -11,11 +11,17 @@
 const RepoView = (() => {
   const jsLintCard = (r) => `<div class="tiles">${tile('Findings', num(r.findings), `${num(r.files)} files`)}${tile('Per 1,000 lines', r.per_kloc == null ? '—' : num(r.per_kloc, 1), 'JS/TS')}${tile('Security findings', r.security_findings == null ? '—' : num(r.security_findings), r.security_findings == null ? 'not measured in this run' : 'eslint-plugin-security', r.security_findings ? 'warn' : r.security_findings === 0 ? 'good' : '')}${tile('Files not parsed', num(r.files_not_parsed), '', r.files_not_parsed ? 'warn' : '')}</div>${table(['Rule', 'Findings'], (r.top_rules || []).map((x) => [`<span class="mono">${esc(x.rule)}</span>`, num(x.count)]))}`;
 
+  const typecheckCard = (r) => `<div class="tiles">${tile('Type errors', num(r.errors), `${num(r.files_checked)} files checked`, r.errors ? 'warn' : 'good')}${tile('Per 1,000 lines', r.per_kloc == null ? '—' : num(r.per_kloc, 1), 'TypeScript')}${tile('Unresolved', num(r.unresolved), 'missing modules or types; not graded', r.unresolved ? 'warn' : '')}</div>
+    <p class="note">${esc(r.tool)}${r.node_modules_linked ? '' : '. No node_modules in the checkout, so imported packages’ types were missing'}.</p>
+    ${(r.config_errors || []).length ? `<p class="note">tsconfig: ${r.config_errors.map(esc).join('<br>')}</p>` : ''}
+    ${table(['File', 'Errors'], (r.top_files || []).map((f) => [path(f.file), num(f.errors)]), { text: [0], empty: 'No type errors.' })}
+    ${(r.top_codes || []).length ? table(['Error', 'Count'], r.top_codes.map((x) => [`<span class="mono">${esc(x.code)}</span>`, num(x.count)])) : ''}`;
+
   // The Code tab, grouped by report-card category so a grade leads straight to its evidence.
   // [step, title, renderer(r, s), wide]
   const CODE_GROUPS = [
     { id: 'security', steps: [['secrets', 'Secrets in git history', secretsCard, true], ['semgrep', 'Semgrep findings', semgrepCard, true], ['webroot', 'Reachable from the web', webrootCard, true], ['slim', 'Slim', slimCard, true], ['dependencies', 'Dependencies', dependenciesCard], ['vendored_libs', 'Copied-in libraries', vendoredCard]] },
-    { id: 'correctness', steps: [['phpstan', 'PHP static analysis (PHPStan)', phpstanCard], ['js_lint', 'JavaScript lint', jsLintCard]] },
+    { id: 'correctness', steps: [['phpstan', 'PHP static analysis (PHPStan)', phpstanCard], ['js_lint', 'JavaScript lint', jsLintCard], ['typecheck', 'TypeScript type check (tsc)', typecheckCard]] },
     { id: 'maintainability', steps: [['complexity', 'Complexity', complexityCard, true], ['duplication', 'Duplication', duplicationCard, true], ['smells', 'Code smells', (r) => Smells.card(r), true], ['comments', 'Comments', (r) => Comments.card(r), true], ['phpmetrics', 'Maintainability (phpmetrics)', phpmetricsCard, true], ['architecture', 'Architecture', architectureCard, true], ['mmi', 'Modularity Maturity Index', mmiCard, true], ['design', 'Code organisation', designCard, true]] },
     { id: 'standards', steps: [['phpcs', 'PHP coding standards (PHPCS)', phpcsCard, true]] },
     { id: 'testing', steps: [['tests', 'Tests', testsCard, true]] },

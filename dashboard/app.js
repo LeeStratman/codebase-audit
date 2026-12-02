@@ -146,6 +146,30 @@ function phpcsSecurityPerK(s) {
 const phpLines = (c) => c.php_lines || 0;
 const jsLines = (c) => c.js_lines || 0;
 const codeLines = (c) => phpLines(c) + jsLines(c);
+const tsLines = (c) => c.ts_lines || 0;
+// ESLint security findings are graded only from reports that carry
+// security_per_kloc: older ones still count detect-non-literal-fs-filename,
+// which flagged every fs call with a variable path.
+
+// ESLint findings other than eslint-plugin-security's, per 1,000 JS/TS lines.
+// Reports from before the split carry only the total.
+function eslintCorrectnessPerK(s) {
+  const r = step(s, 'js_lint');
+  if (!r) return undefined;
+  return r.correctness_per_kloc ?? perK((r.findings || 0) - (r.security_findings || 0), step(s, 'size')?.prod?.sloc_by_language?.['js/ts']);
+}
+
+// Lines each Correctness measure covers, so a repository that is mostly
+// TypeScript isn't graded half on its one PHP file. ESLint and tsc share the
+// TypeScript lines when both are graded. `lines` is {php, js, ts}; `graded`
+// the ids of the measures in the category that have a grade.
+const WEIGHT = {
+  php: (l) => l.php || 0,
+  eslint: (l, graded) => (l.js || 0) - (graded.has('tsc') ? (l.ts || 0) / 2 : 0),
+  tsc: (l) => (l.ts || 0) / 2,
+};
+const repoLines = (s) => ({ php: phpSloc(s), js: step(s, 'size')?.prod?.sloc_by_language?.['js/ts'], ts: step(s, 'typecheck')?.sloc });
+const personLines = (c) => ({ php: phpLines(c), js: jsLines(c), ts: tsLines(c) });
 
 // A measure with `person` is also graded per contributor (personReportCard):
 // base(counts) is the code it's rated against, get(counts) the value on the
@@ -157,11 +181,13 @@ const CATEGORIES = [
     { label: 'npm critical + high advisories (production)', get: metric('npm'), cap: true, scale: low(0, 2, 5, 15), fmt: (v) => num(v) },
     { label: 'Composer critical + high advisories (production)', get: metric('composer'), cap: true, scale: low(0, 2, 5, 15), fmt: (v) => num(v) },
     { label: 'Semgrep findings per 1,000 PHP/JS lines', get: (s) => perK(step(s, 'semgrep')?.findings, codeSloc(s)), person: { base: codeLines, get: (c) => perK(c.semgrep || 0, codeLines(c)) }, scale: low(0.1, 0.5, 1, 2), fmt: (v) => num(v, 2) },
+    { label: 'ESLint security findings per 1,000 JS/TS lines', get: (s) => step(s, 'js_lint')?.security_per_kloc, person: { base: jsLines, get: (c) => perK(c.eslint_security || 0, c.js_lines) }, scale: low(0.5, 1, 2, 4), fmt: (v) => num(v, 2) },
     { label: 'PHPCS security errors per 1,000 PHP lines', get: phpcsSecurityPerK, person: { base: phpLines, get: (c) => perK(c.phpcs_security || 0, c.php_lines) }, scale: low(5, 15, 30, 50), fmt: (v) => num(v, 1) },
   ] },
-  { id: 'correctness', label: 'Correctness', what: 'Likely bugs found by static analysis: type errors, undefined names, unreachable code.', measures: [
-    { label: 'PHPStan errors per 1,000 PHP lines', get: metric('phpstan'), person: { base: phpLines, get: (c) => perK(c.phpstan || 0, c.php_lines) }, scale: low(10, 30, 60, 100), fmt: (v) => num(v, 1) },
-    { label: 'ESLint findings per 1,000 JS/TS lines', get: (s) => step(s, 'js_lint')?.per_kloc, person: { base: jsLines, get: (c) => perK(c.eslint || 0, c.js_lines) }, scale: low(5, 10, 20, 40), fmt: (v) => num(v, 1) },
+  { id: 'correctness', label: 'Correctness', what: 'Likely bugs found by static analysis: type errors, undefined names, unreachable code. Each measure counts in proportion to the code it covers.', weighted: true, measures: [
+    { id: 'phpstan', label: 'PHPStan errors per 1,000 PHP lines', get: metric('phpstan'), weight: WEIGHT.php, person: { base: phpLines, get: (c) => perK(c.phpstan || 0, c.php_lines) }, scale: low(10, 30, 60, 100), fmt: (v) => num(v, 1) },
+    { id: 'eslint', label: 'ESLint findings per 1,000 JS/TS lines (security rules graded under Security)', get: eslintCorrectnessPerK, weight: WEIGHT.eslint, person: { base: jsLines, get: (c) => perK(c.eslint || 0, c.js_lines) }, scale: low(5, 10, 20, 40), fmt: (v) => num(v, 1) },
+    { id: 'tsc', label: 'TypeScript type errors per 1,000 TS lines (tsc)', get: (s) => step(s, 'typecheck')?.per_kloc, weight: WEIGHT.tsc, person: { base: tsLines, get: (c) => perK(c.tsc || 0, c.ts_lines) }, scale: low(1, 5, 15, 30), fmt: (v) => num(v, 1) },
   ] },
   { id: 'maintainability', label: 'Maintainability', what: 'How easy the code is to change: complexity, duplication, class maintainability.', measures: [
     { label: 'Functions with complexity over 10', get: metric('ccn10'), person: { base: (c) => c.functions || 0, unit: 'functions', min: 'min_functions', get: (c) => (100 * (c.ccn10 || 0)) / c.functions }, scale: low(3, 6, 10, 15), fmt: pct },
@@ -199,11 +225,18 @@ const CATEGORIES = [
 
 // A category's grade from its graded measures: their average, capped by the
 // worst `cap` measure.
-function combineMeasures(ms) {
+// With `lines` ({php, js, ts}), measures with a `weight` count in proportion
+// to the lines they cover; otherwise each counts the same.
+function combineMeasures(ms, lines) {
   const graded = ms.filter((m) => m.pts != null);
   // capOnly measures (keyboard traps) can only pull a grade down, never lift the average.
   const averaged = graded.filter((m) => !m.capOnly);
-  const avg = averaged.length ? averaged.reduce((a, m) => a + m.pts, 0) / averaged.length : null;
+  const ids = new Set(averaged.map((m) => m.id));
+  const ws = averaged.map((m) => (lines && m.weight ? Math.max(0, m.weight(lines, ids)) : 1));
+  const total = ws.reduce((a, w) => a + w, 0);
+  const avg = !averaged.length ? null
+    : total > 0 ? averaged.reduce((a, m, i) => a + m.pts * ws[i], 0) / total
+      : averaged.reduce((a, m) => a + m.pts, 0) / averaged.length;
   const capping = graded.filter((m) => m.cap).sort((a, b) => a.pts - b.pts)[0];
   const pts = avg == null ? null : Math.min(avg, capping ? capping.pts : avg);
   const cappedBy = capping && avg != null && capping.pts < avg ? capping.label : null;
@@ -221,7 +254,7 @@ function reportCard(s) {
       const v = m.get(s);
       return { ...m, value: v, pts: v == null || Number.isNaN(v) ? null : gradeOf(v, m.scale) };
     });
-    return { ...c, ...combineMeasures(ms), notGraded };
+    return { ...c, ...combineMeasures(ms, c.weighted ? repoLines(s) : null), notGraded };
   });
   const scored = cats.filter((c) => c.pts != null);
   const gpa = scored.length ? scored.reduce((a, c) => a + c.pts, 0) / scored.length : null;
@@ -240,7 +273,7 @@ function repoReportCard(s) {
       <div class="rc-head">${gradeBadge(c.letter)}<div><b>${esc(c.label)}</b><div class="note">${esc(c.what)}</div></div></div>
       ${c.measures.length ? `<table class="rc-measures"><tbody>${c.measures.map((m) => `<tr><td class="text wrap"><span class="tip-target"${tipAttrs(m.label, `${c.label}. Target for an A: ${target(m)}; B ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[1])}; C ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[2])}; D ${m.scale.dir === 'low' ? '≤' : '≥'} ${m.fmt(m.scale.t[3])}; otherwise F.`)}>${esc(m.label)}</span></td><td>${m.value == null ? '—' : m.fmt(m.value)}</td><td>${m.pts == null ? '<span class="note">n/a</span>' : gradeBadge(LETTERS[m.pts])}</td><td class="note">A: ${target(m)}</td></tr>`).join('')}</tbody></table>` : `<p class="note">${esc(c.notGraded || 'Not measured in this audit.')}</p>`}
     </div>`).join('')}</div>
-    <p class="note">Grades use this audit's own targets (in dashboard/app.js), not an industry standard. A category averages its measures; in Security, secrets and vulnerable libraries or dependencies also cap the grade, and in Delivery a production deploy that doesn't wait on checks fails it. Overall averages the categories (A 4, B 3, C 2, D 1, F 0). — means the step didn't apply or didn't run.</p>
+    <p class="note">Grades use this audit's own targets (in dashboard/app.js), not an industry standard. A category averages its measures (Correctness weights each by the lines it covers, so PHPStan counts for the PHP and ESLint and tsc share the JS/TS); in Security, secrets and vulnerable libraries or dependencies also cap the grade, and in Delivery a production deploy that doesn't wait on checks fails it. Overall averages the categories (A 4, B 3, C 2, D 1, F 0). — means the step didn't apply or didn't run.</p>
   </section>`;
 }
 
@@ -255,7 +288,7 @@ function metricTip(m) {
 function categoryTip(c) {
   const lines = c.measures.map((m) => `• ${m.label} (A: ${target(m)})`);
   const caps = c.measures.filter((m) => m.cap).map((m) => m.label);
-  return [c.what, `Graded on:\n${lines.join('\n')}`, 'The category averages its measures' + (caps.length ? `, and can grade no higher than ${caps.join(', ')}.` : '.')].join('\n\n');
+  return [c.what, `Graded on:\n${lines.join('\n')}`, (c.weighted ? 'The category averages its measures, weighted by the lines each covers' : 'The category averages its measures') + (caps.length ? `, and can grade no higher than ${caps.join(', ')}.` : '.')].join('\n\n');
 }
 
 const COLUMN_TIPS = {
@@ -1264,7 +1297,7 @@ function personReportCard(counts, s) {
       const v = m.get(s) != null && (enough || p.any?.(counts)) ? p.get(counts) : undefined;
       return { ...m, value: v, base, enough, pts: v == null || Number.isNaN(v) ? null : gradeOf(v, m.scale) };
     });
-    return { ...c, ...combineMeasures(ms) };
+    return { ...c, ...combineMeasures(ms, c.weighted ? personLines(counts) : null) };
   });
   const scored = cats.filter((c) => c.pts != null);
   const gpa = scored.length ? scored.reduce((a, c) => a + c.pts, 0) / scored.length : null;

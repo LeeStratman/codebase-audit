@@ -1,7 +1,7 @@
 """The repository report card, split by who wrote the code.
 
 For each target's latest audit run, the same tool output the report card grades
-(gitleaks, semgrep, PHPCS, PHPStan, ESLint, lizard complexity and duplication)
+(gitleaks, semgrep, PHPCS, PHPStan, ESLint, tsc, lizard complexity and duplication)
 is credited line by line to whoever wrote it, with `git blame -w -C -C -M` at
 the audited commit, skipping formatting, merge and bulk-import commits (as
 lib/contrib/authorship.py does). The lines each person owns in the files the
@@ -17,7 +17,11 @@ Counted the way lib/audit.py counts them for the repository:
                   only where the ruleset has security sniffs
   phpcs           PHPCS errors, formatting excluded (per 1,000 PHP lines)
   phpstan         PHPStan errors at the graded level, unresolved symbols excluded
-  eslint          ESLint findings from rules the neutral set loads (per 1,000 JS/TS lines)
+  eslint          ESLint findings from rules the neutral set loads, security rules
+                  excluded (per 1,000 JS/TS lines)
+  eslint_security ESLint findings from eslint-plugin-security (per 1,000 JS/TS lines)
+  tsc             tsc errors, unresolved modules and types excluded (per 1,000
+                  of the TypeScript lines tsc checked, ts_lines)
   functions, ccn10  lizard functions, and those over complexity 10, split by
                   the share of each function's lines a person wrote
   dup_lines       lines inside a lizard duplicate block (per 100 PHP/JS lines)
@@ -46,14 +50,14 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from audit import JS_EXT, PHP_EXT, UNRESOLVED_IDS, phpcs_category
+from audit import JS_EXT, PHP_EXT, TSC_CASCADE, TSC_UNRESOLVED, UNRESOLVED_IDS, phpcs_category
 from contrib.authorship import IMPORTED, blame_lines
 from contrib.db import CONFIG, get_sync, set_sync
 from contrib.gitx import git
 from contrib.quality import ignore_revs, latest_run
 
 # Bump when what is counted changes, so every target is counted again.
-VERSION = 2
+VERSION = 3
 CODE_EXT = PHP_EXT | JS_EXT
 
 
@@ -69,7 +73,7 @@ def _load(path: Path):
 def _findings(raw: Path, rel, summary: dict) -> tuple[list[tuple[str, str, int]], dict[str, set], list]:
     """(measure, path, line) findings; the measured file sets; lizard functions."""
     found: list[tuple[str, str, int]] = []
-    files = {"php": set(), "js": set()}
+    files = {"php": set(), "js": set(), "ts": set()}
 
     phpcs = _load(raw / "phpcs.json")
     phpcs_res = (summary.get("results") or {}).get("phpcs") or {}
@@ -102,7 +106,18 @@ def _findings(raw: Path, rel, summary: dict) -> tuple[list[tuple[str, str, int]]
             files["js"].add(p)
             for m in f["messages"]:
                 if m.get("ruleId") in meta and m.get("line"):
-                    found.append(("eslint", p, m["line"]))
+                    found.append(("eslint_security" if m["ruleId"].startswith("security/") else "eslint", p, m["line"]))
+
+    # As lib/audit.py's typecheck step; ts_lines are the files it checked.
+    tsc = (summary.get("results") or {}).get("typecheck") or {}
+    if tsc.get("status") == "ok" and (raw / "tsc.json").exists():
+        tsc_out = json.loads((raw / "tsc.json").read_text())
+        rows = tsc_out["errors"]
+        unresolved_in = {r["file"] for r in rows if r["code"] in TSC_UNRESOLVED}
+        for r in rows:
+            if r["code"] not in TSC_UNRESOLVED and not (r["code"] in TSC_CASCADE and r["file"] in unresolved_in):
+                found.append(("tsc", r["file"], r["line"]))
+        files["ts"] = set(tsc_out["checked"])
 
     semgrep = _load(raw / "semgrep.json")
     for r in (semgrep or {}).get("results", []):
@@ -192,7 +207,7 @@ def run(con, targets: dict, cfgs: dict, log=print) -> dict:
             lines = blamed.get(path) or []
             return lines[line - 1][0] if 0 < line <= len(lines) else IMPORTED
 
-        for kind, paths in (("php_lines", files["php"]), ("js_lines", files["js"]), ("test_lines", tests)):
+        for kind, paths in (("php_lines", files["php"]), ("js_lines", files["js"]), ("ts_lines", files["ts"]), ("test_lines", tests)):
             for p in paths:
                 for who, blank in blamed.get(p) or []:
                     if not blank:

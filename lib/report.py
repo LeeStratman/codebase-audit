@@ -600,6 +600,16 @@ def _js_lint(r):
         + _table(["Rule", "Findings"], [(f"`{x['rule']}`", x["count"]) for x in jl["top_rules"]])])
 
 
+def _typecheck(r):
+    return _section("\n## TypeScript type check\n", r.get("typecheck"), lambda t: [
+        f"{t['errors']} type errors in {t['files_checked']} files ({t['per_kloc']} per kloc; "
+        f"{t['unresolved']} unresolved modules or types, not counted). {t['tool']}\n\n",
+        "".join(f"- tsconfig: {e}\n" for e in t["config_errors"]) + ("\n" if t["config_errors"] else ""),
+        _table(["File", "Errors"], [(f"`{f['file']}`", f["errors"]) for f in t["top_files"]]),
+        "\n",
+        _table(["Error", "Count"], [(x["code"], x["count"]) for x in t["top_codes"]])])
+
+
 def _tests(r):
     tests = r.get("tests", {})
     if not tests:
@@ -757,5 +767,5 @@ RESULT_SECTIONS = [
     _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
     _architecture, _mmi_section, _design_section,
     _semgrep, _logging, _secrets, _webroot_section, _slim_section, _dependencies, _vendored_libs,
-    _js_lint, _tests, _commit_health, _web, _a11y, _practices, _guidance,
+    _js_lint, _typecheck, _tests, _commit_health, _web, _a11y, _practices, _guidance,
 ]

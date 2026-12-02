@@ -731,8 +731,8 @@ Each repository is graded A–F in up to nine categories, with an overall grade.
 
 | Category | Graded on |
 |---|---|
-| Security | secrets in current code, copied-in libraries with advisories, npm and Composer critical/high in production dependencies (these four also cap the grade), semgrep findings per 1,000 PHP/JS lines and PHPCS security findings per 1,000 PHP lines |
-| Correctness | PHPStan level 6 and ESLint findings per kloc |
+| Security | secrets in current code, copied-in libraries with advisories, npm and Composer critical/high in production dependencies (these four also cap the grade), semgrep findings per 1,000 PHP/JS lines, ESLint security-rule findings per 1,000 JS/TS lines and PHPCS security findings per 1,000 PHP lines |
+| Correctness | PHPStan level 6 errors, ESLint findings (security rules left out) and TypeScript type errors (tsc), each per kloc; weighted by the lines each covers (PHPStan the PHP, ESLint the JS/TS, tsc the TypeScript, which ESLint and tsc share half and half), so one PHP file doesn't count as much as a TypeScript app |
 | Maintainability | share of functions over complexity 10, duplication, PHP maintainability index |
 | Standards | PHPCS errors per kloc, formatting excluded |
 | Testing | PHP/JS test lines per PHP/JS production line (stylesheets left out, as in the per-contributor grades); not graded when there is no PHP/JS production code |
@@ -741,7 +741,8 @@ Each repository is graded A–F in up to nine categories, with an overall grade.
 | Accessibility | Lighthouse accessibility score, and from the crawl: how many kinds of critical or serious issue the site has (rules, not elements, so a repeated header problem or a large site isn't over-counted); a keyboard trap fails the category but isn't averaged in; only for targets with `web.urls` |
 | Team & process | bus factor, changes with a Jira key (branch or commit), commits over 400 lines, commits waiting on a development branch; not graded for repositories idle a year, or when commit history couldn't be measured |
 
-A category averages its measures (A 4 … F 0); overall averages the categories.
+A category averages its measures (A 4 … F 0), Correctness weighted by lines;
+overall averages the categories.
 The thresholds are this audit's own targets, calibrated against these
 repositories, in `CATEGORIES` in `dashboard/app.js`. It reads the reports on
 every page load, so a new `bin/audit` run shows up on refresh.
@@ -891,7 +892,8 @@ audit can't see, not a defect.
 | slim | `lib/slim.py` + `lib/slim_scan.php` (PHP tokenizer) + semgrep with `config/slim-rules.yml` | Slim 4 apps only (`slim/slim` in a composer.json, or an `AppFactory::create` / `Bridge::create` / `new App` call; skipped otherwise). The tokenizer finds each app's bootstrap, follows its `require`s in order to list the app middleware as Slim adds it, and lists every route (`get`/`post`/…/`map`, inside `group`s) with the middleware chained onto it. A route is protected when middleware named like an auth check sits on it, its group or the app, or the bootstrap runs login code (SAML, auth, login, SSO, JWT) before the app runs. Set `slim.auth_middleware` in targets.json to name the auth middleware exactly, and `slim.public_paths` (a regex) for routes that are meant to be public; webhooks, login and health paths are public by default. **high** – `addErrorMiddleware(true, …)` or `'displayErrorDetails' => true`, `Access-Control-Allow-Origin` set from a variable, an app where no route is protected; **medium** – POST/PUT/PATCH/DELETE routes without auth when others in the app have it, middleware added after the error middleware (so it runs outside it), no error middleware, superglobals or `exit`/`die` inside a handler (a function taking a PSR-7 request), `html_entity_decode(json_encode(…))`; **low** – GET routes without auth, auth checked only inside the controller (a 401/403 or "invalid session"), `session_start()` in a handler, JSON written with no Content-Type in the same function, route closures over 15 lines, `Access-Control-Allow-Origin: *`. Login enforced by the web server isn't visible. Not graded; high findings feed Fix these first |
 | dependencies | composer audit/outdated, npm audit | Known advisory counts (all and prod-only) and each advisory (package, ID, title, severity, affected versions, link, production or dev-only), direct packages a major version behind |
 | vendored_libs | — | Libraries copied into the tree rather than installed (PHPMailer, Braintree PHP SDK, jQuery): version, and the known advisories it predates |
-| js_lint | ESLint 9, `tools/js-lint/eslint.config.mjs` | Findings per kloc and top rules, from a neutral rule set (no style rules) that includes eslint-plugin-security; security findings are also counted on their own |
+| js_lint | ESLint 9, `tools/js-lint/eslint.config.mjs` | Findings per kloc and top rules, from a neutral rule set (no style rules) that includes react-hooks and eslint-plugin-security; security findings are counted on their own (`security_per_kloc`, graded under Security) and the rest as `correctness_per_kloc` (Correctness) |
+| typecheck | tsc, the repo's own `tsconfig.json` | TypeScript type errors per kloc of the production .ts/.tsx files tsc checked. Uses the repo's own TypeScript when its checkout has it installed, else the audit's (`tools/js-lint`). The export has no `node_modules`, so the checkout's is linked in for this step only and removed after; missing-module and missing-type errors (and implicit-any errors in the files that have them) are counted as `unresolved` and not graded |
 | tests | — | Test files, approximate case counts, test:prod SLOC ratio |
 | git_health | git log + `config/mailmap` | Activity, authors, bus factor, commit size, message quality, merge use, fix/revert ratio, hotspots (churn × complexity) |
 | mmi_review | Claude Code | MMI apps only: the five reviewer criteria as no/partial/yes with a reason and file:line refs |
@@ -904,14 +906,24 @@ audit can't see, not a defect.
   recommended, typescript-eslint, react, eslint-plugin-security; no style
   rules), not each repo's own
   config, so every repo is held to the same rules and no per-repo config
-  packages need installing. React hooks rules are
-  not included (the cached plugin predates ESLint 9). Prettier is not run:
+  packages need installing. React hooks rules come from
+  eslint-plugin-react-hooks 4.6.2, the newest in the offline npm cache: it
+  predates ESLint 9, so `package.json` overrides its peer dependency and the
+  config adds back the two context methods it calls. Prettier is not run:
   formatting is not scored.
 - **ESLint security rules** are eslint-plugin-security's recommended set,
-  except `detect-object-injection`, which flags every `obj[variable]` lookup
-  and would bury the real findings. Its findings count toward the ESLint
-  total and findings per kloc (so toward Correctness), and are also reported
-  as `security_findings`; reports from before it was added show "—".
+  except `detect-object-injection`, which flags every `obj[variable]` lookup,
+  and `detect-non-literal-fs-filename`, which flags every fs call with a
+  variable path (all of a Node CLI's file handling); both would bury the real
+  findings. Its findings are graded under Security, not Correctness. Reports
+  from before the split (trend snapshots included) leave them out of
+  Correctness and show the Security measure as "—", since their counts still
+  include the fs-filename findings.
+- **TypeScript types** depend on the target checkout's `node_modules`: if it
+  isn't installed, imports go unresolved (counted apart, not graded); if it
+  is ahead of or behind the audited commit (uncommitted dependency upgrades),
+  the types tsc sees are the checkout's. A repo with a loose tsconfig reports
+  fewer errors, since its own compiler settings are used.
 - **Coverage** is not measured; it needs each project's Docker WordPress stack.
 - **semgrep** fetches rules from semgrep.dev. Behind a TLS-inspecting proxy it
   needs `.venv/system-ca.pem`, which `bin/setup` exports from the macOS trust
