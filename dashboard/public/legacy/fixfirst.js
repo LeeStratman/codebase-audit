@@ -9,15 +9,7 @@ const FixFirst = (() => {
   // The likely-bug feed, handed over by the data store (store.js) once it loads.
   let BUGRISK = null;
   const use = (d) => { BUGRISK = d; };
-  const ready = Promise.resolve();
 
-  const PRIORITY = {
-    1: { label: 'Now', cls: 'bad', help: 'A live security exposure. Fix before anything else.' },
-    2: { label: 'Next', cls: 'warn', help: 'Likely bugs, or nothing stopping broken code from shipping.' },
-    3: { label: 'Soon', cls: '', help: 'Code health that makes every change slower or riskier.' },
-    4: { label: 'Basics', cls: '', help: 'Repository setup: small, one-off fixes.' },
-  };
-  const EFFORT = { S: 'under an hour', M: 'about a day', L: 'several days; split it up' };
 
   // How active each file is: changes in the last year (audit) and the bug-risk model.
   function activity(s) {
@@ -40,7 +32,7 @@ const FixFirst = (() => {
 
   // ---- rules: each returns an item or null --------------------------------
   // item: { prio, area, title, why, where: [{ path, line, label, hot, notFile }], fix, effort, weight, link }
-  // notFile marks a where entry that names something other than a file (rule, class, branch, URL): it isn't linked.
+  // notFile marks a where entry that isn't linked: something other than a file (rule, class, branch, URL), or a file that may hold a secret.
 
   // How often checked leads have turned out real so far, across all repositories.
   function precisionNote() {
@@ -66,7 +58,8 @@ const FixFirst = (() => {
         prio: 1, area: 'Security', weight: 100 + r.in_current_tree,
         title: `${num(r.in_current_tree)} secret${r.in_current_tree === 1 ? '' : 's'} still in the code`,
         why: 'Anyone with read access to the repository, or a copy of it, has these credentials.',
-        where: [...files].map(([path, rule]) => ({ path, label: rule })),
+        // Not linked: a file holding a secret is never opened on screen.
+        where: [...files].map(([path, rule]) => ({ path, label: rule, notFile: true })),
         fix: 'Rotate each one at its provider first: it is in git history, so deleting the line does not un-leak it. Then read it from the environment or a config file outside the repository.',
         effort: 'S',
       };
@@ -594,44 +587,5 @@ const FixFirst = (() => {
     return out.sort((a, b) => a.prio - b.prio || b.weight - a.weight);
   }
 
-  const SHOW = 5;
-
-  function section(s) {
-    const all = items(s);
-    const idle = !(step(s, 'git_health')?.window_stats?.commits > 0) && s.ref !== 'working-tree';
-    const list = idle ? all.filter((i) => i.prio <= 2) : all;
-    const hidden = all.length - list.length;
-    if (!list.length) {
-      return `<section class="card wide ff"><h2>Fix these first</h2><p class="note">Nothing stands out: no security exposures, likely bugs or delivery gaps found.${hidden ? ` ${hidden} lower-priority items are hidden because the repository has had no commits in a year.` : ''}</p></section>`;
-    }
-    const row = (it, i) => `<li class="ff-item${i >= SHOW ? ' ff-more' : ''}"${i >= SHOW ? ' hidden' : ''}>
-      <div class="ff-head"><span class="badge ${PRIORITY[it.prio].cls}" title="${esc(PRIORITY[it.prio].help)}">${esc(PRIORITY[it.prio].label)}</span>
-        <span class="ff-area">${esc(it.area)}</span><b>${esc(it.title)}</b>
-        <span class="note ff-effort" title="${esc(EFFORT[it.effort])}">effort ${esc(it.effort)}</span></div>
-      <p class="ff-why">${esc(it.why)}</p>
-      ${it.where.length ? `<ul class="ff-where">${it.where.map((w) => `<li>${path(w.path, w.line, { link: !w.notFile })}${w.label ? ` <span class="note">${esc(w.label)}</span>` : ''}${w.hot ? ` <span class="badge warn">${esc(w.hot)}</span>` : ''}</li>`).join('')}</ul>` : ''}
-      <p class="ff-fix"><b>First step:</b> ${fmt(it.fix)}${it.link ? ` <a href="${esc(it.link.href)}">${esc(it.link.text)} →</a>` : ''}</p>
-    </li>`;
-    return `<section class="card wide ff" id="fixfirst"><h2>Fix these first <span class="note">${list.length} item${list.length === 1 ? '' : 's'}, most urgent first</span></h2>
-      <ol class="ff-list">${list.map(row).join('')}</ol>
-      ${list.length > SHOW ? `<button type="button" class="ff-toggle" data-ff-toggle>Show all ${list.length}</button>` : ''}
-      <p class="note">Ranked by priority (Now: live security exposure; Next: likely bugs or nothing stopping broken code shipping; Soon: code health; Basics: setup), then by size, with code that changed often this year first. Built from this page’s audit, the practices checks and the Likely bugs report.${idle ? ` No commits in a year, so only Now and Next items are shown${hidden ? ` (${hidden} hidden)` : ''}.` : ''}</p>
-    </section>`;
-  }
-
-  // Backticks in rule text become inline code.
-  const fmt = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
-
-  function bind() {
-    const btn = document.querySelector('[data-ff-toggle]');
-    if (!btn) return;
-    btn.addEventListener('click', () => {
-      const more = document.querySelectorAll('#fixfirst .ff-more');
-      const show = more[0]?.hidden;
-      more.forEach((li) => { li.hidden = !show; });
-      btn.textContent = show ? 'Show fewer' : `Show all ${document.querySelectorAll('#fixfirst .ff-item').length}`;
-    });
-  }
-
-  return { ready, use, items, section, bind };
+  return { use, items };
 })();

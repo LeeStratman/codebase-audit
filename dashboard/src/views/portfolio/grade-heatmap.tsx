@@ -8,6 +8,7 @@ import { TrendCell } from '@/components/trend-cell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { format } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
+import { categoryRoute } from '@/views/repo/repo-page';
 
 import { type RepoHealth, targetOf } from './model';
 
@@ -51,7 +52,7 @@ export function GradeHeatmap({ rows, data }: { rows: RepoHealth[]; data: Dataset
                       return (
                         <TableCell key={c.id} className="px-1 text-center">
                           {g
-                            ? <GradeBadge grade={g} size="cell" label={`${r.name}, ${c.label}`} href={format(RepoView.categoryRoute(r.name, c.id))} />
+                            ? <GradeBadge grade={g} size="cell" label={`${r.name}, ${c.label}`} href={format(categoryRoute(r.name, c.id))} />
                             : <span title="Not graded" className="inline-flex h-[26px] w-[34px] items-center justify-center rounded-md bg-muted text-muted-foreground">·</span>}
                         </TableCell>
                       );

@@ -1,5 +1,5 @@
-// Small building blocks shared by the Team pages: number formats, cards,
-// notes, tone badges, tooltips and the legend swatches the charts use.
+// Small building blocks shared by the views: number formats, cards, notes,
+// tone badges, tooltips, folds, stats and the legend swatches charts use.
 import { ChevronRight } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -36,8 +36,8 @@ export function Section({ title, aside, wide, id, className, children }: {
   );
 }
 
-export const Tiles = ({ children }: { children: React.ReactNode }) => (
-  <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] sm:gap-3">{children}</div>
+export const Tiles = ({ children, className }: { children: React.ReactNode; className?: string }) => (
+  <div className={cn('mb-5 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] sm:gap-3', className)}>{children}</div>
 );
 
 export const Note = ({ children, className }: { children: React.ReactNode; className?: string }) => (

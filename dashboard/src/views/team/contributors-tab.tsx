@@ -1,13 +1,12 @@
 // Contributors: team-wide figures and the way into each profile. Each person's
 // numbers are on their own page, drawn against an anonymous team band; code
 // contribution here is the one side-by-side view (Compare has the rest).
+import { ChartTableCard, HBar } from '@/components/charts';
+import { Grid, Link, Muted, Note, Section, Tiles, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { format } from '@/lib/router';
 import type { Contributors, Summary } from '@/lib/store';
-
-import { ChartTableCard, HBar } from './charts';
-import { Grid, Link, Muted, Note, Section, Tiles, ToneBadge, num, pct } from './ui';
 
 export const personHref = (name: string) => format({ view: 'team', tab: 'contributors', person: name });
 

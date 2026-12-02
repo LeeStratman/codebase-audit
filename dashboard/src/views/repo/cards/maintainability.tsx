@@ -1,0 +1,394 @@
+// Maintainability step cards: complexity, duplication, smells, comments,
+// phpmetrics, the architecture map, the Modularity Maturity Index and design.
+import { Fragment } from 'react';
+
+import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, num, pct, plural } from '@/components/kit';
+import { type Band, MetricTile } from '@/components/metric-tile';
+import { SimpleTable } from '@/components/simple-table';
+import type { Summary } from '@/lib/store';
+
+import { type CardBody, Path, Stat, Stats } from '../parts';
+
+const Fn = ({ f }: { f: Summary }) => <Mono>{f.function}</Mono>;
+
+export const ComplexityCard: CardBody = ({ r }) => (
+  <>
+    <Stats>
+      <Stat label="Functions">{num(r.functions)}</Stat><Stat label="Mean CCN">{num(r.ccn_mean, 2)}</Stat><Stat label="Median">{num(r.ccn_median)}</Stat>
+      <Stat label="90th percentile">{num(r.ccn_p90)}</Stat><Stat label="Max">{num(r.ccn_max)}</Stat>
+      <Stat label="CCN > 10">{num(r.functions_ccn_gt_10)} ({pct(r.pct_ccn_gt_10)})</Stat>
+      <Stat label="CCN > 20">{num(r.functions_ccn_gt_20)}</Stat><Stat label="Over 50 lines">{num(r.functions_nloc_gt_50)}</Stat>
+      <Stat label="Over 5 params">{num(r.functions_params_gt_5)}</Stat>
+    </Stats>
+    <H3>Most complex functions</H3>
+    <SimpleTable
+      headers={['Function', 'File', 'CCN', 'Lines', 'Params']}
+      rows={(r.worst || []).map((f: Summary) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, num(f.ccn), num(f.nloc), num(f.params)])}
+      text={[1]}
+    />
+  </>
+);
+
+export const DuplicationCard: CardBody = ({ r }) => (
+  <>
+    <Stats>
+      <Stat label="Duplicate rate">{pct(r.duplicate_rate_pct)}</Stat><Stat label="Blocks">{num(r.blocks)}</Stat>
+      <Stat label="Excl. imports/headers">{num(r.blocks_excluding_imports_and_headers)}</Stat>
+    </Stats>
+    <H3>Largest duplicated blocks</H3>
+    <SimpleTable
+      headers={['Lines', 'Copies', 'Locations']}
+      rows={(r.largest || []).map((b: Summary) => [num(b.lines), num(b.copies),
+        (b.locations as Summary[]).map((l, i) => <div key={i}><Path file={l.file} /> <Muted>{l.start}–{l.end}</Muted></div>)])}
+      text={[2]} wrap={[2]}
+    />
+  </>
+);
+
+// ---- code smells -------------------------------------------------------------------
+
+const SMELLS = [
+  { id: 'long_function', label: 'Long functions', why: 'Hard to read, test and reuse. Split into smaller functions that each do one thing.' },
+  { id: 'large_class', label: 'Large classes', why: 'A class doing too many jobs. Every change touches it, and it is hard to test alone. Extract the separate responsibilities.' },
+  { id: 'long_parameter_list', label: 'Long parameter lists', why: 'Callers have to know too much, and arguments get passed in the wrong order. Group them into a parameter object or pass the object they come from.' },
+  { id: 'data_clump', label: 'Data clumps', why: 'The same values always travel together: a concept that has no name yet. Introduce a value object (e.g. a Donor or Address) and pass that.' },
+  { id: 'mysterious_name', label: 'Mysterious names', why: 'A name that doesn\'t say what it holds makes the reader work it out, and makes the code harder to search. Rename it.' },
+  { id: 'change_coupling', label: 'Change coupling', why: 'Files in different folders that nearly always change together (shotgun surgery): one change needs edits in several places. Move what they share together, or make one own it.' },
+];
+
+const SMELL_ROWS: Record<string, (r: Summary[]) => React.ReactNode> = {
+  long_function: (r) => <SimpleTable headers={['Function', 'File', 'Lines']} rows={r.map((f) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, num(f.nloc)])} text={[1]} />,
+  large_class: (r) => <SimpleTable headers={['Class', 'File', 'Lines', 'Methods']} rows={r.map((c) => [<Mono>{c.class}</Mono>, <Path file={c.file} line={c.line} />, num(c.nloc), num(c.methods)])} text={[1]} />,
+  long_parameter_list: (r) => (
+    <SimpleTable
+      headers={['Function', 'File', 'Parameters']}
+      rows={r.map((f) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, <>{num(f.params)} <Muted>{f.names.join(', ')}</Muted></>])}
+      text={[1, 2]} wrap={[2]}
+    />
+  ),
+  data_clump: (r) => (
+    <SimpleTable
+      headers={['Parameters that travel together', 'Functions', 'For example']}
+      rows={r.map((c) => [<Mono>{c.params.join(', ')}</Mono>, <>{num(c.functions)} <Muted>in {num(c.files)} {plural(c.files, 'file')}</Muted></>,
+        (c.examples as Summary[]).slice(0, 3).map((e, i) => <div key={i}><Fn f={e} /> <Path file={e.file} line={e.line} /></div>)])}
+      text={[2]} wrap={[0, 2]}
+    />
+  ),
+  mysterious_name: (r) => (
+    <SimpleTable headers={['Function', 'File', 'Names']} rows={r.map((m) => [<Fn f={m} />, <Path file={m.file} line={m.line} />, <Mono>{m.names.join(', ')}</Mono>])} text={[1, 2]} />
+  ),
+  change_coupling: (r) => (
+    <SimpleTable headers={['File', 'Changes with', 'Together', 'Share']} rows={r.map((c) => [<Path file={c.a} />, <Path file={c.b} />, num(c.together), pct(c.share_pct)])} text={[1]} />
+  ),
+};
+
+/** A titled list inside the smells and comments cards, with why it matters. */
+function Smell({ title, aside, why, children, shown, count }: {
+  title: string; aside: React.ReactNode; why: string; children: React.ReactNode; shown: number; count: number;
+}) {
+  return (
+    <div className="mt-4">
+      <H3>{title} <span className="text-xs font-normal text-muted-foreground">{aside}</span></H3>
+      <p className="mb-2 max-w-[85ch] text-xs text-muted-foreground">{why}</p>
+      {children}
+      {count > shown && <Note>Showing {num(shown)} of {num(count)}.</Note>}
+    </div>
+  );
+}
+
+export const SmellsCard: CardBody = ({ r }) => {
+  const c = r.counts || {};
+  const th = r.thresholds || {};
+  const kinds = SMELLS.filter((k) => (r.top?.[k.id] || []).length);
+  const hubs: Summary[] = r.top?.hub_files || [];
+  const also: React.ReactNode[] = [
+    r.also?.duplicated_code != null && `Duplicated code (graded under Duplication): ${num(r.also.duplicated_code)} blocks.`,
+    r.also?.lazy_class ? `${num(r.also.lazy_class)} lazy class${r.also.lazy_class === 1 ? '' : 'es'} (one method of ≤5 lines), listed but not counted.` : null,
+    hubs.length > 0 && (
+      <>Left out of change coupling as hub files (in over a quarter of commits): {hubs.map((h, i) => (
+        <Fragment key={h.file}>{i > 0 && ', '}<Mono>{h.file}</Mono> {pct(h.share_pct)}</Fragment>
+      ))}.</>
+    ),
+    ...Object.entries(r.not_measured || {}).map(([k, v]) => `Not measured: ${k.replace(/_/g, ' ')} (${v}).`),
+  ].filter(Boolean);
+  return (
+    <>
+      <Stats>
+        <Stat label="Smells per 1,000 lines">{r.per_kloc == null ? '—' : num(r.per_kloc, 2)}</Stat>
+        <Stat label="Total">{num(r.total)}</Stat>
+        <Stat label="Functions with a smell">{pct(r.functions_with_smell_pct)}</Stat>
+      </Stats>
+      <Stats className="mt-2">
+        {SMELLS.map((k) => (
+          <Tip key={k.id} title={k.label} body={`${th[k.id] ? `Counted: ${th[k.id]}.` : ''}\n\n${k.why}`}>
+            <div tabIndex={0} className="cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+              <dt className="text-[11.5px] text-muted-foreground">{k.label}</dt>
+              <dd className="font-semibold tabular-nums">{num(c[k.id])}</dd>
+            </div>
+          </Tip>
+        ))}
+      </Stats>
+      {kinds.length ? kinds.map((k) => (
+        <Smell key={k.id} title={k.label} aside={`${num(c[k.id])} · ${th[k.id] || ''}`} why={k.why} shown={r.top[k.id].length} count={c[k.id]}>
+          {SMELL_ROWS[k.id](r.top[k.id])}
+        </Smell>
+      )) : <Note>No smells found by these heuristics.</Note>}
+      {also.length > 0 && <Note>{also.map((a, i) => <Fragment key={i}>{i > 0 && ' '}{a}</Fragment>)}</Note>}
+      <Note>
+        Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
+        Framework-imposed signatures (WordPress hooks, Slim handlers) are left out of data clumps; the list is in <code>config/smells.json</code>.
+      </Note>
+    </>
+  );
+};
+
+// ---- comments ------------------------------------------------------------------------
+
+const PROBLEMS: Record<string, string> = {
+  renamed: 'a parameter was renamed',
+  documented_not_in_signature: 'documents a parameter the function doesn\'t have',
+  undocumented_parameter: 'leaves a parameter out',
+};
+const age = (days: number | null | undefined) => (days == null ? 'unknown'
+  : days < 60 ? `${num(days)} days` : days < 730 ? `${num(days / 30.4, 0)} months` : `${num(days / 365.25, 1)} years`);
+const Params = ({ names }: { names: string[] }) => (names.length ? <Mono>{names.map((n) => (n === '*' ? '{…}' : n)).join(', ')}</Mono> : <Muted>none</Muted>);
+
+export const CommentsCard: CardBody = ({ r }) => {
+  const co = r.commented_out || {};
+  const dm = r.doc_mismatches || {};
+  const mk = r.markers || {};
+  const ages = r.marker_ages || {};
+  const top = r.top || {};
+  const dated = !ages.status;
+  const kinds = Object.entries((mk.by_kind || {}) as Record<string, number>).filter(([, n]) => n);
+  const kindNote = kinds.length > 1 ? kinds.map(([k, n]) => `${num(n)} ${k}`).join(', ') : '';
+  const sections = [
+    top.commented_out?.length > 0 && (
+      <Smell key="co" title="Commented-out code" aside={num(co.blocks)} shown={top.commented_out.length} count={co.blocks}
+        why={'Old code kept in comments "just in case". Version control already keeps it; delete it so readers don\'t have to work out whether it still matters.'}>
+        <SimpleTable headers={['Location', 'Lines']} rows={(top.commented_out as Summary[]).map((b) => [<Path file={b.file} line={b.end_line > b.line ? `${b.line}–${b.end_line}` : b.line} />, num(b.lines)])} />
+      </Smell>
+    ),
+    top.markers?.length > 0 && (
+      <Smell key="mk" title="Oldest TODO, FIXME and HACK markers" aside={num(mk.total)} shown={top.markers.length} count={mk.total}
+        why="A marker is a promise to come back. Old ones have usually been forgotten: do the work, open a ticket for it, or delete the note.">
+        <SimpleTable
+          headers={['Location', 'Kind', 'Written', 'Age']}
+          rows={(top.markers as Summary[]).map((m) => [<Path file={m.file} line={m.line} />, m.kind, m.date ? m.date : <Muted>unknown</Muted>, age(m.age_days)])}
+        />
+      </Smell>
+    ),
+    top.doc_mismatches?.length > 0 && (
+      <Smell key="dm" title="Doc comments that don't match their function" aside={num(dm.functions)} shown={top.doc_mismatches.length} count={dm.functions}
+        why="A doc comment that names the wrong parameters misleads every reader and editor tooltip. Update it to match the function.">
+        <SimpleTable
+          headers={['Function', 'File', 'Documented', 'Actual', 'Problem']}
+          rows={(top.doc_mismatches as Summary[]).map((d) => [<Mono>{d.function}</Mono>, <Path file={d.file} line={d.line} />,
+            <Params names={d.documented} />, <Params names={d.actual} />, (d.problems as string[]).map((p) => PROBLEMS[p] || p).join('; ')])}
+          text={[1, 2, 3, 4]} wrap={[4]}
+        />
+      </Smell>
+    ),
+  ].filter(Boolean);
+  return (
+    <>
+      <Stats>
+        <Stat label="Commented-out lines">{num(co.lines)}</Stat>
+        <Stat label="Per 1,000 lines">{co.per_kloc == null ? '—' : num(co.per_kloc, 2)}</Stat>
+        <Stat label="Mismatched doc comments">{num(dm.functions)}</Stat>
+        <Stat label="Markers">{num(mk.total)}{kindNote && <> <Muted>{kindNote}</Muted></>}</Stat>
+      </Stats>
+      <Stats className="mt-2">
+        {!dated ? <Stat label="Marker ages">—</Stat> : (
+          <>
+            <Stat label="Median marker age">{mk.total ? age(ages.median_days) : '—'}</Stat>
+            <Stat label="Under a year">{num(ages.under_1_year)}</Stat>
+            <Stat label="1–3 years">{num(ages.years_1_to_3)}</Stat>
+            <Stat label="Over 3 years">{num(ages.over_3_years)}</Stat>
+          </>
+        )}
+      </Stats>
+      {sections.length ? sections : <Note>No commented-out code, markers or mismatched doc comments found.</Note>}
+      {!dated ? <Note>Marker ages not measured: {ages.reason || ''}.</Note>
+        : ages.unknown ? <Note>{num(ages.unknown)} marker{ages.unknown === 1 ? '' : 's'} couldn't be dated from git.</Note> : null}
+      <Note>
+        Shown for context; none of this is graded. Heuristics: a comment line counts as code when it reads like a statement, and examples ("e.g.",
+        "Usage:") and doc comments are left out. Marker ages are measured from the audited commit's date. The comments' wording isn't stored in the
+        report: follow the file and line to read them.
+      </Note>
+    </>
+  );
+};
+
+// ---- phpmetrics and the architecture map -------------------------------------------
+
+export const PhpmetricsCard: CardBody = ({ r }) => (
+  <>
+    <Stats>
+      <Stat label="Classes">{num(r.classes)}</Stat><Stat label="Mean MI">{num(r.mi_mean, 1)}</Stat><Stat label="Lowest MI">{num(r.mi_min, 1)}</Stat>
+      <Stat label="MI under 65">{num(r.classes_mi_lt_65)}</Stat><Stat label="MI 65–85">{num(r.classes_mi_65_85)}</Stat><Stat label="MI 85+">{num(r.classes_mi_ge_85)}</Stat>
+      <Stat label="Mean WMC">{num(r.wmc_mean, 1)}</Stat><Stat label="Max coupling">{num(r.efferent_coupling_max)}</Stat><Stat label="Mean LCOM">{num(r.lcom_mean, 2)}</Stat>
+    </Stats>
+    <H3>Hardest-to-maintain classes</H3>
+    <SimpleTable
+      headers={['Class', 'MI', 'WMC', 'Lines', 'Coupling']}
+      rows={(r.lowest_mi || []).map((c: Summary) => [<Mono>{c.class}</Mono>, num(c.mi, 1), num(c.wmc), num(c.loc), num(c.efferent)])}
+    />
+  </>
+);
+
+// The map is served by lib/dashboard.py from the run's raw/ folder (local only).
+const mapUrl = (s: Summary) => `/map/${encodeURIComponent(s.target)}/${encodeURIComponent(s.run)}`;
+const ARCH_KINDS: Record<string, string> = {
+  cycle: 'Cycle', 'boundary-violation': 'Layer rule broken', 'unmatched-endpoint': 'REST endpoint', 'dead-code': 'Dead code', 'change-risk': 'Change risk', 'complexity-hotspot': 'Complexity',
+};
+
+export const ArchitectureCard: CardBody = ({ r, s }) => (
+  <>
+    <Tiles>
+      <MetricTile label="Cycles" value={num(r.cycles)} band={r.cycles ? 'warn' : 'na'} meaning={`${num(r.module_cycles)} between modules, ${num(r.file_cycles)} between files`} />
+      <MetricTile label="Layer rules broken" value={r.rules ? num(r.boundary_violations) : '—'} band={r.boundary_violations ? 'bad' : 'na'}
+        meaning={r.rules ? `of ${num(r.rules)} rules` : 'no rules configured'} />
+      <MetricTile label="Dead code" value={num(r.dead_code)} meaning="never referenced" />
+      <MetricTile label="REST endpoints" value={num(r.unmatched_endpoints)} meaning="route without a caller, or call without a route" />
+      {r.warnings ? <MetricTile label="Warnings" value={num(r.warnings)} band="warn" meaning="see the map's Warnings tab" /> : null}
+    </Tiles>
+    {r.has_map && (
+      <p className="mb-2 text-sm">
+        <a href={mapUrl(s)} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">Open architecture map ↗</a>
+      </p>
+    )}
+    <H3>Findings</H3>
+    <SimpleTable
+      headers={['Kind', 'Finding']}
+      rows={(r.top_issues || []).map((i: Summary) => [ARCH_KINDS[i.kind] || i.kind, i.message])}
+      text={[1]} wrap={[1]} empty="No findings."
+    />
+    <Note>Config: {r.config_source}</Note>
+  </>
+);
+
+// ---- Modularity Maturity Index: total, categories, then each criterion ------------
+
+const MMI_CATEGORIES: [string, string, string][] = [['modularity', 'Modularity', '45%'], ['hierarchy', 'Hierarchy', '30%'], ['patterns', 'Pattern consistency', '25%']];
+const MMI_PREFIX: Record<string, string> = { modularity: '1.', hierarchy: '2.', patterns: '3.' };
+const mmiBand = (v: number | null | undefined): Band => (v == null ? 'na' : v >= 8 ? 'good' : v >= 4 ? 'warn' : 'bad');
+const VIOLATION: Record<string, string> = { interface: 'Bypassed interfaces', layering: 'Layer order', domainLayering: 'Domain module order', patterns: 'Pattern order' };
+
+function MmiValue({ c }: { c: Summary }) {
+  if (c.value == null) return <Muted>{c.missing_structure ? 'none' : 'not measured'}</Muted>;
+  if (c.unit === '%') return <>{pct(c.value)}</>;
+  if (c.unit === 'ratio') return <>{num(c.value, 2)}</>;
+  return <>{String(c.value)}</>;
+}
+
+const Out10 = ({ v }: { v: number | null | undefined }) => (v == null ? <>—</> : <>{num(v, 1)}<span className="text-sm font-normal text-muted-foreground"> / 10</span></>);
+
+export const MmiCard: CardBody = ({ r }) => {
+  const d = r.description || {};
+  const named = (list: string[] | undefined) => (list?.length ? list.join(', ') : <Muted>none</Muted>);
+  const worst = Object.entries((r.worst_violations || {}) as Record<string, Summary[]>).flatMap(([k, list]) => list.map((v) => [
+    VIOLATION[k] || k, `${v.from} → ${v.to}`, num(v.count), <Path file={v.location.path} line={v.location.startLine} />,
+  ]));
+  return (
+    <>
+      <Tiles>
+        <MetricTile label="MMI" value={<Out10 v={r.mmi} />} band={mmiBand(r.mmi)}
+          meaning={r.mmi == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
+        {MMI_CATEGORIES.map(([id, label, w]) => (
+          <MetricTile key={id} label={`${label} (${w})`} value={<Out10 v={r.categories?.[id]} />} band={mmiBand(r.categories?.[id])} />
+        ))}
+      </Tiles>
+      {MMI_CATEGORIES.map(([id, label, w]) => (
+        <Fragment key={id}>
+          <H3>{label} <span className="text-xs font-normal text-muted-foreground">{w}</span></H3>
+          <SimpleTable
+            headers={['', 'Criterion', 'Value', 'Score', 'From', 'Why']}
+            rows={(r.criteria || []).filter((c: Summary) => c.id.startsWith(MMI_PREFIX[id])).map((c: Summary) => [
+              <Mono>{c.id}</Mono>, c.title, <MmiValue c={c} />,
+              c.score == null ? '—' : <ToneBadge tone={mmiBand(c.score) as Tone}>{num(c.score)}</ToneBadge>,
+              c.source === 'judgment' ? 'reviewer' : 'measured',
+              <>{c.reason}{(c.refs || []).length > 0 && <><br />{(c.refs as string[]).map((x, i) => <Fragment key={i}>{i > 0 && ' '}<Path file={x} /></Fragment>)}</>}</>,
+            ])}
+            text={[1, 5]} wrap={[1, 5]}
+          />
+        </Fragment>
+      ))}
+      {worst.length > 0 && (
+        <>
+          <H3>Heaviest violations</H3>
+          <SimpleTable headers={['Boundary', 'From → to', 'References', 'Example']} rows={worst} text={[1, 3]} wrap={[1, 3]} />
+        </>
+      )}
+      <Note>
+        Described in {r.description_source}: domain modules {named(d.domainModules)}{d.domain_layering === 'peers' ? ' (independent peers)' : ''}; layers{' '}
+        {named(d.layers)}; patterns {named(d.patterns)}. Large class over {num(r.limits?.large_class_lines)} lines, large method over{' '}
+        {num(r.limits?.large_method_lines)}, large package over {num(r.limits?.large_package_units)} classes, high complexity over {num(r.limits?.high_ccn)}.
+      </Note>
+    </>
+  );
+};
+
+// ---- where things live in the PHP code (design step) ------------------------------
+
+const Box = ({ title, children, full }: { title: string; children: React.ReactNode; full?: boolean }) => (
+  <div className={full ? 'sm:col-span-2' : undefined}><H3>{title}</H3>{children}</div>
+);
+
+export const DesignCard: CardBody = ({ r }) => {
+  const files = (list: Summary[] | undefined, unit: string) => (
+    <SimpleTable headers={['File', unit]} rows={(list || []).map((f) => [<Path file={f.file} />, num(f.count)])} empty="None." />
+  );
+  const share = (n: number, p: number) => <>{num(n)} <Muted>({num(p, 1)}%)</Muted></>;
+  const wp = r.wordpress;
+  return (
+    <>
+      <Stats>
+        <Stat label="PHP files">{num(r.php_files)}</Stat>
+        {wp && <Stat label="Templates">{num(r.templates)}</Stat>}
+        <Stat label="Files with DB queries">{share(r.db_files, r.db_files_pct)}</Stat>
+        <Stat label="Files reading request input">{share(r.input_files, r.input_files_pct)}</Stat>
+        <Stat label="Files making HTTP calls">{num(r.http_files)}</Stat>
+        {wp && <Stat label="Templates with logic">{num(r.templates_with_logic)}</Stat>}
+        <Stat label="Files over 1,000 lines">{num(r.big_files)}</Stat>
+        <Stat label="Constructors adding hooks">{num(r.constructors_with_hooks)}</Stat>
+        <Stat label="Files with custom globals">{num(r.custom_global_files)}</Stat>
+      </Stats>
+      {!wp && <Note>Not WordPress code, so templates and functions.php aren’t checked: an index.php here is a front controller.</Note>}
+      <div className="mt-2 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+        {wp && (
+          <Box title="Templates with logic" full>
+            <SimpleTable
+              headers={['Template', 'Lines', 'Holds']}
+              rows={(r.templates_with_logic_list || []).map((t: Summary) => [<Path file={t.file} />, num(t.lines), t.has.join(', ')])}
+              text={[2]} wrap={[2]} empty="None: templates only display."
+            />
+          </Box>
+        )}
+        {wp && (
+          <Box title="Bootstrap files over the limit">
+            <SimpleTable headers={['File', 'Lines', 'Functions']} rows={(r.bootstrap_bloat || []).map((b: Summary) => [<Path file={b.file} />, num(b.lines), num(b.functions)])} empty="None." />
+          </Box>
+        )}
+        <Box title="Database queries">{files(r.db_top, 'Queries')}</Box>
+        <Box title="Request input">{files(r.input_top, 'Reads')}</Box>
+        {(r.http_top || []).length > 0 && <Box title="HTTP calls">{files(r.http_top, 'Calls')}</Box>}
+        {(r.big_files_list || []).length > 0 && (
+          <Box title="Files over 1,000 lines">
+            <SimpleTable headers={['File', 'Lines']} rows={(r.big_files_list as Summary[]).map((b) => [<Path file={b.file} />, num(b.lines)])} />
+          </Box>
+        )}
+        {(r.constructors_with_hooks_list || []).length > 0 && (
+          <Box title="Constructors that add hooks">
+            <SimpleTable
+              headers={['File', 'Class', 'Hooks']}
+              rows={(r.constructors_with_hooks_list as Summary[]).map((c) => [<Path file={c.file} />, <Mono>{c.class}</Mono>, num(c.hooks)])}
+              text={[1]}
+            />
+          </Box>
+        )}
+        {(r.custom_global_top || []).length > 0 && <Box title="Custom globals">{files(r.custom_global_top, 'Globals')}</Box>}
+      </div>
+    </>
+  );
+};

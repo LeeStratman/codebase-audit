@@ -3,8 +3,10 @@
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
+import { Strip } from '@/components/charts';
 import { chipClass as chip } from '@/components/chip';
 import { type Grade, gradeVariants } from '@/components/grade-badge';
+import { Fold, H3, Lead, Legend, Link, Mono, Muted, Note, Section, Tiles, Tip, type Tone, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -13,14 +15,11 @@ import { format } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
-import { Strip } from './charts';
-import { Fold, H3, Lead, Legend, Link, Mono, Muted, Note, Section, Tiles, Tip, type Tone, ToneBadge, num, pct } from './ui';
-
 const PERSON_SPLIT_NOTE = 'Not split by person: dependency and copied-in library advisories, the maintainability index of classes and code smells (they belong to the repository, not to lines someone wrote), and Delivery.';
 
 // ---- grades on the code they wrote ---------------------------------------------
 
-function LetterTip({ letter, title, body }: { letter: string; title: string; body: string }) {
+export function LetterTip({ letter, title, body }: { letter: string; title: string; body: string }) {
   return (
     <Tip title={title} body={body}>
       <span tabIndex={0} className={gradeVariants({ grade: (letter as Grade) || 'none' })}>{letter}</span>
@@ -28,9 +27,9 @@ function LetterTip({ letter, title, body }: { letter: string; title: string; bod
   );
 }
 
-const Dash = () => <Muted>—</Muted>;
+export const Dash = () => <Muted>—</Muted>;
 
-function GpaCell({ rc }: { rc: { gpa: number | null; overall: string } }) {
+export function GpaCell({ rc }: { rc: { gpa: number | null; overall: string } }) {
   if (rc.gpa == null) return <Dash />;
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -40,7 +39,7 @@ function GpaCell({ rc }: { rc: { gpa: number | null; overall: string } }) {
   );
 }
 
-function PersonGradeCell({ c, who }: { c: LegacyPersonCategory; who: string }) {
+export function PersonGradeCell({ c, who }: { c: LegacyPersonCategory; who: string }) {
   if (c.pts == null) {
     const why = c.measures.every((m) => m.base === 0) ? 'No code of this kind.' : 'Too little code of this kind to grade, or not measured in this audit.';
     return (

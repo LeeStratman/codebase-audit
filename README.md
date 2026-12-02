@@ -760,14 +760,14 @@ search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
 `src/lib/store.ts` (loads the three feeds), `src/components/` (shared pieces:
 grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
 holds the shadcn components, copied in and owned here) and `src/views/` (one
-folder per place ported so far: Portfolio, Bugs, Team).
-The other views are being ported to React one at a time. Until each is, it runs
-from `public/legacy/` as before: `kit.js` (grade chips, metric tiles,
-findings lists, explainers), `views/` (one file per place)
-and `app.js` with its sibling modules (the step cards and the grading model,
-which the React views read too), styled by
+folder per place ported so far: Portfolio, Bugs, Team, Repo).
+Reference is still being ported. Until it is, it runs from `public/legacy/`
+as before: `views/reference.js` and `methodology.js` render it, `kit.js` holds
+its explainers, and the code viewer (`codeview.js`) opens file links. The
+grading model (`app.js`, `trend.js`, `fixfirst.js`) stays there too for now;
+the React views read it. The legacy page is styled by
 `src/legacy.css`, which applies only inside `.legacy` regions.
-`src/components/legacy-view.tsx` shows them.
+`src/components/legacy-view.tsx` shows it.
 
 **Reference** (`#/reference`, `dashboard/public/legacy/methodology.js`) explains, for anyone
 reading the dashboard, how each number is gathered, which tools run, how grades
@@ -820,8 +820,9 @@ Now and Next. The thresholds and wording are in `RULES` in `dashboard/public/leg
 
 Clicking a file path opens the file as it was at the commit the run audited,
 read from the local repo (`/api/source`), with the finding's line highlighted.
-Paths in the secrets table and Semgrep credential findings aren't linked, so
-a secret isn't put on screen. Syntax colouring is highlight.js 11.9.0
+Paths in the secrets table, the "secrets still in the code" fix, Semgrep
+credential findings and non-PHP files reachable from the web root aren't
+linked, so a secret isn't put on screen. Syntax colouring is highlight.js 11.9.0
 (BSD-3-Clause), vendored in `dashboard/public/legacy/vendor/`; the build bundles
 everything else, so the dashboard loads nothing from outside this machine; files over 300 KB are shown plain.
 

@@ -9,7 +9,6 @@ export function LegacyView({ output, renderKey }: { output: LegacyViewOutput; re
 
   useLayoutEffect(() => {
     const root = ref.current!;
-    setFileContext(null);
     root.innerHTML = output.html;
     output.mount?.(root, go);
     return () => { root.innerHTML = ''; };

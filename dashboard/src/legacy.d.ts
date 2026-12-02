@@ -19,9 +19,7 @@ declare global {
 
   let DATA: Reports | null;
   let CONTRIB: Contributors | null;
-  const FixFirst: { use(bugrisk: unknown): void };
-  function initTips(): void;
-  function setFileContext(ctx: unknown): void;
+  const FixFirst: { use(bugrisk: unknown): void; items(s: Summary): LegacyFixItem[] };
 
   // ---- the grading model (app.js, trend.js) ----
   type LegacyBand = ((v: number) => 'good' | 'warn' | 'bad') & { desc: string };
@@ -29,7 +27,15 @@ declare global {
     id: string; label: string; help: string; why: string; digits?: number;
     fmt?: (v: number) => string; get: (s: Summary) => number | null | undefined; band?: LegacyBand;
   };
-  type LegacyCategoryGrade = { id: string; label: string; letter: LegacyGrade; pts: number | null };
+  type LegacyScale = { dir: 'low' | 'high'; t: [number, number, number, number] };
+  type LegacyMeasure = {
+    id?: string; label: string; value: number | null | undefined; pts: number | null; fmt: (v: number) => string;
+    scale: LegacyScale; cap?: boolean; capOnly?: boolean;
+  };
+  type LegacyCategoryGrade = {
+    id: string; label: string; what: string; letter: LegacyGrade; pts: number | null;
+    measures: LegacyMeasure[]; capped: boolean; cappedBy: string | null; notGraded: string | null; weighted?: boolean;
+  };
   type LegacyReportCard = { overall: LegacyGrade; gpa: number | null; cats: LegacyCategoryGrade[] };
   type LegacyTrendPoint = { s: Summary; rc: LegacyReportCard; date: string; code: number | null };
   type LegacyTrendSummary =
@@ -46,6 +52,14 @@ declare global {
   function metricTip(m: LegacyMetric): string;
   function gpaLetter(gpa: number | null): LegacyGrade | '—';
   const Trend: { points(t: Target): LegacyTrendPoint[]; summary(t: Target): LegacyTrendSummary };
+  /** The grade target for an A, e.g. "≤ 5". */
+  function target(m: LegacyMeasure): string;
+  // "Fix these first" (fixfirst.js): the ranked list; the React view draws it.
+  type LegacyFixItem = {
+    prio: 1 | 2 | 3 | 4; area: string; weight: number; title: string; why: string; fix: string; effort: 'S' | 'M' | 'L';
+    where: { path: string; line?: number | string | null; label?: string; notFile?: boolean; hot?: string | null }[];
+    link?: { href: string; text: string };
+  };
   const Kit: { explain(id: string): LegacyExplanation | null };
   function step(s: Summary, name: string): Summary | undefined;
 
@@ -59,7 +73,6 @@ declare global {
   function codeLines(counts: Summary): number;
   function personReportCard(counts: Summary, s: Summary): { cats: LegacyPersonCategory[]; gpa: number | null; overall: LegacyGrade | '—' };
 
-  const RepoView: LegacyView & { categoryRoute(repo: string, categoryId: string): Route };
   const ReferenceView: LegacyView;
 
   interface Window {

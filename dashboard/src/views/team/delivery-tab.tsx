@@ -3,6 +3,8 @@
 // repository's production branch.
 import { useState } from 'react';
 
+import { ChartTableCard } from '@/components/charts';
+import { Callout, Grid, Link, Mono, Muted, Note, Section, Tiles, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,9 +12,6 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { format } from '@/lib/router';
 import type { Contributors, Summary } from '@/lib/store';
-
-import { ChartTableCard } from './charts';
-import { Callout, Grid, Link, Mono, Muted, Note, Section, Tiles, ToneBadge, num, pct } from './ui';
 
 const ALL = '__all__';
 // The release log's filters, kept across visits to the tab, as before.

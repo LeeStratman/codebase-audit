@@ -1,12 +1,11 @@
-// The Team pages' charts, drawn as SVG: a simple bar, stacked-bar or line
-// chart with its table; quarterly lines over the team's middle half; and a
-// range strip placing one value against that middle half.
+// Charts drawn as SVG: a simple bar, stacked-bar or line chart with its table;
+// quarterly lines over the team's middle half; and a range strip placing one
+// value against that middle half.
 import { useState } from 'react';
 
+import { Fold, Legend, Note, Section, Swatch, type SwatchKind, Tip, num } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import { cn } from '@/lib/utils';
-
-import { Fold, Legend, Note, Section, Swatch, type SwatchKind, Tip, num } from './ui';
 
 const CAT = (k: number) => `var(--cat-${(k % 4) + 1})`;
 

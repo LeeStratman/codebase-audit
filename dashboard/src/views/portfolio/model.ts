@@ -2,7 +2,7 @@
 // and which moved most over about a year. Grades come from the report card
 // in public/legacy/app.js (reportCard, Trend) until that is ported.
 import type { Severity } from '@/components/findings-list';
-import type { Grade } from '@/components/grade-badge';
+import { type Grade, toGrade } from '@/components/grade-badge';
 import type { Route } from '@/lib/router';
 import type { Dataset, RepoRecord, Target } from '@/lib/store';
 
@@ -33,7 +33,6 @@ export const KIND: Record<AttentionKind, { rank: number; severity: Severity }> =
 export const num = (n: number) => n.toLocaleString();
 export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 export const monthLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-export const toGrade = (g: unknown): Grade | null => (['A', 'B', 'C', 'D', 'F'].includes(g as string) ? (g as Grade) : null);
 export const catLabel = (id: string) => CATEGORIES.find((c) => c.id === id)?.label || id;
 export const isOpen = (l: { triage?: string }) => !['not_a_bug', 'fixed'].includes(l.triage ?? '');
 

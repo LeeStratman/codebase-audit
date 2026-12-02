@@ -15,10 +15,11 @@ import { type Route, type RouteError, format, parse } from '@/lib/router';
 import { type Dataset, load } from '@/lib/store';
 import { BugsPage } from '@/views/bugs/bugs-page';
 import { PortfolioPage } from '@/views/portfolio/portfolio-page';
+import { RepoPage, repoTitle } from '@/views/repo/repo-page';
 import { TeamPage, teamTitle } from '@/views/team/team-page';
 
 // Views not yet ported to React (public/legacy/views/).
-const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio' | 'bugs' | 'team'>, LegacyView> = { repo: RepoView, reference: ReferenceView };
+const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio' | 'bugs' | 'team' | 'repo'>, LegacyView> = { reference: ReferenceView };
 
 type Page = { title: string; crumbs: LegacyCrumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
 
@@ -30,6 +31,11 @@ function resolve(route: Route | RouteError, data: Dataset, key: string): Page {
   }
   if (route.view === 'bugs') {
     return { title: 'Bugs', crumbs: [], element: <BugsPage key={key} filters={route.filters} data={data} /> };
+  }
+  if (route.view === 'repo') {
+    const head = repoTitle(route, data);
+    if (!head) return { notFound: { error: 'unknown-repo', repo: route.repo } };
+    return { ...head, element: <RepoPage key={key} route={route} data={data} /> };
   }
   if (route.view === 'team') {
     const head = teamTitle(route, data);

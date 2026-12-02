@@ -1,11 +1,10 @@
 // Knowledge risk: repositories one person carries, and areas only one person
 // knows. A team risk, not a score.
+import { Grid, Lead, Link, Mono, Section, Tiles, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { format } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
-
-import { Grid, Lead, Link, Mono, Section, Tiles, ToneBadge, num, pct } from './ui';
 
 export function KnowledgeTab({ data }: { data: Dataset }) {
   const contrib = data.contributors!;

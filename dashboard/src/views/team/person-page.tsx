@@ -1,14 +1,14 @@
 // One contributor's profile, private to them and their manager: their figures
 // against the anonymous team band, grades on the code they wrote, and every
 // change and defect behind the numbers, so each attribution can be checked.
+import { BandChart } from '@/components/charts';
+import { Callout, Fold, Grid, Mono, Muted, Note, Section, Tiles, num, pct, plural } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { PageHeader } from '@/components/page-header';
 import { SimpleTable } from '@/components/simple-table';
 import type { Dataset, Summary } from '@/lib/store';
 
-import { BandChart } from './charts';
 import { Contributions, PersonGrades, Quality, ReportCard } from './person-sections';
-import { Callout, Fold, Grid, Mono, Muted, Note, Section, Tiles, num, pct, plural } from './ui';
 
 function ShippedIn({ r }: { r: Summary | null | undefined }) {
   if (!r) return <Muted>—</Muted>;

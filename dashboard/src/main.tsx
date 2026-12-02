@@ -10,6 +10,5 @@ import '@/index.css';
 // mount them twice) until they're ported.
 window.Router = Router;
 redirectLegacy();
-initTips();
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -2,12 +2,12 @@
 // Report-card measures are drawn against the team's middle half and median;
 // volume measures as a share of the team total (former colleagues and everyone
 // without a profile combined); quarterly series as one line per person.
+import { type BandPoint, Explain, QuarterChart } from '@/components/charts';
+import { Callout, Fold, Grid, Legend, Link, Note, Section, type SwatchKind, Tip, num, pct } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import type { Contributors, Summary } from '@/lib/store';
 
-import { type BandPoint, Explain, QuarterChart } from './charts';
 import { personHref } from './contributors-tab';
-import { Callout, Fold, Grid, Legend, Link, Note, Section, type SwatchKind, Tip, num, pct } from './ui';
 
 const AREAS = ['Code quality', 'Reliability', 'Testing', 'Process'];
 const PERCENT = new Set(['rework', 'cleanup', 'tests', 'traceability']);
