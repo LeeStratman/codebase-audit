@@ -757,12 +757,15 @@ every page load, so a new `bin/audit` run shows up on refresh.
 
 Code layout, in `dashboard/`: `src/App.tsx` (the shell: sidebar, repository
 search, breadcrumbs, routing to views), `src/lib/router.ts` (URL ↔ route),
-`src/lib/store.ts` (loads the three feeds) and `src/components/` (the app's
-components; `ui/` holds the shadcn components, copied in and owned here).
-The views are being ported to React one at a time. Until each is, it runs from
-`public/legacy/` as before: `kit.js` (grade chips, metric tiles, charts with a
-table view, findings lists, the heatmap, explainers), `views/` (one file per
-place) and `app.js` with its sibling modules (the step cards), styled by
+`src/lib/store.ts` (loads the three feeds), `src/components/` (shared pieces:
+grade badges, metric tiles, findings lists, explainers, trend sparklines; `ui/`
+holds the shadcn components, copied in and owned here) and `src/views/` (one
+folder per place ported so far: Portfolio).
+The other views are being ported to React one at a time. Until each is, it runs
+from `public/legacy/` as before: `kit.js` (grade chips, metric tiles, charts
+with a table view, findings lists, explainers), `views/` (one file per place)
+and `app.js` with its sibling modules (the step cards and the grading model,
+which the React views read too), styled by
 `src/legacy.css`, which applies only inside `.legacy` regions.
 `src/components/legacy-view.tsx` shows them.
 

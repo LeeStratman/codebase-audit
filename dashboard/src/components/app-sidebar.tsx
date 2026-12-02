@@ -41,7 +41,7 @@ export function AppSidebar({ active, data, onSearch, routeKey }: {
     <Sidebar>
       <SidebarHeader className="gap-3 p-3">
         <a href="#/" className="flex items-center gap-2 px-1 py-1 text-[15px] font-semibold text-sidebar-foreground">
-          <span aria-hidden="true" className="size-[18px] rounded-[5px] bg-[linear-gradient(135deg,var(--good)_0_50%,var(--primary)_50%_100%)]" />
+          <span aria-hidden="true" className="size-[18px] rounded-[5px] bg-[linear-gradient(135deg,var(--good)_0_50%,var(--link)_50%_100%)]" />
           Code quality
         </a>
         <button

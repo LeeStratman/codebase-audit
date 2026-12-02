@@ -20,13 +20,35 @@ declare global {
   let DATA: Reports | null;
   let CONTRIB: Contributors | null;
   const FixFirst: { use(bugrisk: unknown): void };
-  const Trend: { points(t: Target): { s: Summary; code: number | null }[] };
-  function reportCard(s: Summary): { overall: LegacyGrade | null; gpa: number | null };
   function initTips(): void;
   function setFileContext(ctx: unknown): void;
 
-  const PortfolioView: LegacyView;
-  const RepoView: LegacyView;
+  // ---- the grading model (app.js, trend.js) ----
+  type LegacyBand = ((v: number) => 'good' | 'warn' | 'bad') & { desc: string };
+  type LegacyMetric = {
+    id: string; label: string; help: string; why: string; digits?: number;
+    fmt?: (v: number) => string; get: (s: Summary) => number | null | undefined; band?: LegacyBand;
+  };
+  type LegacyCategoryGrade = { id: string; label: string; letter: LegacyGrade; pts: number | null };
+  type LegacyReportCard = { overall: LegacyGrade; gpa: number | null; cats: LegacyCategoryGrade[] };
+  type LegacyTrendPoint = { s: Summary; rc: LegacyReportCard; date: string; code: number | null };
+  type LegacyTrendSummary =
+    | { delta: null; pts: LegacyTrendPoint[] }
+    | { delta: number; base: LegacyTrendPoint & { code: number }; last: LegacyTrendPoint & { code: number }; pts: (LegacyTrendPoint & { code: number })[] };
+  type LegacyExplanation = { title: string; meaning: string; threshold?: string; howMeasured: string; referenceAnchor: string };
+
+  const TIER_ORDER: string[];
+  const METRICS: LegacyMetric[];
+  const CATEGORIES: { id: string; label: string }[];
+  const COLUMN_TIPS: Record<'target' | 'tier' | 'overall' | 'trend' | 'asof', [string, string]>;
+  function reportCard(s: Summary): LegacyReportCard;
+  function metric(id: string): LegacyMetric['get'];
+  function metricTip(m: LegacyMetric): string;
+  function gpaLetter(gpa: number | null): LegacyGrade | '—';
+  const Trend: { points(t: Target): LegacyTrendPoint[]; summary(t: Target): LegacyTrendSummary };
+  const Kit: { explain(id: string): LegacyExplanation | null };
+
+  const RepoView: LegacyView & { categoryRoute(repo: string, categoryId: string): Route };
   const BugsView: LegacyView;
   const TeamView: LegacyView;
   const ReferenceView: LegacyView;

@@ -266,36 +266,6 @@ const Kit = (() => {
     b.textContent = show ? 'Show fewer' : `Show all ${b.parentElement.querySelectorAll('.fl-item').length}`;
   });
 
-  // ---- health heatmap -------------------------------------------------------
-
-  /** @param {RepoHealth[]} rows @param {string[]} categories */
-  function healthHeatmap(rows, categories) {
-    const cats = categories.map((id) => CATEGORIES.find((c) => c.id === id)).filter(Boolean);
-    const tiers = TIER_ORDER.filter((t) => rows.some((r) => r.tier === t));
-    const cols = cats.length + 3;
-    const body = tiers.map((tier) => {
-      const list = rows.filter((r) => r.tier === tier);
-      return `<tr class="hm-group"><th colspan="${cols}" class="text">${esc(tier)} <span class="note">${list.length}</span></th></tr>
-        ${list.map((r) => {
-          const t = DATA.targets.find((x) => x.target === r.name);
-          return `<tr>
-            <td class="text hm-name"><a href="${esc(Router.format({ view: 'repo', repo: r.name, tab: 'summary' }))}">${esc(r.name)}</a></td>
-            <td>${gradeChip(r.overall, { gpa: r.gpa, label: `${r.name} overall` })}</td>
-            <td class="text">${t ? Trend.cell(t) : ''}</td>
-            ${cats.map((c) => {
-              const g = toGrade(r.categories[c.id]);
-              return g ? `<td><a class="hm-cell g-${g}" href="${esc(Router.format(RepoView.categoryRoute(r.name, c.id)))}" aria-label="${esc(`${r.name}, ${c.label}: ${g}`)}" title="${esc(`${c.label}: ${g}`)}">${g}</a></td>` : '<td><span class="hm-cell g-na" title="Not graded">·</span></td>';
-            }).join('')}
-          </tr>`;
-        }).join('')}`;
-    }).join('');
-    return `<div class="table-wrap hm-wrap"><table class="hm">
-      <thead><tr><th class="text">Repository</th><th>Overall ${explainBtn('overall', 'Overall')}</th><th class="text">Trend ${explainBtn('trend', 'Trend')}</th>
-        ${cats.map((c) => `<th><span class="hm-col">${esc(c.label)}</span>${explainBtn(c.id, c.label)}</th>`).join('')}</tr></thead>
-      <tbody>${body || `<tr><td colspan="${cols}" class="empty">No repositories match.</td></tr>`}</tbody>
-    </table></div>`;
-  }
-
   // ---- section index --------------------------------------------------------
 
   /** @param {SectionRef[]} sections */
@@ -305,5 +275,5 @@ const Kit = (() => {
     </nav>`;
   }
 
-  return { gradeChip, metricTile, chartTable, findingsList, healthHeatmap, sectionIndex, explain };
+  return { gradeChip, metricTile, chartTable, findingsList, sectionIndex, explain };
 })();

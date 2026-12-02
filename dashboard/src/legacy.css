@@ -111,8 +111,6 @@
 
   .dora .tiles { margin-bottom: 8px; }
 
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-
   .chip {
     border: 1px solid var(--lg-border); background: var(--lg-surface); color: var(--lg-text);
     border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer;
@@ -419,13 +417,9 @@
 
   .spark .mid { stroke: var(--lg-grid); stroke-width: 1; }
 
-  .trend-cell { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--lg-muted); }
+  .chg.good, .trend-badge.good { color: var(--lg-good); }
 
-  .trend-cell .delta { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 36px; text-align: left; }
-
-  .trend-cell.good, .chg.good, .trend-badge.good { color: var(--lg-good); }
-
-  .trend-cell.bad, .chg.bad, .trend-badge.bad { color: var(--lg-bad); }
+  .chg.bad, .trend-badge.bad { color: var(--lg-bad); }
 
   .chg.steady, .trend-badge.steady { color: var(--lg-muted); }
 
@@ -640,12 +634,6 @@
 
   #contribs .seg button.on { background: none; color: var(--lg-accent); border-color: var(--lg-accent); }
 
-  .list-section { margin-top: 8px; }
-
-  .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-
-  .list-head h2 { margin: 0; font-size: 17px; }
-
   /* ---- grade chip */
   .gchip { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; padding: 0 6px; border-radius: 6px; font: 700 13px/1 inherit; border: 1px solid transparent; vertical-align: middle; }
 
@@ -720,10 +708,6 @@
 
   .mt-row .note { margin: 0; }
 
-  .grade-dist { display: flex; gap: 2px; margin-top: 8px; border-radius: 4px; overflow: hidden; font-size: 10.5px; font-weight: 650; }
-
-  .grade-dist span { text-align: center; padding: 1px 0; white-space: nowrap; overflow: hidden; }
-
   /* ---- charts (kit.chartTable) */
   .kchart svg { width: 100%; height: auto; display: block; }
 
@@ -775,50 +759,6 @@
   .fl-title .note { font-weight: 400; margin-left: 4px; }
 
   .fl-body { font-size: 13px; margin-top: 2px; }
-
-  .reasons { margin: 0; padding-left: 16px; line-height: 1.6; }
-
-  /* ---- what changed */
-  .mv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-
-  @media (max-width: 640px) { .mv-grid { grid-template-columns: 1fr; } }
-
-  .mv-col h3 { margin: 0 0 6px; }
-
-  .mv-list { list-style: none; margin: 0; padding: 0; }
-
-  .mv-list li { padding: 7px 0; border-top: 1px solid var(--lg-border); font-size: 13.5px; }
-
-  .mv-list li:first-child { border-top: 0; }
-
-  .mv-list .note { margin: 2px 0 0; }
-
-  .mv-delta { font-weight: 650; font-variant-numeric: tabular-nums; margin: 0 6px; font-size: 12.5px; }
-
-  .mv-delta.good { color: var(--lg-good); }
-
-  .mv-delta.bad { color: var(--lg-bad); }
-
-  /* ---- health heatmap */
-  .hm th, .hm td { padding: 5px 6px; text-align: center; }
-
-  .hm th.text, .hm td.text { text-align: left; }
-
-  .hm thead th { cursor: default; white-space: nowrap; font-size: 11.5px; vertical-align: bottom; }
-
-  .hm-col { display: inline-block; }
-
-  .hm-group th { background: var(--lg-bg); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--lg-muted); padding-top: 10px; position: static; }
-
-  .hm-name a { font-weight: 550; }
-
-  .hm-cell { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 26px; border-radius: 6px; font-weight: 700; font-size: 13px; border: 1px solid transparent; }
-
-  a.hm-cell:hover { text-decoration: none; box-shadow: 0 0 0 2px currentColor; }
-
-  .hm-key { width: 22px; height: 20px; font-size: 11px; margin-right: 2px; }
-
-  .hm tbody tr:hover { background: var(--lg-hover); }
 
   /* ---- repository view */
   .repo-head .repo-title { display: flex; align-items: center; gap: 14px; }
@@ -933,14 +873,6 @@
   details.card > summary .note { display: block; margin: 4px 0 0; }
 
   details.card[open] > summary { margin-bottom: 12px; }
-
-  .hm th, .hm td { padding: 5px 4px; }
-
-  .hm-cell { width: 30px; }
-
-  .hm td.hm-name, .hm thead th:first-child { position: sticky; left: 0; background: var(--lg-surface); z-index: 1; padding-left: 10px; }
-
-  .hm tbody tr:hover td.hm-name { background: color-mix(in srgb, var(--lg-text) 4%, var(--lg-surface)); }
 
   @media (max-width: 640px) {
     .mtiles { grid-template-columns: 1fr 1fr; gap: 8px; }

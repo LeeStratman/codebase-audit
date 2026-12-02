@@ -321,19 +321,10 @@ function initTips() {
   window.addEventListener('scroll', hide, { passive: true });
 }
 
-function metricCell(m, s) {
-  const v = m.get(s);
-  if (v == null) return '<td class="na">—</td>';
-  const cls = m.band ? m.band(v) : '';
-  const text = m.fmt ? m.fmt(v) : num(v, m.digits);
-  return `<td class="${cls}">${text}</td>`;
-}
-
 // ---- state -----------------------------------------------------------------
 
 let DATA = null;
 let CONTRIB = null;
-const view = { tiers: [], q: '', sort: 'tier', dir: 1 }; // Raw numbers table on the Portfolio view
 
 
 
@@ -348,63 +339,6 @@ function tile(label, value, note, cls = '') {
   return `<div class="tile ${cls}"><div class="label">${esc(label)}</div><div class="value">${value}</div>${note ? `<div class="note">${esc(note)}</div>` : ''}</div>`;
 }
 
-
-function sortedTargets() {
-  const order = Object.fromEntries(TIER_ORDER.map((t, i) => [t, i]));
-  let rows = DATA.targets.map(latest);
-  if (view.tiers.length) rows = rows.filter((s) => view.tiers.includes(s.tier));
-  if (view.q) rows = rows.filter((s) => s.target.toLowerCase().includes(view.q.toLowerCase()));
-  const key = (s) => {
-    if (view.sort === 'target') return s.target;
-    if (view.sort === 'tier') return order[s.tier] ?? 99;
-    return METRICS.find((m) => m.id === view.sort).get(s);
-  };
-  return rows.sort((a, b) => {
-    const ka = key(a), kb = key(b);
-    if (ka == null && kb == null) return a.target.localeCompare(b.target);
-    if (ka == null) return 1;
-    if (kb == null) return -1;
-    const c = typeof ka === 'string' ? ka.localeCompare(kb) : ka - kb;
-    return c * view.dir || a.target.localeCompare(b.target);
-  });
-}
-
-function scorecardTable() {
-  const head = (id, label, help, cls = '') => {
-    const on = view.sort === id;
-    return `<th class="${cls} ${on ? 'sorted' : ''}" data-sort="${id}"${tipAttrs(label, help)}>${esc(label)}${on ? `<span class="arrow">${view.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`;
-  };
-  const rows = sortedTargets();
-  return `<table>
-    <thead><tr>
-      ${head('target', 'Repository', COLUMN_TIPS.target[1])}
-      ${head('tier', 'Tier', COLUMN_TIPS.tier[1], 'text')}
-      <th class="text"${tipAttrs(...COLUMN_TIPS.asof)}>Code as of</th>
-      ${METRICS.map((m) => head(m.id, m.label, metricTip(m))).join('')}
-    </tr></thead>
-    <tbody>${rows.map((s) => `<tr>
-      <td><a href="#/repo/${encodeURIComponent(s.target)}">${esc(s.target)}</a></td>
-      <td class="text tier">${esc(s.tier)}</td>
-      <td class="text">${esc(s.ref === 'working-tree' ? 'worktree' : s.commit_date)}</td>
-      ${METRICS.map((m) => metricCell(m, s)).join('')}
-    </tr>`).join('') || `<tr><td colspan="${METRICS.length + 3}" class="empty">No repositories match.</td></tr>`}</tbody>
-  </table>`;
-}
-
-
-function bindSort() {
-  document.querySelectorAll('#scorecard th[data-sort]').forEach((th) => th.addEventListener('click', () => {
-    const id = th.dataset.sort;
-    if (view.sort === id) view.dir = -view.dir;
-    else { view.sort = id; view.dir = 1; }
-    redrawTable();
-  }));
-}
-
-function redrawTable() {
-  document.getElementById('scorecard').innerHTML = scorecardTable();
-  bindSort();
-}
 
 // ---- repository page -------------------------------------------------------
 

@@ -13,8 +13,23 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { useLocationHash } from '@/hooks/use-location-hash';
 import { type Route, type RouteError, format, parse } from '@/lib/router';
 import { type Dataset, load } from '@/lib/store';
+import { PortfolioPage } from '@/views/portfolio/portfolio-page';
 
-const VIEWS = { portfolio: PortfolioView, repo: RepoView, bugs: BugsView, team: TeamView, reference: ReferenceView };
+// Views not yet ported to React (public/legacy/views/).
+const LEGACY_VIEWS: Record<Exclude<Route['view'], 'portfolio'>, LegacyView> = { repo: RepoView, bugs: BugsView, team: TeamView, reference: ReferenceView };
+
+type Page = { title: string; crumbs: LegacyCrumb[]; element: React.ReactNode } | { notFound: Partial<RouteError> };
+
+/** What the route shows. `key` changes on every navigation, so each view starts afresh, as before. */
+function resolve(route: Route | RouteError, data: Dataset, key: string): Page {
+  if ('error' in route) return { notFound: route };
+  if (route.view === 'portfolio') {
+    return { title: 'Portfolio', crumbs: [], element: <PortfolioPage key={key} filters={route.filters} data={data} /> };
+  }
+  const out = LEGACY_VIEWS[route.view].render(route, data);
+  if (out.error) return { notFound: out };
+  return { title: out.title, crumbs: out.crumbs || [], element: <LegacyView output={out} renderKey={key} /> };
+}
 
 function notFoundMessage(err: RouteError | Partial<RouteError>) {
   if (err.error === 'unknown-repo') return `No report for “${err.repo}”.`;
@@ -43,24 +58,26 @@ export default function App() {
   }, []);
 
   const route: Route | RouteError | null = data ? parse(hash, data) : null;
-  // The legacy views render once per navigation, as before (key changes on each).
-  const { output, notFound } = useMemo((): { output: LegacyViewOutput | null; notFound: Partial<RouteError> | null } => {
-    if (!data || !route) return { output: null, notFound: null };
-    if ('error' in route) return { output: null, notFound: route };
-    const out = VIEWS[route.view].render(route, data);
-    return out.error ? { output: null, notFound: out } : { output: out, notFound: null };
-  }, [data, key]);
+  const page = useMemo(() => (data && route ? resolve(route, data, key) : null), [data, key]);
+  const shown = page && 'element' in page ? page : null;
+
+  // After each navigation (not the first load): back to the top, focus on the heading.
+  useEffect(() => {
+    if (key === firstKey.current) return;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('#app h1')?.focus({ preventScroll: true });
+  }, [key]);
 
   const repos: RepoMatch[] = useMemo(() => (data?.repos || [])
     .map((r) => { const rc = reportCard(r.latest); return { name: r.name, tier: r.tier, grade: rc.gpa == null ? null : rc.overall }; })
     .sort((a, b) => a.name.localeCompare(b.name)), [data]);
 
-  const title = loadError ? 'Couldn’t load the reports' : !data ? 'Loading' : output ? output.title : 'Not found';
+  const title = loadError ? 'Couldn’t load the reports' : !data ? 'Loading' : shown ? shown.title : 'Not found';
   useEffect(() => { document.title = `${title} · Code quality`; }, [title]);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
-  const crumbs = output?.crumbs || [];
-  const active = route && !('error' in route) && output ? route.view : null;
+  const crumbs = shown?.crumbs || [];
+  const active = route && !('error' in route) && shown ? route.view : null;
 
   return (
     <SidebarProvider>
@@ -96,11 +113,11 @@ export default function App() {
             <Message title="Couldn’t load the reports">{loadError}. Start the dashboard with <code className="font-mono">bin/dashboard</code>.</Message>
           ) : !data ? (
             <p className="text-muted-foreground">Loading reports…</p>
-          ) : output ? (
-            <LegacyView output={output} renderKey={key} focusHeading={key !== firstKey.current} />
+          ) : shown ? (
+            shown.element
           ) : (
             <Message title="Not found">
-              {notFoundMessage(notFound || {})}{' '}
+              {notFoundMessage(page && 'notFound' in page ? page.notFound : {})}{' '}
               <a href="#/" className="underline underline-offset-4">Go to the portfolio</a> or search for a repository.
             </Message>
           )}

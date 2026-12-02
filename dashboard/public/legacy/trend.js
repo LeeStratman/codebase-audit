@@ -56,31 +56,6 @@ const Trend = (() => {
     return { delta: last.code - base.code, base, last, pts };
   }
 
-  function sparkline(pts) {
-    const W = 72, H = 22, P = 3;
-    const t0 = Date.parse(pts[0].date), t1 = Date.parse(pts[pts.length - 1].date);
-    const x = (p) => P + (t1 === t0 ? (W - 2 * P) / 2 : (Date.parse(p.date) - t0) / (t1 - t0) * (W - 2 * P));
-    const y = (v) => P + (H - 2 * P) * (1 - v / 4);
-    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(1)},${y(p.code).toFixed(1)}`).join('');
-    const end = pts[pts.length - 1];
-    return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
-      <line x1="${P}" x2="${W - P}" y1="${y(2)}" y2="${y(2)}" class="mid"/>
-      <path d="${d}"/><circle cx="${x(end)}" cy="${y(end.code)}" r="2.5"/></svg>`;
-  }
-
-  function cell(t) {
-    const sm = summary(t);
-    if (sm.delta == null) {
-      const why = t.history_snapshots ? 'No commits in the snapshot window: every past quarter is the same code as today.' : 'Only one audit. Run bin/trend to add past quarters.';
-      return `<span class="note" title="${esc(why)}">${t.history_snapshots ? 'unchanged' : '—'}</span>`;
-    }
-    const dir = direction(sm.delta);
-    const tip = `Code grade ${gpaLetter(sm.base.code)} (${sm.base.code.toFixed(2)}) in ${monthLabel(sm.base.date)}, `
-      + `${gpaLetter(sm.last.code)} (${sm.last.code.toFixed(2)}) now: ${dir.word}. ${sm.pts.length} points. `
-      + 'Live-site categories are left out: only today\'s audit measures them.';
-    return `<span class="trend-cell ${dir.cls}" title="${esc(tip)}">${sparkline(sm.pts)}<span class="delta">${dir.arrow} ${sm.delta > 0 ? '+' : ''}${sm.delta.toFixed(1)}</span></span>`;
-  }
-
   // ---- repository page -------------------------------------------------------
 
   function chart(pts) {
@@ -196,5 +171,5 @@ const Trend = (() => {
     });
   }
 
-  return { points, summary, cell, section, bind };
+  return { points, summary, section, bind };
 })();
