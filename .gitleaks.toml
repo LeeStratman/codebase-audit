@@ -1,0 +1,16 @@
+# Gitleaks config for THIS repository's own commits, used by the pre-commit
+# hook in .githooks/pre-commit. It is picked up automatically because gitleaks
+# reads (target path)/.gitleaks.toml.
+#
+# config/gitleaks.toml is a different thing: the generic config the audit runs
+# against the repositories it scans. Keep this file's allowlists about this
+# repository only, and keep that one generic.
+
+title = "codebase-audit (self)"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "PHP builtin function names ending in _keygen, not keys (generated list)"
+paths = ['''(^|/)php-builtins\.generated\.ts$''']

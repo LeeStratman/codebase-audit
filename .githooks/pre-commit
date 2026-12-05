@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Block commits that carry a secret. This repository is public, and the audit
+# working directories (work/, reports/, data/) hold real client code and live
+# credentials, so .gitignore alone is a seatbelt: `git add -f` goes around it.
+#
+# Installed by bin/setup, which sets core.hooksPath to .githooks.
+# Skip once with: git commit --no-verify
+set -uo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks not installed, staged changes NOT scanned." >&2
+    echo "pre-commit: install it with 'brew install gitleaks' (or run bin/setup)." >&2
+    exit 0
+fi
+
+if ! gitleaks git --staged --no-banner --redact; then
+    cat >&2 <<'MSG'
+
+pre-commit: staged changes look like they contain a secret. Nothing committed.
+
+Values above are redacted. If it is a real credential: unstage it, rotate it,
+and keep it out of the history. If it is a false positive, add a narrow
+allowlist to .gitleaks.toml (this repository) rather than using --no-verify.
+
+MSG
+    exit 1
+fi

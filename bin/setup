@@ -45,4 +45,8 @@ fi
 
 command -v gitleaks >/dev/null || brew install gitleaks
 
+# Scan staged changes for secrets before every commit (.githooks/pre-commit).
+# This repository is public and work/, reports/ and data/ hold real client code.
+git config core.hooksPath .githooks
+
 echo "Setup complete. Run: bin/audit <target>"
