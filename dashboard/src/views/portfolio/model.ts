@@ -39,15 +39,8 @@ export const isOpen = (l: { triage?: string }) => !['not_a_bug', 'fixed'].includ
 
 const targetOf = (data: Dataset, name: string): Target => data.reports.targets.find((t) => t.target === name)!;
 
-function openHighLeads(data: Dataset) {
-  const out: Record<string, number> = {};
-  for (const l of data.bugrisk?.leads || []) {
-    if (l.confidence === 'high' && isOpen(l)) out[l.target] = (out[l.target] || 0) + 1;
-  }
-  return out;
-}
 
-function reasons(r: RepoRecord, rc: ReportCard, change: GradeChange | null, highLeads: Record<string, number>) {
+function reasons(r: RepoRecord, rc: ReportCard, change: GradeChange | null) {
   const s = r.latest;
   const code = (section: string): Route => ({ view: 'repo', repo: r.name, tab: 'code', section });
   const out: AttentionReason[] = [];
@@ -60,15 +53,11 @@ function reasons(r: RepoRecord, rc: ReportCard, change: GradeChange | null, high
   const security = rc.cats.find((c) => c.id === 'security');
   if (rc.overall === 'F') out.push({ kind: 'failing-grade', text: 'Overall grade F', route: { view: 'repo', repo: r.name, tab: 'summary' } });
   else if (security?.letter === 'F' && !out.length) out.push({ kind: 'failing-grade', text: 'Security grade F', route: code('security') });
-  if (highLeads[r.name]) {
-    out.push({ kind: 'high-bugs', text: plural(highLeads[r.name], 'high-confidence likely bug'), route: { view: 'bugs', filters: { repos: [r.name], sources: ['likely'], confidence: ['high'], status: ['open'] } } });
-  }
   if (change?.direction === 'down') out.push({ kind: 'grade-drop', text: `Code grade down ${Math.abs(change.gpaDelta).toFixed(2)} since ${monthLabel(change.since)}`, route: { view: 'repo', repo: r.name, tab: 'history' } });
   return out.sort((a, b) => KIND[a.kind].rank - KIND[b.kind].rank);
 }
 
 export function health(data: Dataset): RepoHealth[] {
-  const highLeads = openHighLeads(data);
   return data.repos.map((r) => {
     const rc = reportCard(r.latest);
     const sm = Trend.summary(targetOf(data, r.name));
@@ -82,7 +71,7 @@ export function health(data: Dataset): RepoHealth[] {
       gpa: rc.gpa,
       categories: Object.fromEntries(rc.cats.map((c) => [c.id, c.pts == null ? null : toGrade(c.letter)])),
       change,
-      attention: r.tier === 'archived' ? [] : reasons(r, rc, change, highLeads),
+      attention: r.tier === 'archived' ? [] : reasons(r, rc, change),
     };
   });
 }
@@ -103,7 +92,10 @@ export function movers(data: Dataset, rows: RepoHealth[], limit: number): Mover[
     });
 }
 
-/** Needs-attention rows: security exposures first, then failing grades, likely bugs and falling grades. */
+/** Needs-attention rows, ordered. The high-confidence-bug reason is added by the
+ *  Attention Digest (./digest.ts) from the Lead Count, so one definition of a lead serves
+ *  every count on the dashboard.
+ *  Order: security exposures first, then failing grades, likely bugs and falling grades. */
 export function attentionList(rows: RepoHealth[]) {
   return rows.filter((r) => r.attention.length)
     .sort((a, b) => KIND[a.attention[0].kind].rank - KIND[b.attention[0].kind].rank

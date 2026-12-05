@@ -6,6 +6,7 @@ import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from '@/components/ui/sidebar';
+import { leadCount } from '@/lib/lead-count';
 import type { ViewName } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 
@@ -18,12 +19,6 @@ const NAV: { view: ViewName; label: string; href: string; icon: typeof Bug }[] =
 
 const FEED_LABEL: Record<string, string> = { contributors: 'Contributor data', bugrisk: 'Likely-bug data' };
 
-/** Open leads to review: high and medium confidence likely bugs, plus Jira candidates. */
-export function openBugCount(data: Dataset) {
-  return (data.bugrisk?.leads || []).filter((l) => ['high', 'medium'].includes(l.confidence) && !['not_a_bug', 'fixed'].includes(l.triage)).length
-    + (data.contributors?.triage?.candidates || []).filter((c) => c.linked_to_code || c.recent).length;
-}
-
 export function AppSidebar({ active, data, onSearch, routeKey }: {
   active: ViewName | null;
   data: Dataset | null;
@@ -33,7 +28,9 @@ export function AppSidebar({ active, data, onSearch, routeKey }: {
   const { setOpenMobile } = useSidebar();
   useEffect(() => { setOpenMobile(false); }, [routeKey, setOpenMobile]);
 
-  const bugs = data ? openBugCount(data) : 0;
+  // One definition of an outstanding lead, shared with the Bugs page and the portfolio.
+  const leads = data ? leadCount.tally({ confidence: ['high', 'medium'], status: ['open'] }, data) : null;
+  const bugs = leads?.available ? leads.count : 0;
   const audited = data?.repos.map((r) => r.latest.audited_on).sort().pop();
   const missing = data ? Object.entries(data.feeds).filter(([, s]) => !s.ok) : [];
 
@@ -67,7 +64,7 @@ export function AppSidebar({ active, data, onSearch, routeKey }: {
                     </a>
                   </SidebarMenuButton>
                   {n.view === 'bugs' && bugs > 0 && (
-                    <SidebarMenuBadge className="bg-warn-bg text-warn rounded-full" title={`${bugs} open leads to review (high and medium confidence, plus Jira candidates)`}>
+                    <SidebarMenuBadge className="bg-warn-bg text-warn rounded-full" title={[`${bugs} open leads to review`, leads?.available ? leads.excludes : null].filter(Boolean).join('. ')}>
                       {bugs.toLocaleString()}
                     </SidebarMenuBadge>
                   )}

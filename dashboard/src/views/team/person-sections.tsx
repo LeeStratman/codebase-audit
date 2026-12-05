@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
 import { Strip } from '@/components/charts';
+import { GradeDetailDialog } from '@/components/grade-detail';
 import { chipClass as chip } from '@/components/chip';
 import { type Grade, gradeVariants } from '@/components/grade-badge';
 import { Fold, H3, Lead, Legend, Link, Mono, Muted, Note, Section, Tiles, Tip, type Tone, ToneBadge, num, pct } from '@/components/kit';
@@ -11,8 +12,10 @@ import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { glossary } from '@/lib/glossary';
+import { type PersonDetailAddress, personDetail, personFromRoute, personToRoute } from '@/lib/grade-presenter';
 import { LETTERS, type PersonCategory, type ReportCard, codeLines, gpaLetter, personReportCard } from '@/lib/grading';
-import { format } from '@/lib/router';
+import { type Route, format, replace } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -40,7 +43,24 @@ export function GpaCell({ rc }: { rc: { gpa: number | null; overall: string } })
   );
 }
 
-export function PersonGradeCell({ c, who }: { c: PersonCategory; who: string }) {
+export function PersonGradeCell({ c, who, onOpen }: { c: PersonCategory; who: string; onOpen?: () => void }) {
+  // With somewhere to open, the cell leads to the one rendering of the measures
+  // behind it (src/components/grade-detail.tsx) instead of restating them in a tooltip.
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`${who}: ${c.label} — the measures behind this`}
+        className={cn(
+          'cursor-pointer hover:brightness-95 hover:ring-1 hover:ring-current',
+          c.pts == null ? 'text-muted-foreground' : gradeVariants({ grade: c.letter as Grade }),
+        )}
+      >
+        {c.pts == null ? '—' : c.letter}
+      </button>
+    );
+  }
   if (c.pts == null) {
     const why = c.measures.every((m) => m.base === 0) ? 'No code of this kind.' : 'Too little code of this kind to grade, or not measured in this audit.';
     return (
@@ -56,7 +76,12 @@ export function PersonGradeCell({ c, who }: { c: PersonCategory; who: string }) 
   return <LetterTip letter={c.letter} title={`${who}: ${c.label}`} body={lines.join('\n')} />;
 }
 
-export function PersonGrades({ p, data }: { p: Summary; data: Dataset }) {
+export function PersonGrades({ p, data, route }: { p: Summary; data: Dataset; route: Extract<Route, { view: 'team' }> }) {
+  // The measures open at their own address, as a repository's do.
+  const [open, setOpen] = useState<PersonDetailAddress | null>(() => personFromRoute(route));
+  const shown = open ? personDetail(open, data, glossary) : null;
+  const openDetail = (a: PersonDetailAddress) => { setOpen(a); replace(personToRoute(a)); };
+  const closeDetail = () => { setOpen(null); replace({ view: 'team', tab: 'contributors', person: p.name }); };
   const repos = ((p.grades?.repos || []) as Summary[]).flatMap((r) => {
     const t = data.reports.targets.find((x) => x.target === r.repo);
     if (!t) return [];
@@ -84,7 +109,7 @@ export function PersonGrades({ p, data }: { p: Summary; data: Dataset }) {
       )))],
     ...repos.map((r) => [
       <Link href={format({ view: 'repo', repo: r.repo, tab: 'people' })}>{r.repo}</Link>, num(r.lines), <GpaCell rc={r.rc} />,
-      ...r.rc.cats.map((c) => <PersonGradeCell c={c} who={`${p.name}, ${r.repo}`} />),
+      ...r.rc.cats.map((c) => <PersonGradeCell c={c} who={`${p.name}, ${r.repo}`} onOpen={() => openDetail({ person: p.name, repo: r.repo })} />),
     ]),
   ];
   return (
@@ -92,9 +117,20 @@ export function PersonGrades({ p, data }: { p: Summary; data: Dataset }) {
       <Lead>Each repository’s report card, rated on the code {p.name} owns there today (git blame) and graded on that repository’s scales.</Lead>
       <SimpleTable headers={['Repository', 'Their PHP/JS lines', 'Average', ...cats.map((c) => c.label)]} rows={rows} />
       <Note>
-        All repositories weights each repository’s grade by their lines there. Hover a grade for its measures. Blame credits whoever last changed a line in
-        substance, so inherited code they edited heavily counts as theirs. {PERSON_SPLIT_NOTE}
+        All repositories weights each repository’s grade by their lines there. Click a grade for the measures behind it. Blame credits whoever last
+        changed a line in substance, so inherited code they edited heavily counts as theirs. {PERSON_SPLIT_NOTE}
       </Note>
+      <GradeDetailDialog
+        shown={shown}
+        onClose={closeDetail}
+        heading={open ? `${p.name} in ${open.repo}` : undefined}
+        footnote={(
+          <Note>
+            Graded on the code {p.name} owns in this repository today (git blame), on the repository’s own scales. A measure needs enough of the code it
+            covers before it is graded. {PERSON_SPLIT_NOTE}
+          </Note>
+        )}
+      />
     </Section>
   );
 }

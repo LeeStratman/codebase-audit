@@ -1,29 +1,27 @@
-// The Summary tab: how the repository is and what to do first. The overall
-// grade and each category's weakest measure, a few headline numbers, the
-// ranked "Fix these first" list, the AI review and the full report card.
-import { GradeBadge, toGrade } from '@/components/grade-badge';
-import { Fold, Grid, Link, ToneBadge, num } from '@/components/kit';
+// The Summary tab: how the repository is and what to do first. The report card
+// (one grade, each category's weakest measure), a few headline numbers, the
+// ranked "Fix these first" list and the AI review. Every measure behind the
+// grades opens on demand, at its own address.
+import { useMemo, useState } from 'react';
+
+import { GradeDetailDialog } from '@/components/grade-detail';
+import { GradeStanding } from '@/components/grade-standing';
+import { Grid, Link, num } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
-import { Card } from '@/components/ui/card';
-import { type CategoryGrade, METRICS, Trend, explanation, gradeTarget, reportCard } from '@/lib/grading';
-import { format } from '@/lib/router';
-import type { Dataset, Summary } from '@/lib/store';
+import { type GradeDetailAddress, detail, fromRoute, standing, toRoute } from '@/lib/grade-presenter';
+import { glossary } from '@/lib/glossary';
+import { METRICS, Trend } from '@/lib/grading';
+import { leadCount } from '@/lib/lead-count';
+import { format, replace } from '@/lib/router';
+import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 import { StepCard, useRepo } from './parts';
 import { type RepoRoute, categoryRoute } from './repo-page';
 import { FixFirstSection } from './summary-fixfirst';
-import { NarrativeCard, ReportCard } from './summary-report';
+import { NarrativeCard } from './summary-report';
 
 const monthYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-
-function worstMeasure(c: CategoryGrade) {
-  const graded = c.measures.filter((m) => m.pts != null);
-  if (!graded.length) return c.notGraded || 'Not measured in this audit.';
-  const w = graded.slice().sort((a, b) => a.pts! - b.pts!)[0];
-  if (w.pts === 4) return 'Every measure meets its target.';
-  return `${w.label}: ${w.fmt(w.value!)} (A needs ${gradeTarget(w)})`;
-}
 
 /** Which way is better for a metric, read from its colour band. */
 function betterDir(id: string) {
@@ -70,24 +68,29 @@ function Tile({ id, label, value, band = 'na', previous, series, meaning, href }
 }) {
   return (
     <MetricTile
-      label={label} value={metricFmt(id)(value)} band={band} explain={explanation(id) ? id : undefined} meaning={meaning} href={href}
+      label={label} value={metricFmt(id)(value)} band={band} explain={glossary.lookup({ id, density: 'line' }) ? id : undefined} meaning={meaning} href={href}
       aside={<><Delta id={id} value={value} previous={previous} />{series && <Spark series={series} />}</>}
     />
   );
 }
 
-export function SummaryTab({ data }: { route: RepoRoute; data: Dataset }) {
+export function SummaryTab({ route, data }: { route: RepoRoute; data: Dataset }) {
   const { repo, s } = useRepo();
   const t = data.reports.targets.find((x) => x.target === repo.name)!;
-  const rc = reportCard(s);
-  const graded = rc.cats.filter((c) => c.pts != null);
-  const best = graded.slice().sort((a, b) => b.pts! - a.pts!)[0];
-  const worst = graded.slice().sort((a, b) => a.pts! - b.pts!)[0];
+  const st = useMemo(() => standing(s), [s]);
+  // The measures open at their own address, so the view can be bookmarked or handed on.
+  const [open, setOpen] = useState<GradeDetailAddress | null>(() => fromRoute(route));
+  const shown = open ? detail(open, data, glossary) : null;
+  const openDetail = (a: GradeDetailAddress) => { setOpen(a); replace(toRoute(a)); };
+  const closeDetail = () => { setOpen(null); replace({ view: 'repo', repo: repo.name, tab: 'summary' }); };
+
   const pts = Trend.points(t).filter((p) => p.code != null);
   const sm = Trend.summary(t);
-  const leads = ((data.bugrisk?.leads || []) as Summary[]).filter((l) => l.target === repo.name && !['not_a_bug', 'fixed'].includes(l.triage));
-  const high = leads.filter((l) => l.confidence === 'high').length;
-  const medium = leads.filter((l) => l.confidence === 'medium').length;
+  const scope = { repos: [repo.name], sources: ['likely' as const], status: ['open' as const] };
+  const high = leadCount.tally({ ...scope, confidence: ['high'] }, data);
+  const medium = leadCount.tally({ ...scope, confidence: ['medium'] }, data);
+  const highN = high.available ? high.count : 0;
+  const mediumN = medium.available ? medium.count : 0;
   const prev = repo.previous;
   const metricTile = (id: string, label: string, meaning: string) => {
     const m = METRICS.find((x) => x.id === id)!;
@@ -98,31 +101,7 @@ export function SummaryTab({ data }: { route: RepoRoute; data: Dataset }) {
   return (
     <>
       <div className="mb-4 grid items-start gap-4 min-[1000px]:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
-        <Card className="min-w-0 gap-0 px-5 py-4 shadow-none">
-          <div className="mb-3.5 flex items-center gap-3.5">
-            <GradeBadge grade={rc.gpa == null ? null : toGrade(rc.overall)} gpa={rc.gpa} label="Overall" size="xl" explain="overall" />
-            <div>
-              <h2 className="mb-0.5 text-base font-semibold">Overall grade {rc.overall}</h2>
-              <p className="text-[13px] leading-relaxed">
-                {rc.gpa == null ? 'Not enough measured to grade.' : `GPA ${rc.gpa.toFixed(2)} of 4.`}
-                {best && worst && best !== worst
-                  ? ` Strongest in ${best.label.toLowerCase()} (${best.letter}), weakest in ${worst.label.toLowerCase()} (${worst.letter}).` : ''}
-              </p>
-            </div>
-          </div>
-          <ul className="grid gap-x-4.5 gap-y-0.5 sm:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
-            {rc.cats.map((c) => (
-              <li key={c.id} className="flex items-start gap-2.5 border-t py-2">
-                <GradeBadge grade={c.pts == null ? null : toGrade(c.letter)} label={c.label} explain={c.id} className="mt-px" />
-                <div className="min-w-0">
-                  <Link href={format(categoryRoute(repo.name, c.id))}><b>{c.label}</b></Link>
-                  {c.capped && <> <ToneBadge tone="warn" title={`Held down by: ${c.cappedBy}`}>capped</ToneBadge></>}
-                  <div className="text-xs text-muted-foreground">{worstMeasure(c)}</div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <GradeStanding standing={st} onOpen={openDetail} evidenceHref={(id) => format(categoryRoute(repo.name, id))} />
         <div>
           <div className="mb-1.5 grid gap-2 min-[480px]:grid-cols-2 sm:gap-3">
             <Tile
@@ -131,10 +110,10 @@ export function SummaryTab({ data }: { route: RepoRoute; data: Dataset }) {
               previous={sm.delta == null ? null : sm.base.code} series={pts.map((p) => p.code)}
               meaning={sm.delta == null ? 'Only one audit so far' : `GPA, compared with ${monthYear(sm.base.date)}`}
             />
-            {data.bugrisk && (
+            {high.available && (
               <Tile
-                id="leads" label="Likely bugs to check" value={high + medium} band={high ? 'bad' : medium ? 'warn' : 'good'}
-                meaning={`${high} high, ${medium} medium confidence → Bugs`}
+                id="leads" label="Likely bugs to check" value={highN + mediumN} band={highN ? 'bad' : mediumN ? 'warn' : 'good'}
+                meaning={`${highN} high, ${mediumN} medium confidence → Bugs`}
                 href={format({ view: 'bugs', filters: { repos: [repo.name], sources: ['likely'], confidence: ['high', 'medium'], status: ['open'] } })}
               />
             )}
@@ -148,11 +127,7 @@ export function SummaryTab({ data }: { route: RepoRoute; data: Dataset }) {
         <FixFirstSection s={s} />
         {s.results?.narrative && <StepCard name="narrative" title="Plain-language review" body={NarrativeCard} wide />}
       </Grid>
-      <div className="mt-4">
-        <Fold label={<span className="text-sm font-semibold text-foreground">Every measure behind the grade, with its target</span>}>
-          <ReportCard s={s} />
-        </Fold>
-      </div>
+      <GradeDetailDialog shown={shown} onClose={closeDetail} />
     </>
   );
 }

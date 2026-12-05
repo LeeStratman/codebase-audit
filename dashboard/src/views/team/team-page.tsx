@@ -45,7 +45,7 @@ export function TeamPage({ route, data }: { route: TeamRoute; data: Dataset }) {
       </>
     );
   }
-  if (route.person) return <PersonPage p={contrib.people.find((p) => p.name === route.person)!} data={data} />;
+  if (route.person) return <PersonPage p={contrib.people.find((p) => p.name === route.person)!} data={data} route={route} />;
   return (
     <>
       <PageHeader title="Team">How the team ships, who works where, and where knowledge sits with one person.</PageHeader>

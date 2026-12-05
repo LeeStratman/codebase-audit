@@ -1,11 +1,12 @@
 // The "?" beside a grade or number: what it means, its target and how it's
-// measured, with a link to the Reference page.
+// measured, with a link to the Reference page. The words come from the Measure
+// Glossary (src/lib/glossary.ts), the one source for them.
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { explanation } from '@/lib/grading';
+import { glossary } from '@/lib/glossary';
 import { cn } from '@/lib/utils';
 
 export function ExplainButton({ id, label, className }: { id: string; label: string; className?: string }) {
-  if (!explanation(id)) return null;
+  if (!glossary.lookup({ id, density: 'line' })) return null;
   return (
     <Explainer id={id}>
       <button
@@ -24,7 +25,7 @@ export function ExplainButton({ id, label, className }: { id: string; label: str
 
 /** Opens the explainer for `id` from any trigger (a "?" button, a grade chip). */
 export function Explainer({ id, children }: { id: string; children: React.ReactElement }) {
-  const e = explanation(id);
+  const e = glossary.lookup({ id, density: 'full' });
   if (!e) return children;
   return (
     <Popover>
@@ -32,15 +33,15 @@ export function Explainer({ id, children }: { id: string; children: React.ReactE
       <PopoverContent align="start" className="w-[min(360px,calc(100vw-16px))] text-[13px] leading-normal">
         <div className="font-semibold">{e.title}</div>
         <p className="mt-1 mb-2">{e.meaning}</p>
-        {e.threshold && (
+        {e.targets && (
           <>
             <Label>Targets</Label>
-            <p className="mt-1 mb-2 whitespace-pre-line text-muted-foreground">{e.threshold}</p>
+            <p className="mt-1 mb-2 whitespace-pre-line text-muted-foreground">{e.targets}</p>
           </>
         )}
         <Label>How it’s measured</Label>
-        <p className="mt-1 mb-2">{e.howMeasured}</p>
-        <a href={`#/reference/${encodeURIComponent(e.referenceAnchor)}`} className="font-medium text-link underline-offset-4 hover:underline">
+        <p className="mt-1 mb-2">{e.method}</p>
+        <a href={`#/reference/${encodeURIComponent(e.referenceAnchor ?? '')}`} className="font-medium text-link underline-offset-4 hover:underline">
           More in Reference →
         </a>
       </PopoverContent>

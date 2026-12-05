@@ -9,19 +9,21 @@ import { Input } from '@/components/ui/input';
 import { Toggle } from '@/components/ui/toggle';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TIER_ORDER } from '@/lib/grading';
+import { leadCount } from '@/lib/lead-count';
 import { type PortfolioFilters, replace } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
-import { AttentionCard } from './attention-card';
+import { attentionDigest } from './digest';
+import { DigestCards } from './digest-card';
 import { GradeHeatmap } from './grade-heatmap';
 import { filterRows, health } from './model';
-import { MoversCard } from './movers-card';
 import { RawNumbersTable } from './raw-numbers-table';
 import { SummaryTiles } from './summary-tiles';
 
 export function PortfolioPage({ filters, data }: { filters: PortfolioFilters; data: Dataset }) {
   const rows = useMemo(() => health(data), [data]);
+  const digest = useMemo(() => attentionDigest.build(rows, data, leadCount, 10), [rows, data]);
   const [f, setF] = useState<PortfolioFilters>(filters);
   const update = (next: PortfolioFilters) => {
     setF(next);
@@ -38,10 +40,7 @@ export function PortfolioPage({ filters, data }: { filters: PortfolioFilters; da
         The latest audit of every repository, last run {latestAudit || '—'}. Start with what needs attention; every grade opens the measures behind it.
       </PageHeader>
       <SummaryTiles rows={rows} data={data} />
-      <div className="mb-7 grid items-start gap-4 lg:grid-cols-2">
-        <AttentionCard rows={rows.filter((r) => r.tier !== 'archived')} />
-        <MoversCard rows={rows} data={data} />
-      </div>
+      <DigestCards digest={digest} />
 
       <section>
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">

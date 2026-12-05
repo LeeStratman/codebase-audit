@@ -19,7 +19,7 @@ export type Route =
   | { view: 'portfolio'; filters: PortfolioFilters }
   | { view: 'repo'; repo: string; tab: RepoTab; section?: string }
   | { view: 'bugs'; filters: BugFilters }
-  | { view: 'team'; tab: TeamTab; person?: string }
+  | { view: 'team'; tab: TeamTab; person?: string; section?: string }
   | { view: 'reference'; anchor?: string };
 /** One breadcrumb: its label and where it goes. */
 export type Crumb = { label: string; route: Route };
@@ -78,7 +78,7 @@ export function parse(hash: string, data?: Dataset | null): Route | RouteError {
   if (seg[0] === 'team') {
     if (seg[1] === 'person' && seg[2]) {
       if (data?.contributors && !data.contributors.people.some((p) => p.name === seg[2])) return { error: 'unknown-person', person: seg[2] };
-      return { view: 'team', tab: 'contributors', person: seg[2] };
+      return { view: 'team', tab: 'contributors', person: seg[2], section: seg[3] || undefined };
     }
     return { view: 'team', tab: TEAM_TABS.includes(seg[1] as TeamTab) ? (seg[1] as TeamTab) : 'delivery' };
   }
@@ -105,7 +105,9 @@ export function format(route: Route): string {
         ['status', f.status && !same(f.status, BUG_DEFAULTS.status) ? f.status : null], ['q', f.query]])}`;
     }
     case 'team':
-      return route.person ? `#/team/person/${enc(route.person)}` : route.tab === 'delivery' ? '#/team' : `#/team/${route.tab}`;
+      return route.person
+        ? `#/team/person/${enc(route.person)}${route.section ? `/${enc(route.section)}` : ''}`
+        : route.tab === 'delivery' ? '#/team' : `#/team/${route.tab}`;
     case 'reference':
       return `#/reference${route.anchor ? `/${enc(route.anchor)}` : ''}`;
     default: {

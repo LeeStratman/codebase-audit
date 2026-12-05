@@ -1,63 +1,14 @@
-// Two parts of the Summary tab: the report card with every measure behind
-// each grade and its target, and the AI's plain-language review.
+// The AI's plain-language review: overview, strengths, then findings by
+// severity. The report card moved to the Grade Presenter
+// (src/lib/grade-presenter.ts and src/components/grade-detail.tsx).
 import { ChevronRight } from 'lucide-react';
 
-import { GradeBadge, toGrade } from '@/components/grade-badge';
 import { SimpleTable } from '@/components/simple-table';
-import { Fold, H3, Muted, Note, Section, Tip, type Tone, ToneBadge, num } from '@/components/kit';
+import { Fold, H3, Note, type Tone, ToneBadge, num } from '@/components/kit';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { type CategoryGrade, LETTERS, type Measure, type ReportCard, gradeTarget, reportCard } from '@/lib/grading';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path } from './parts';
-
-const cmp = (m: Measure) => (m.scale.dir === 'low' ? '≤' : '≥');
-
-export function ReportCard({ s }: { s: Summary }) {
-  const rc = reportCard(s) as ReportCard & { cats: CategoryGrade[] };
-  return (
-    <Section title={<>Report card <GradeBadge grade={toGrade(rc.overall)} label="Overall" size="sm" className="ml-1.5 align-[1px]" /></>}
-      aside={rc.gpa == null ? '' : `GPA ${rc.gpa.toFixed(2)} of 4`} wide>
-      <div className="grid gap-3.5 sm:grid-cols-[repeat(auto-fit,minmax(300px,1fr))]">
-        {rc.cats.map((c) => (
-          <div key={c.id} className="min-w-0 rounded-lg border px-3 py-2.5">
-            <div className="mb-1.5 flex items-start gap-2.5">
-              <GradeBadge grade={toGrade(c.letter)} label={c.label} />
-              <div><b>{c.label}</b><div className="text-xs text-muted-foreground">{c.what}</div></div>
-            </div>
-            {c.measures.length ? (
-              <table className="w-full text-[12.5px]">
-                <tbody>
-                  {c.measures.map((m, i) => (
-                    <tr key={i} className="border-t">
-                      <td className="px-1 py-1 text-left">
-                        <Tip
-                          title={m.label}
-                          body={`${c.label}. Target for an A: ${gradeTarget(m)}; B ${cmp(m)} ${m.fmt(m.scale.t[1])}; C ${cmp(m)} ${m.fmt(m.scale.t[2])}; D ${cmp(m)} ${m.fmt(m.scale.t[3])}; otherwise F.`}
-                        >
-                          <span tabIndex={0} className="cursor-help underline decoration-muted-foreground/40 decoration-dotted underline-offset-2">{m.label}</span>
-                        </Tip>
-                      </td>
-                      <td className="px-1 py-1 text-right whitespace-nowrap tabular-nums">{m.value == null ? '—' : m.fmt(m.value)}</td>
-                      <td className="px-1 py-1 text-right">{m.pts == null ? <Muted>n/a</Muted> : <GradeBadge grade={LETTERS[m.pts]} size="sm" label={m.label} />}</td>
-                      <td className="px-1 py-1 text-right whitespace-nowrap text-muted-foreground">A: {gradeTarget(m)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : <p className="text-xs text-muted-foreground">{c.notGraded || 'Not measured in this audit.'}</p>}
-          </div>
-        ))}
-      </div>
-      <Note>
-        Grades use this audit's own targets (in dashboard/src/lib/grading/model.ts), not an industry standard. A category averages its measures (Correctness
-        weights each by the lines it covers, so PHPStan counts for the PHP and ESLint and tsc share the JS/TS); in Security, secrets and vulnerable
-        libraries or dependencies also cap the grade, and in Delivery a production deploy that doesn't wait on checks fails it. Overall averages the
-        categories (A 4, B 3, C 2, D 1, F 0). — means the step didn't apply or didn't run.
-      </Note>
-    </Section>
-  );
-}
 
 // ---- the narrative step: overview, strengths, then findings by severity ----------
 

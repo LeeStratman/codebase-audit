@@ -6,6 +6,7 @@ import { Callout, Fold, Grid, Mono, Muted, Note, Section, Tiles, num, pct, plura
 import { MetricTile } from '@/components/metric-tile';
 import { PageHeader } from '@/components/page-header';
 import { SimpleTable } from '@/components/simple-table';
+import type { Route } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 
 import { Contributions, PersonGrades, Quality, ReportCard } from './person-sections';
@@ -40,7 +41,7 @@ function Epics({ features }: { features: Summary[] }) {
   );
 }
 
-export function PersonPage({ p, data }: { p: Summary; data: Dataset }) {
+export function PersonPage({ p, data, route }: { p: Summary; data: Dataset; route: Extract<Route, { view: 'team' }> }) {
   const contrib = data.contributors!;
   const team = contrib.team;
   const bands = team.bands || {};
@@ -97,7 +98,7 @@ export function PersonPage({ p, data }: { p: Summary; data: Dataset }) {
             rows={quarters.slice().reverse().map((q) => [q.quarter, num(q.changes), num(q.defects_introduced, 2), num(q.issues_resolved_weighted, 1)])}
           />
         </Section>
-        <PersonGrades p={p} data={data} />
+        <PersonGrades p={p} data={data} route={route} />
         <ReportCard p={p} />
         <Quality p={p} team={team} />
         <Contributions p={p} />

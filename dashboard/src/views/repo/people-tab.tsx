@@ -1,14 +1,19 @@
 // The People & releases tab: who works on the repository and how it ships,
 // who owns its code, each contributor's grades and positions here, and commit
 // health.
+import { GradeDetailDialog } from '@/components/grade-detail';
 import { Fold, Grid, Lead, Link, Mono, Muted, Note, Section, Tiles, Tip, ToneBadge, num, pct } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
+import { glossary } from '@/lib/glossary';
+import { type PersonDetailAddress, personDetail, repoPersonFromRoute, repoPersonToRoute } from '@/lib/grade-presenter';
 import { codeLines, gpaLetter, personReportCard, reportCard } from '@/lib/grading';
-import { format } from '@/lib/router';
+import { format, replace } from '@/lib/router';
 import type { Dataset, Summary } from '@/lib/store';
 import { ReleaseTable } from '@/views/team/delivery-tab';
 import { Dash, GpaCell, LetterTip, POSITION, PersonGradeCell } from '@/views/team/person-sections';
+
+import { useState } from 'react';
 
 import { GitCard } from './cards/git';
 import { OwnershipMap } from './ownership-map';
@@ -22,14 +27,19 @@ const PERSON_SPLIT_NOTE = 'Not split by person: dependency and copied-in library
 
 // ---- report card by contributor: the repository's own grades, split by who wrote the code
 
-function GradesCard({ pr, data }: { pr: Summary; data: Dataset }) {
-  const { s } = useRepo();
+function GradesCard({ pr, data, route }: { pr: Summary; data: Dataset; route: RepoRoute }) {
+  const { repo, s } = useRepo();
+  // The measures open at their own address, as they do on a profile.
+  const [open, setOpen] = useState<PersonDetailAddress | null>(() => repoPersonFromRoute(route));
+  const shown = open ? personDetail(open, data, glossary) : null;
+  const openDetail = (a: PersonDetailAddress) => { setOpen(a); replace(repoPersonToRoute(a)); };
+  const closeDetail = () => { setOpen(null); replace({ view: 'repo', repo: route.repo, tab: 'people' }); };
   const contrib = data.contributors!;
   if (!pr.grades?.length) return null;
-  const shown = (pr.grades as Summary[]).filter((r) => codeLines(r.counts) || r.counts.secrets);
-  if (!shown.length) return null;
-  const total = shown.reduce((a, r) => a + codeLines(r.counts), 0);
-  const cards = shown.map((r) => ({ r, rc: personReportCard(r.counts, s) }));
+  const shown_rows = (pr.grades as Summary[]).filter((r) => codeLines(r.counts) || r.counts.secrets);
+  if (!shown_rows.length) return null;
+  const total = shown_rows.reduce((a, r) => a + codeLines(r.counts), 0);
+  const cards = shown_rows.map((r) => ({ r, rc: personReportCard(r.counts, s) }));
   const cats = cards[0].rc.cats;
   const repoRc = reportCard(s);
   const repoCats = cats.map((c) => repoRc.cats.find((x) => x.id === c.id));
@@ -38,12 +48,13 @@ function GradesCard({ pr, data }: { pr: Summary; data: Dataset }) {
   const G = contrib.grades || {};
   const imported = G.imported;
   const who = (r: Summary) => (r.name === imported ? 'Imported or generated' : r.people ? 'Former team members' : r.name);
+  const display = (name: string) => who(shown_rows.find((r) => r.name === name) ?? { name });
   const nameCell = (r: Summary) => (r.name === imported ? <Muted>Imported or generated (no author)</Muted>
     : r.people ? <>Former team members <Muted>({num(r.people)})</Muted></>
       : contrib.people.some((x) => x.name === r.name) ? <Link href={personHref(r.name)}>{r.name}</Link> : r.name);
   const rows: React.ReactNode[][] = cards.map(({ r, rc }) => [
     nameCell(r), num(codeLines(r.counts)), pct(total ? (100 * codeLines(r.counts)) / total : null), <GpaCell rc={rc} />,
-    ...rc.cats.map((c) => <PersonGradeCell c={c} who={who(r)} />),
+    ...rc.cats.map((c) => <PersonGradeCell c={c} who={who(r)} onOpen={() => openDetail({ person: r.name, repo: repo.name })} />),
   ]);
   rows.push([
     <b>Whole repository</b>, num(total), '', <GpaCell rc={{ gpa: repoGpa, overall: gpaLetter(repoGpa) }} />,
@@ -62,10 +73,21 @@ function GradesCard({ pr, data }: { pr: Summary; data: Dataset }) {
         Findings from the latest audit, credited by git blame (whitespace, formatting, merge and bulk-import commits skipped) to whoever last changed the
         line in substance; each rate uses that person’s own PHP and JS/TS lines in the files the audit measured. A grade needs at least{' '}
         {num(G.min_lines ?? 500)} lines of the code a measure covers ({num(G.min_functions ?? 10)} functions for complexity); a secret counts however
-        little code someone owns. Hover a grade to see its measures. Average is the mean of the categories shown, so don’t compare it with the
+        little code someone owns. Click a grade to see its measures. Average is the mean of the categories shown, so don’t compare it with the
         repository’s overall grade, which covers more categories. {PERSON_SPLIT_NOTE} Blame shows who last touched a line, not who designed the code:
         read this next to the per-change figures, which show whether each change left the code better or worse.
       </Note>
+      <GradeDetailDialog
+        shown={shown}
+        onClose={closeDetail}
+        heading={open ? `${display(open.person)} in ${repo.name}` : undefined}
+        footnote={(
+          <Note>
+            Graded on the code this contributor owns in {repo.name} today (git blame), on the repository’s own scales. A measure needs enough of the code
+            it covers before it is graded. {PERSON_SPLIT_NOTE}
+          </Note>
+        )}
+      />
     </Section>
   );
 }
@@ -131,7 +153,7 @@ function ContributorCard({ pr, data }: { pr: Summary; data: Dataset }) {
 
 const SectionHead = ({ children }: { children: React.ReactNode }) => <h2 className="mt-2 mb-3 text-[17px] font-semibold">{children}</h2>;
 
-function ProjectSection({ pr, data }: { pr: Summary; data: Dataset }) {
+function ProjectSection({ pr, data, route }: { pr: Summary; data: Dataset; route: RepoRoute }) {
   const { repo } = useRepo();
   const contrib = data.contributors!;
   const r = pr.releases;
@@ -175,7 +197,7 @@ function ProjectSection({ pr, data }: { pr: Summary; data: Dataset }) {
           <Note>Former team members are combined. Lines in production: blame at the production branch, whitespace and formatting skipped, imports excluded.</Note>
         </Section>
         <OwnershipMap target={repo.name} pr={pr} />
-        <GradesCard pr={pr} data={data} />
+        <GradesCard pr={pr} data={data} route={route} />
         <ContributorCard pr={pr} data={data} />
         <Section title="Who knows what">
           <SimpleTable headers={['Folder', 'Lines changed (24 mo)', 'Knowledge owner (40%+)']} rows={areas} empty="Not enough recent change to say." />
@@ -197,12 +219,12 @@ function ProjectSection({ pr, data }: { pr: Summary; data: Dataset }) {
   );
 }
 
-export function PeopleTab({ data }: { route: RepoRoute; data: Dataset }) {
+export function PeopleTab({ route, data }: { route: RepoRoute; data: Dataset }) {
   const { repo } = useRepo();
   const pr = data.contributors?.projects?.[repo.name] as Summary | undefined;
   return (
     <>
-      {pr && <ProjectSection pr={pr} data={data} />}
+      {pr && <ProjectSection pr={pr} data={data} route={route} />}
       <SectionHead>Commit health</SectionHead>
       <Grid>
         <StepCard name="git_health" title="Commit health" body={GitCard} wide />

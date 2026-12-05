@@ -1,11 +1,16 @@
+// The portfolio's headline numbers: how many repositories, how they grade, and
+// how many high-confidence leads wait. What needs attention and what moved are
+// the Attention Digest's cards below, counts and names together, so nothing is
+// restated here.
 import { type Grade, gradeVariants } from '@/components/grade-badge';
 import { MetricTile } from '@/components/metric-tile';
 import { gpaLetter } from '@/lib/grading';
+import { leadCount } from '@/lib/lead-count';
 import { format } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
-import { type RepoHealth, isOpen } from './model';
+import type { RepoHealth } from './model';
 
 const GRADES: Grade[] = ['A', 'B', 'C', 'D', 'F'];
 const BAND = { A: 'good', B: 'good', C: 'warn', D: 'bad', F: 'bad' } as const;
@@ -15,11 +20,8 @@ export function SummaryTiles({ rows, data }: { rows: RepoHealth[]; data: Dataset
   const graded = inUse.filter((r) => r.gpa != null);
   const avg = graded.length ? graded.reduce((a, r) => a + r.gpa!, 0) / graded.length : null;
   const avgLetter = gpaLetter(avg);
-  const attention = inUse.filter((r) => r.attention.length).length;
-  const up = inUse.filter((r) => r.change?.direction === 'up').length;
-  const down = inUse.filter((r) => r.change?.direction === 'down').length;
-  const leads = data.bugrisk ? (data.bugrisk.leads || []).filter((l) => l.confidence === 'high' && isOpen(l)).length : null;
   const dist = GRADES.map((g) => [g, graded.filter((r) => r.overall === g).length] as const);
+  const leads = leadCount.tally({ sources: ['likely'], confidence: ['high'], status: ['open'] }, data);
 
   return (
     <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] sm:gap-3">
@@ -38,17 +40,11 @@ export function SummaryTiles({ rows, data }: { rows: RepoHealth[]; data: Dataset
           ))}
         </div>
       </MetricTile>
-      <MetricTile label="Need attention" value={attention} band={attention ? 'bad' : 'good'} meaning="security exposures, failing grades, likely bugs or falling grades" />
-      <MetricTile
-        label="Getting better / worse"
-        value={<><span className="text-good">▲ {up}</span> <span className="text-bad">▼ {down}</span></>}
-        meaning="code grade over about a year"
-      />
-      {leads != null && (
+      {leads.available && (
         <MetricTile
           label="Likely bugs, high confidence"
-          value={leads.toLocaleString()}
-          band={leads ? 'warn' : 'good'}
+          value={leads.count.toLocaleString()}
+          band={leads.count ? 'warn' : 'good'}
           meaning="open leads to check → Bugs"
           href={format({ view: 'bugs', filters: { sources: ['likely'], confidence: ['high'], status: ['open'] } })}
         />

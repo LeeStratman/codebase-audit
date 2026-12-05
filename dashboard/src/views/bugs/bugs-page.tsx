@@ -9,12 +9,13 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { type LeadScope, leadCount } from '@/lib/lead-count';
 import { type BugFilters, replace } from '@/lib/router';
 import type { Dataset } from '@/lib/store';
 
 import { ByRepoCard, ReliabilityCard, SuggestionsCard } from './detail-cards';
 import { LeadRow } from './lead-row';
-import { SHOW, counts, filter, items, latestRun } from './model';
+import { SHOW, filter, items, latestRun } from './model';
 
 const ALL = '__all__';
 
@@ -42,7 +43,20 @@ export function BugsPage({ filters, data }: { filters: BugFilters; data: Dataset
 
 function Queue({ filters, data }: { filters: BugFilters; data: Dataset }) {
   const all = useMemo(() => items(data), [data]);
-  const c = useMemo(() => counts(all), [all]);
+  // Every number here is the Lead Count's, so the queue, the sidebar and the
+  // portfolio cannot disagree about what an outstanding lead is.
+  const c = useMemo(() => {
+    const n = (scope: LeadScope) => { const t = leadCount.tally(scope, data); return t.available ? t.count : 0; };
+    const open: LeadScope = { status: ['open'] };
+    return {
+      high: n({ ...open, sources: ['likely'], confidence: ['high'] }),
+      medium: n({ ...open, sources: ['likely'], confidence: ['medium'] }),
+      low: n({ ...open, sources: ['likely'], confidence: ['low'] }),
+      triage: n({ ...open, sources: ['triage'] }),
+      likely: n({ sources: ['likely'] }),
+      triageAll: n({ sources: ['triage'] }),
+    };
+  }, [data]);
   const repos = useMemo(() => [...new Set(all.map((b) => b.repo).filter((r): r is string => !!r))].sort(), [all]);
   const [f, setF] = useState<BugFilters>(filters);
   const queue = useRef<HTMLDivElement>(null);
