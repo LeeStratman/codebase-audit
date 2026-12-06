@@ -237,6 +237,27 @@ def looks_third_party(path):
             or minified or bundled or sass_output)
 
 
+# Markers a generator writes about the file itself. The capitalised ones are
+# matched as written: "do not edit" or "auto-generated" in prose is not one.
+GENERATED_RE = re.compile(
+    r"@generated\b|\bGENERATED FILE\b|\bDO NOT EDIT\b"
+    r"|(?i:\b(?:this|the) file (?:is|was|has been) (?:automatically |auto-?)?generated\b)"
+    r"|(?i:\bauto-?generated (?:file|code)\b)")
+
+
+def looks_generated(path):
+    """A file a tool writes (a `.generated.` name, or a header saying so):
+    the team's code, but its repetition is the generator's, not theirs."""
+    if ".generated." in path.name:
+        return True
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            head = "".join(line for _, line in zip(range(15), fh))
+    except OSError:
+        return False
+    return bool(GENERATED_RE.search(head))
+
+
 def nonblank_lines(path):
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -319,7 +340,12 @@ def s_complexity(ctx):
 
 @step
 def s_duplication(ctx):
-    files = ctx.of(ctx.prod_files, LIZARD_EXT)
+    # Generated files repeat whatever the generator emits; counting them grades
+    # the generator. They stay in every other measure.
+    candidates = ctx.of(ctx.prod_files, LIZARD_EXT)
+    generated = [f for f in candidates if looks_generated(f)]
+    skip = set(generated)
+    files = [f for f in candidates if f not in skip]
     if not files:
         return skipped("no PHP/JS/TS files")
     _, out, _ = run([VENV_BIN / "lizard", "-Eduplicate", *files], log=ctx.raw / "duplication.log")
@@ -363,7 +389,9 @@ def s_duplication(ctx):
         "blocks_excluding_imports_and_headers": len(substantive),
         "largest": [{"lines": b[0]["end"] - b[0]["start"] + 1, "copies": len(b), "locations": b[:4]}
                     for b in substantive[:8]],
-        "note": "duplicate_rate_pct is lizard's figure and includes import/header boilerplate.",
+        "generated_files_skipped": sorted(ctx.rel(f) for f in generated),
+        "note": "duplicate_rate_pct is lizard's figure and includes import/header boilerplate; "
+                "generated files (a .generated. name or a generated-file header) are left out.",
     }
 
 
