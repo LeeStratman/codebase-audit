@@ -1,0 +1,359 @@
+# Security rules for the audit's `semgrep` step (lib/audit.py).
+#
+# Two kinds of rule:
+#   injection-*   taint rules: request data reaching a dangerous operation
+#                 through any chain of assignments and string building.
+#   everything else  a weak primitive in a security-relevant position: a
+#                 broken hash, a predictable token, a cipher mode that leaks
+#                 structure, a skipped certificate check.
+#
+# Rule ids carry no dots. The report shows the last dot-separated segment of a
+# rule id, so `injection.sql` would reach the reader as a bare `sql`.
+#
+# No rule is INFO: the semgrep step counts every result it gets, so an
+# inventory rule here would inflate the headline finding count.
+#
+# Each rule names its OWASP category (2025 edition) and CWE under `metadata`;
+# lib/audit.py reads them from there, so a finding can be ranked against the
+# web-reachable and Slim findings in the same report.
+#
+# The taint rules match names and shapes, not values: each hit is a lead to
+# read, not proof of a vulnerability.
+
+rules:
+
+# ---- request data reaching a dangerous operation ----------------------------
+- id: injection-sql
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data reaches a database call without going through prepare() or
+    an integer cast. Anything the caller controls becomes part of the query;
+    pass values as parameters instead of building SQL from them.
+  mode: taint
+  metadata:
+    owasp: "A05:2025 - Injection"
+    cwe: "CWE-89"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: get_query_var(...)
+      - pattern: filter_input(...)
+      - pattern: $R->get_param(...)
+      - pattern: file_get_contents('php://input')
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: $wpdb->prepare(...)
+      - pattern: esc_sql(...)
+      - pattern: intval(...)
+      - pattern: absint(...)
+      - pattern: (int) $X
+      - pattern: (float) $X
+  pattern-sinks:
+    - pattern-either:
+      - pattern: $wpdb->query(...)
+      - pattern: $wpdb->get_results(...)
+      - pattern: $wpdb->get_var(...)
+      - pattern: $wpdb->get_row(...)
+      - pattern: $wpdb->get_col(...)
+      - pattern: mysqli_query(...)
+      - pattern: mysql_query(...)
+      - pattern: $D->query(...)
+      - pattern: $D->exec(...)
+
+- id: injection-shell
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data reaches a shell call. A caller who adds a shell
+    metacharacter runs their own command on the server; pass arguments
+    through escapeshellarg(), or avoid the shell entirely.
+  mode: taint
+  metadata:
+    owasp: "A05:2025 - Injection"
+    cwe: "CWE-78"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_FILES
+      - pattern: filter_input(...)
+      - pattern: $R->get_param(...)
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: escapeshellarg(...)
+      - pattern: escapeshellcmd(...)
+      - pattern: intval(...)
+      - pattern: absint(...)
+  pattern-sinks:
+    - pattern-either:
+      - pattern: exec(...)
+      - pattern: shell_exec(...)
+      - pattern: system(...)
+      - pattern: passthru(...)
+      - pattern: popen(...)
+      - pattern: proc_open(...)
+
+- id: injection-include
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data decides which file is included. A caller who controls the
+    path can run code from somewhere unintended; map the input to a fixed
+    list of allowed files instead.
+  mode: taint
+  metadata:
+    owasp: "A05:2025 - Injection"
+    cwe: "CWE-98"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: filter_input(...)
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: basename(...)
+  pattern-sinks:
+    - pattern-either:
+      - pattern: include $X;
+      - pattern: include_once $X;
+      - pattern: require $X;
+      - pattern: require_once $X;
+
+- id: injection-deserialize
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data is unserialized. A crafted payload can build objects the
+    code never meant to create and run their magic methods; use
+    json_decode() for data that comes from outside.
+  mode: taint
+  metadata:
+    owasp: "A08:2025 - Software or Data Integrity Failures"
+    cwe: "CWE-502"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: filter_input(...)
+      - pattern: file_get_contents('php://input')
+  pattern-sinks:
+    - pattern-either:
+      - pattern: unserialize(...)
+
+- id: injection-ssrf
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data decides which URL the server fetches. A caller can point it
+    at an internal address the browser could not reach; check the host
+    against a list of allowed destinations first.
+  mode: taint
+  metadata:
+    owasp: "A06:2025 - Insecure Design"
+    cwe: "CWE-918"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: filter_input(...)
+      - pattern: $R->get_param(...)
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: wp_http_validate_url(...)
+  pattern-sinks:
+    - pattern-either:
+      - pattern: curl_setopt($C, CURLOPT_URL, ...)
+      - pattern: wp_remote_get(...)
+      - pattern: wp_remote_post(...)
+      - pattern: wp_remote_request(...)
+      - pattern: wp_safe_remote_get(...)
+      - pattern: file_get_contents($X)
+
+- id: injection-file-write
+  languages: [php]
+  severity: ERROR
+  message: >-
+    Request data decides where a file is written. A path with ../ in it, or a
+    name ending .php, puts a caller's file somewhere it can be run; build the
+    path from a fixed directory and a name you generate.
+  mode: taint
+  metadata:
+    owasp: "A01:2025 - Broken Access Control"
+    cwe: "CWE-22"
+  pattern-sources:
+    - pattern-either:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_FILES
+      - pattern: filter_input(...)
+  pattern-sanitizers:
+    - pattern-either:
+      - pattern: basename(...)
+      - pattern: sanitize_file_name(...)
+      - pattern: wp_unique_filename(...)
+  pattern-sinks:
+    - patterns:
+      - pattern-either:
+        - pattern: file_put_contents($X, ...)
+        - pattern: move_uploaded_file($S, $X)
+        - pattern: fopen($X, 'w')
+        - pattern: fopen($X, 'w+')
+        - pattern: fopen($X, 'a')
+        - pattern: fopen($X, 'wb')
+      - focus-metavariable: $X
+
+# ---- weak cryptography and predictable values -------------------------------
+- id: crypto-weak-hash
+  languages: [php]
+  severity: WARNING
+  message: >-
+    A password or token is hashed with md5, sha1 or crypt. All three are fast
+    enough to brute-force at scale; use password_hash() for passwords and
+    hash('sha256', ...) or wp_hash() elsewhere.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-328"
+  patterns:
+    - pattern-either:
+      - pattern: md5($V, ...)
+      - pattern: sha1($V, ...)
+      - pattern: crypt($V, ...)
+    - metavariable-regex:
+        metavariable: $V
+        regex: (?i)^\$?\w*(passw|passwd|pwd|secret|token|api_?key|apikey|auth_?key|private_?key|salt|credential)\w*$
+
+- id: crypto-hash-compare
+  languages: [php]
+  severity: WARNING
+  message: >-
+    A hash, token or signature is compared with == or strcmp. Both stop at
+    the first differing byte, which leaks the answer a byte at a time; use
+    hash_equals() for tokens and password_verify() for passwords.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-697"
+  patterns:
+    - pattern-either:
+      - pattern: $A == $B
+      - pattern: $A === $B
+      - pattern: $A != $B
+      - pattern: strcmp($A, $B)
+    - metavariable-regex:
+        metavariable: $A
+        regex: (?i)^\$\w*(hash|token|signature|hmac|digest|checksum|nonce|secret)\w*$
+
+- id: crypto-ecb-mode
+  languages: [php]
+  severity: WARNING
+  message: >-
+    A cipher is used in ECB mode, which encrypts each block on its own, so
+    equal plaintext blocks give equal ciphertext and the structure of the
+    data shows through. Use an authenticated mode such as aes-256-gcm.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-327"
+  patterns:
+    - pattern-either:
+      - pattern: openssl_encrypt($D, $M, ...)
+      - pattern: openssl_decrypt($D, $M, ...)
+    - metavariable-regex:
+        metavariable: $M
+        regex: (?i)^['"][\w-]*ecb['"]$
+
+- id: random-weak-token
+  languages: [php]
+  severity: WARNING
+  message: >-
+    A token, key or nonce comes from rand(), mt_rand() or uniqid(). None is
+    unpredictable: given one value an attacker can work out the next. Use
+    random_bytes() or wp_generate_password().
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-338"
+  patterns:
+    - pattern-either:
+      - pattern: $T = rand(...);
+      - pattern: $T = mt_rand(...);
+      - pattern: $T = uniqid(...);
+      - pattern: $T = array_rand(...);
+    - metavariable-regex:
+        metavariable: $T
+        regex: (?i)^\$\w*(token|nonce|secret|salt|passw|key|otp|code|session_?id|reset)\w*$
+
+- id: random-weak-token-js
+  languages: [javascript, typescript]
+  severity: WARNING
+  message: >-
+    A token, key or nonce comes from Math.random(), which is not
+    unpredictable and is not meant for security. Use
+    crypto.getRandomValues() in the browser, or crypto.randomBytes() in Node.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-338"
+  patterns:
+    - pattern: $T = $X
+    - metavariable-pattern:
+        metavariable: $X
+        pattern: <... Math.random() ...>
+    - metavariable-regex:
+        metavariable: $T
+        regex: (?i)^\w*(token|nonce|secret|salt|passw|apikey|api_?key|otp|sessionid|session_?id|reset)\w*$
+
+- id: tls-verify-disabled
+  languages: [php]
+  severity: ERROR
+  message: >-
+    An outbound request is made with certificate checking turned off, so
+    anything on the network path can read and change it. Fix the trust store
+    instead of skipping the check.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-295"
+  pattern-either:
+    - patterns:
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, $V)
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(false|FALSE|0)$
+    - patterns:
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYHOST, $V)
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^(false|FALSE|0)$
+    - pattern: curl_setopt_array($C, [..., CURLOPT_SSL_VERIFYPEER => false, ...])
+    - pattern: wp_remote_get($U, [..., 'sslverify' => false, ...])
+    - pattern: wp_remote_post($U, [..., 'sslverify' => false, ...])
+    - pattern: wp_remote_request($U, [..., 'sslverify' => false, ...])
+    - pattern: stream_context_create([..., 'ssl' => [..., 'verify_peer' => false, ...], ...])
+
+- id: tls-verify-disabled-js
+  languages: [javascript, typescript]
+  severity: ERROR
+  message: >-
+    An outbound request is made with certificate checking turned off, so
+    anything on the network path can read and change it. Fix the trust store
+    instead of skipping the check.
+  metadata:
+    owasp: "A04:2025 - Cryptographic Failures"
+    cwe: "CWE-295"
+  pattern-either:
+    - pattern: |
+        {..., rejectUnauthorized: false, ...}
+    - pattern: |
+        {..., strictSSL: false, ...}
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+    - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'

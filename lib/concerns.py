@@ -46,6 +46,15 @@ CONCERNS = {
     "middleware_after_error": ("Unhandled exceptions", "A10", "CWE-755"),
     "exit_in_handler": ("Skipped error handling", "A10", "CWE-705"),
     # session_start_in_handler, fat_route_closure: maintainability, no security concern
+    # wpauth
+    "rest_route_public": ("Missing authorization", "A01", "CWE-306"),
+    "rest_route_no_permission_callback": ("Missing authorization", "A01", "CWE-862"),
+    "rest_route_multi_config": ("Unread route configuration", "A01", "CWE-862"),
+    "ajax_nopriv_unchecked": ("Missing authentication", "A01", "CWE-306"),
+    "ajax_without_nonce_or_capability": ("Missing authorization", "A01", "CWE-862"),
+    "admin_post_without_nonce": ("Cross-site request forgery", "A01", "CWE-352"),
+    "handler_nonce_only": ("Missing authorization", "A01", "CWE-862"),
+    "handler_capability_only": ("Cross-site request forgery", "A01", "CWE-352"),
 }
 
 
@@ -73,9 +82,9 @@ def label(c):
 
 
 def tag_summary(summary):
-    """Tag the webroot and Slim findings of a whole summary.json (in place)."""
+    """Tag the webroot, Slim and WordPress-entry-point findings of a whole summary.json (in place)."""
     results = summary.get("results") or {}
-    for step in ("webroot", "slim"):
+    for step in ("webroot", "slim", "wpauth"):
         r = results.get(step)
         if isinstance(r, dict):
             tag(r.get("detail"))

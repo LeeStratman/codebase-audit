@@ -114,6 +114,28 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       effort: 'S',
     };
   },
+  function wpEntryPoints(s: Summary): FixItem | null {
+    const high = (step(s, 'wpauth')?.detail || []).filter((x: Summary) => x.severity === 'high');
+    if (!high.length) return null;
+    const n = (kind: string) => high.filter((x: Summary) => x.kind === kind).length;
+    const [open, noCb, ajax] = [n('rest_route_public'), n('rest_route_no_permission_callback'), n('ajax_nopriv_unchecked')];
+    const parts = [open && `${num(open)} REST route${open === 1 ? '' : 's'} open to anyone`,
+      noCb && `${num(noCb)} REST route${noCb === 1 ? '' : 's'} with no permission_callback`,
+      ajax && `${num(ajax)} AJAX action${ajax === 1 ? '' : 's'} anyone can call`].filter(Boolean);
+    const LABEL: Record<string, string> = { rest_route_public: 'permission_callback is __return_true', rest_route_no_permission_callback: 'no permission_callback', ajax_nopriv_unchecked: 'nopriv, no check' };
+    // Up to three of each kind, so every kind gets a location.
+    const where = Object.keys(LABEL).flatMap((k) => high.filter((x: Summary) => x.kind === k).slice(0, 3));
+    const fixes = [(open || noCb) && 'Give each REST route a permission_callback that returns current_user_can(...) for the capability the route needs; keep __return_true only where the data is genuinely public.',
+      ajax && 'In each wp_ajax_nopriv_ handler, call check_ajax_referer() with the nonce the page prints, and add a current_user_can() check if the action is not meant for visitors — or drop the nopriv registration if it never was.'].filter(Boolean);
+    return {
+      prio: 1, area: 'Security', weight: 82 + high.length,
+      title: `WordPress: ${parts.join(', ')}`,
+      why: 'These are URLs on the live site that answer without checking who is asking, so anyone who finds the action name or route can read or change whatever the handler touches.',
+      where: where.map((x: Summary) => ({ path: x.file, line: x.line ?? undefined, label: LABEL[x.kind] })),
+      fix: fixes.join(' '),
+      effort: 'S',
+    };
+  },
   function copiedLibs(s: Summary): FixItem | null {
     const libs = (step(s, 'vendored_libs')?.libraries || []).filter((l: Summary) => (l.advisories || []).length);
     if (!libs.length) return null;

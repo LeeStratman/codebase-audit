@@ -51,7 +51,7 @@ LIZARD_EXT = PHP_EXT | JS_EXT
 
 STEPS = [
     "size", "complexity", "duplication", "smells", "comments", "phpcs", "phpstan", "phpmetrics", "architecture", "design",
-    "semgrep", "logging", "secrets", "webroot", "slim", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
+    "semgrep", "logging", "secrets", "webroot", "slim", "wpauth", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
     "web", "a11y",
     "practices", "guidance", "mmi_review", "mmi", "narrative",
 ]
@@ -910,7 +910,15 @@ def workspace_root():
     return json.loads((ROOT / "targets.json").read_text())["workspace_root"]
 
 
-SEMGREP_CONFIGS = ["p/php", "p/javascript", "p/typescript", "p/secrets"]
+SECURITY_RULES = ROOT / "config" / "security-rules.yml"
+# Registry packs plus the audit's own rules (config/security-rules.yml): taint rules for
+# request data reaching a dangerous operation, and weak crypto, predictable tokens and
+# skipped certificate checks. Packs for files outside the production paths (CI workflows,
+# Dockerfiles) are left out: run_semgrep only scans cfg["paths"], so they would find nothing.
+SEMGREP_CONFIGS = ["p/php", "p/javascript", "p/typescript", "p/secrets",
+                   "p/owasp-top-ten", "p/wordpress", SECURITY_RULES]
+# Worst first, so the capped detail list keeps the findings that matter.
+SEMGREP_SEVERITY_ORDER = {"ERROR": 0, "WARNING": 1, "INFO": 2}
 
 
 def run_semgrep(ctx, configs, name):
@@ -941,6 +949,19 @@ def semgrep_concern(result):
     return {k: str(v) for k, v in out.items() if v}
 
 
+def semgrep_tool_label(configs):
+    """The rule sets as a report reads them: registry packs as given, a local rules file by name."""
+    return "semgrep " + " ".join(Path(c).name if Path(c).is_absolute() else str(c) for c in configs)
+
+
+def semgrep_detail(results, limit=25):
+    """The findings a report shows: worst severity first, then file and line, capped at limit."""
+    ordered = sorted(results, key=lambda r: (SEMGREP_SEVERITY_ORDER.get(r["extra"].get("severity"), 3),
+                                             r["path"], r["start"]["line"]))
+    return [{"rule": r["check_id"].split(".")[-1], "severity": r["extra"].get("severity"),
+             "file": r["path"], "line": r["start"]["line"], **semgrep_concern(r)} for r in ordered[:limit]]
+
+
 @step
 def s_semgrep(ctx):
     if not (VENV_BIN / "semgrep").exists():
@@ -951,13 +972,12 @@ def s_semgrep(ctx):
     sev = Counter(r["extra"].get("severity", "?") for r in results)
     rules = Counter(r["check_id"] for r in results)
     return {
-        "tool": "semgrep " + " ".join(SEMGREP_CONFIGS),
+        "tool": semgrep_tool_label(SEMGREP_CONFIGS),
         "findings": len(results),
         "by_severity": dict(sev),
         "per_kloc": per_kloc(len(results), ctx.sloc()),
         "top_rules": [{"rule": r.split(".")[-1], "id": r, "count": c} for r, c in rules.most_common(10)],
-        "findings_detail": [{"rule": r["check_id"].split(".")[-1], "severity": r["extra"].get("severity"),
-                             "file": r["path"], "line": r["start"]["line"], **semgrep_concern(r)} for r in results[:25]],
+        "findings_detail": semgrep_detail(results),
         "scan_errors": len(data.get("errors", [])),
     }
 
@@ -1077,6 +1097,15 @@ def s_slim(ctx):
     if result.get("status") != "skipped" and semgrep_data is None:
         result["note"] += " Semgrep rules not run (semgrep missing, or slim/slim not in composer.json)."
     return result
+
+
+@step
+def s_wpauth(ctx):
+    """WordPress entry points: which admin-ajax actions, REST routes and admin-post handlers a check protects."""
+    if not shutil.which("php"):
+        return skipped("php not installed")
+    from wpauth import run_wpauth  # local module
+    return run_wpauth(ctx)
 
 
 def composer_audit(ctx, d, tag, prod):
@@ -1932,7 +1961,7 @@ def s_narrative(ctx):
 
 STEP_FUNCS = {
     "size": s_size, "complexity": s_complexity, "duplication": s_duplication, "phpcs": s_phpcs,
-    "smells": s_smells, "comments": s_comments, "phpstan": s_phpstan, "phpmetrics": s_phpmetrics, "architecture": s_architecture, "design": s_design, "semgrep": s_semgrep, "logging": s_logging, "secrets": s_secrets, "webroot": s_webroot, "slim": s_slim,
+    "smells": s_smells, "comments": s_comments, "phpstan": s_phpstan, "phpmetrics": s_phpmetrics, "architecture": s_architecture, "design": s_design, "semgrep": s_semgrep, "logging": s_logging, "secrets": s_secrets, "webroot": s_webroot, "slim": s_slim, "wpauth": s_wpauth,
     "dependencies": s_dependencies, "vendored_libs": s_vendored_libs, "js_lint": s_js_lint, "typecheck": s_typecheck, "tests": s_tests, "git_health": s_git_health,
     "web": s_web,
     "a11y": s_a11y,

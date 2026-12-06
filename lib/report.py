@@ -208,6 +208,42 @@ def _slim(sl):
             + f"\n_{sl['note']}_\n")
 
 
+WPAUTH_KINDS = {
+    "rest_route_public": "REST routes open to anyone", "rest_route_no_permission_callback": "REST routes with no permission_callback",
+    "rest_route_multi_config": "REST calls with configurations not read", "ajax_nopriv_unchecked": "public AJAX actions with no check",
+    "ajax_without_nonce_or_capability": "AJAX actions with neither nonce nor capability",
+    "admin_post_without_nonce": "admin-post handlers with no nonce", "handler_nonce_only": "handlers checking a nonce but no capability",
+    "handler_capability_only": "handlers checking a capability but no nonce",
+}
+
+
+def _wpauth(wa):
+    """WordPress entry points (lib/wpauth.py); nothing for targets that register none."""
+    if not wa or wa.get("status") == "skipped":
+        return ""
+    head = "\n### WordPress entry points\n"
+    if _status(wa):
+        return head + _status(wa)
+    sev = wa["by_severity"]
+    kinds = ", ".join(f"{n} {WPAUTH_KINDS.get(k, k)}" for k, n in sorted(wa["by_kind"].items(), key=lambda kv: -kv[1]))
+    loc = lambda x: f"`{x['file']}" + (f":{x['line']}`" if x.get("line") else "`")  # noqa: E731
+    rows = [(x["severity"], WPAUTH_KINDS.get(x["kind"], x["kind"]), label(x.get("concern")), f"`{x['entry']}`", loc(x),
+             x["why"].replace("|", "\\|")) for x in wa["detail"] if x["severity"] != "low"]
+    low = sev["low"]
+    unread = wa["handlers_unresolved"] + wa["rest_routes_unreadable"]
+    return (head + f"{wa['entry_points']} entry points: {wa['ajax_actions']} AJAX action"
+            f"{'s' if wa['ajax_actions'] != 1 else ''} ({wa['ajax_nopriv_actions']} reachable without logging in), "
+            f"{wa['admin_post_actions']} admin-post, {wa['rest_routes']} REST route"
+            f"{'s' if wa['rest_routes'] != 1 else ''} ({wa['rest_routes_public']} open to anyone, "
+            f"{wa['rest_routes_without_callback']} with no permission_callback). "
+            f"**{sev['high']} high, {sev['medium']} medium**, {low} low: {kinds or 'nothing found'}.\n\n"
+            + (_table(["Severity", "What", "Concern", "Entry point", "Where", "Why"], rows) if rows else "")
+            + (f"\n{low} low-severity finding{'s' if low != 1 else ''} are listed in summary.json.\n" if low else "")
+            + (f"\n{unread} entry point{'s' if unread != 1 else ''} could not be read and {'are' if unread != 1 else 'is'} "
+               "not counted above.\n" if unread else "")
+            + f"\n_{wa['note']}_\n")
+
+
 def _semgrep_table(detail):
     """Semgrep findings; a Concern column (the rule's OWASP and CWE) once a run has recorded them."""
     tagged = any(f.get("owasp") or f.get("cwe") for f in detail)
@@ -302,6 +338,7 @@ def _phpstan_rows(st):
 
 def _security_rows(r):
     sg, sec, lg, wr = r.get("semgrep", {}), r.get("secrets", {}), r.get("logging"), r.get("webroot")
+    wa = r.get("wpauth")
     return [
         ("Semgrep findings", sg.get("findings") if _ran(sg) else _status_of(sg)),
         ("Logging: sensitive data / debug output / errors shown / empty catch",
@@ -310,6 +347,8 @@ def _security_rows(r):
         ("Reachable in the web root: high / medium",
          f"{wr['by_severity']['high']} / {wr['by_severity']['medium']}" if _ran(wr) else _status_of(wr, "not run")),
         ("Gitleaks findings (history)", sec.get("findings") if _ran(sec) else _status_of(sec)),
+        ("WordPress entry points unprotected: high / medium",
+         f"{wa['by_severity']['high']} / {wa['by_severity']['medium']}" if _ran(wa) else _status_of(wa, "not run")),
     ]
 
 
@@ -534,6 +573,10 @@ def _webroot_section(r):
 
 def _slim_section(r):
     return [_slim(r.get("slim"))]
+
+
+def _wpauth_section(r):
+    return [_wpauth(r.get("wpauth"))]
 
 
 def _dependencies(r):
@@ -766,6 +809,6 @@ def _pipeline_row(p):
 RESULT_SECTIONS = [
     _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
     _architecture, _mmi_section, _design_section,
-    _semgrep, _logging, _secrets, _webroot_section, _slim_section, _dependencies, _vendored_libs,
+    _semgrep, _logging, _secrets, _webroot_section, _slim_section, _wpauth_section, _dependencies, _vendored_libs,
     _js_lint, _typecheck, _tests, _commit_health, _web, _a11y, _practices, _guidance,
 ]

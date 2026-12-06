@@ -1,0 +1,439 @@
+<?php
+/**
+ * Read a WordPress codebase's request entry points from PHP tokens, never running it.
+ *
+ * Used by the wpauth step (lib/wpauth.py). Arguments: the source root, then the
+ * PHP files to scan. For each file it finds:
+ *   - add_action('wp_ajax_<action>', …) and add_action('wp_ajax_nopriv_<action>', …):
+ *     admin-ajax entry points, the second reachable without logging in;
+ *   - add_action('admin_post_<name>', …) and admin_post_nopriv_<name>: form posts
+ *     handled through admin-post.php;
+ *   - register_rest_route(<namespace>, <route>, <args>): REST endpoints, with the
+ *     permission_callback and methods each one declares.
+ *
+ * For every hook it resolves the callback to a function or method body where it
+ * can — a closure written inline, a function name, 'Class::method', [$this,
+ * 'method'], [Foo::class, 'method'] — and records which authorization calls that
+ * body makes directly: a nonce check (check_ajax_referer, check_admin_referer,
+ * wp_verify_nonce), a capability check (current_user_can and friends) or a login
+ * check (is_user_logged_in). A body that delegates the check to another function
+ * reads here as unchecked, which is why the step calls every finding a lead.
+ *
+ * Prints one JSON object: {"hooks": [...], "rest": [...], "errors": {...}}.
+ */
+
+declare(strict_types=1);
+
+const SKIP = [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG, T_INLINE_HTML];
+const NAME_TOKENS = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE];
+const NONCE_CALLS = ['check_ajax_referer', 'check_admin_referer', 'wp_verify_nonce'];
+const CAPABILITY_CALLS = ['current_user_can', 'current_user_can_for_blog', 'user_can', 'author_can', 'is_super_admin'];
+const LOGIN_CALLS = ['is_user_logged_in'];
+// 'wp_ajax_foo' / 'wp_ajax_nopriv_foo' / 'admin_post_foo' / 'admin_post_nopriv_foo'
+const HOOK_RE = '/^(wp_ajax|admin_post)(_nopriv)?_(.*)$/';
+
+function sig(array $tokens): array
+{
+    $out = [];
+    $line = 1;
+    foreach ($tokens as $t) {
+        if (is_array($t)) {
+            $line = $t[2];
+            if (in_array($t[0], SKIP, true)) {
+                continue;
+            }
+            $out[] = ['id' => $t[0], 'text' => $t[1], 'line' => $t[2]];
+        } else {
+            $out[] = ['id' => $t, 'text' => $t, 'line' => $line];
+        }
+    }
+    return $out;
+}
+
+function is(array $t, $id, ?string $text = null): bool
+{
+    return $t['id'] === $id && ($text === null || strcasecmp($t['text'], $text) === 0);
+}
+
+/** Index of the bracket closing the one opened at $i, or count($s) - 1. */
+function closing(array $s, int $i): int
+{
+    $depth = 0;
+    $n = count($s);
+    for ($j = $i; $j < $n; $j++) {
+        $id = $s[$j]['id'];
+        if ($id === '(' || $id === '[' || $id === '{' || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
+            $depth++;
+        } elseif ($id === ')' || $id === ']' || $id === '}') {
+            $depth--;
+            if ($depth === 0) {
+                return $j;
+            }
+        }
+    }
+    return $n - 1;
+}
+
+/** Top-level arguments between ( at $open and ) at $close, as [start, end] index pairs. */
+function args(array $s, int $open, int $close): array
+{
+    $out = [];
+    $start = $open + 1;
+    $depth = 0;
+    for ($j = $open + 1; $j < $close; $j++) {
+        $id = $s[$j]['id'];
+        if ($id === '(' || $id === '[' || $id === '{' || $id === T_CURLY_OPEN) {
+            $depth++;
+        } elseif ($id === ')' || $id === ']' || $id === '}') {
+            $depth--;
+        } elseif ($id === ',' && $depth === 0) {
+            $out[] = [$start, $j - 1];
+            $start = $j + 1;
+        }
+    }
+    if ($start <= $close - 1) {
+        $out[] = [$start, $close - 1];
+    }
+    return $out;
+}
+
+function literal(array $t): ?string
+{
+    if ($t['id'] !== T_CONSTANT_ENCAPSED_STRING) {
+        return null;
+    }
+    return stripcslashes(substr($t['text'], 1, -1));
+}
+
+function short_name(string $name): string
+{
+    $parts = explode('\\', $name);
+    return end($parts);
+}
+
+/**
+ * Where a callback argument points, as [kind, target]:
+ *   closure  the braces of a function written inline; target is the span
+ *   name     a function, 'Class::method' or a method name on its own
+ *   unknown  a variable or something else this scanner cannot follow
+ */
+function callback_target(array $s, array $span): array
+{
+    [$a, $b] = $span;
+    $t = $s[$a];
+    // function () {...} / fn () => … / static function () {...}
+    if (in_array($t['id'], [T_FUNCTION, T_FN, T_STATIC], true)) {
+        for ($j = $a; $j <= $b; $j++) {
+            if ($s[$j]['id'] === '{') {
+                return ['closure', [$j, closing($s, $j)]];
+            }
+            if (is($s[$j], T_DOUBLE_ARROW)) {           // fn () => expr: the body is the expression
+                return ['closure', [$j + 1, $b]];
+            }
+        }
+        return ['unknown', null];
+    }
+    // 'my_handler' or 'Some_Class::method'
+    if (($lit = literal($t)) !== null && $a === $b) {
+        return ['name', str_contains($lit, '::') ? short_name_pair($lit) : $lit];
+    }
+    // [$this, 'method'] / [self::class, 'method'] / [Foo::class, 'method'] / [new Foo, 'method']
+    if ($t['id'] === '[' || is($t, T_ARRAY)) {
+        $open = $t['id'] === '[' ? $a : $a + 1;
+        if (isset($s[$open]) && ($s[$open]['id'] === '[' || $s[$open]['id'] === '(')) {
+            $parts = args($s, $open, closing($s, $open));
+            if (count($parts) === 2 && ($method = literal($s[$parts[1][0]])) !== null) {
+                $first = $s[$parts[0][0]];
+                if (is($first, T_VARIABLE) || is($first, T_STATIC)) {
+                    return ['name', '::' . $method];      // $this / static: class unknown here
+                }
+                if (in_array($first['id'], NAME_TOKENS, true)) {
+                    return ['name', short_name($first['text']) . '::' . $method];
+                }
+                if (is($first, T_NEW) && isset($s[$parts[0][0] + 1])) {
+                    return ['name', short_name($s[$parts[0][0] + 1]['text']) . '::' . $method];
+                }
+                return ['name', '::' . $method];
+            }
+        }
+    }
+    return ['unknown', null];
+}
+
+function short_name_pair(string $lit): string
+{
+    [$cls, $method] = explode('::', $lit, 2);
+    return short_name($cls) . '::' . $method;
+}
+
+/** Every named function and method in the file, as name => [start, end] of its braces. */
+function callable_spans(array $s): array
+{
+    $n = count($s);
+    $classes = [];
+    for ($i = 0; $i < $n; $i++) {
+        if ((is($s[$i], T_CLASS) || is($s[$i], T_TRAIT)) && isset($s[$i + 1]) && in_array($s[$i + 1]['id'], NAME_TOKENS, true)) {
+            for ($j = $i + 1; $j < $n && $s[$j]['id'] !== '{' && $s[$j]['id'] !== ';'; $j++) {
+            }
+            if ($j < $n && $s[$j]['id'] === '{') {
+                $classes[] = ['name' => $s[$i + 1]['text'], 'start' => $j, 'end' => closing($s, $j)];
+            }
+        }
+    }
+    $out = [];
+    for ($i = 0; $i < $n; $i++) {
+        if (!is($s[$i], T_FUNCTION) || !isset($s[$i + 1]) || !is($s[$i + 1], T_STRING)) {
+            continue;
+        }
+        $name = $s[$i + 1]['text'];
+        for ($j = $i + 1; $j < $n && $s[$j]['id'] !== '{' && $s[$j]['id'] !== ';'; $j++) {
+            if ($s[$j]['id'] === '(') {
+                $j = closing($s, $j);
+            }
+        }
+        if ($j >= $n || $s[$j]['id'] !== '{') {
+            continue;                                    // an interface or abstract declaration
+        }
+        $span = [$j, closing($s, $j)];
+        $out[$name] = $span;                             // reachable by bare name too
+        foreach ($classes as $c) {
+            if ($i > $c['start'] && $i < $c['end']) {
+                $out[$c['name'] . '::' . $name] = $span;
+                break;
+            }
+        }
+    }
+    return $out;
+}
+
+/** Which authorization calls a token span makes directly. */
+function checks(array $s, array $span): array
+{
+    [$a, $b] = $span;
+    $out = ['nonce' => false, 'capability' => false, 'logged_in' => false];
+    for ($j = $a; $j <= $b && $j < count($s); $j++) {
+        if (!in_array($s[$j]['id'], NAME_TOKENS, true)) {
+            continue;
+        }
+        $name = strtolower(short_name($s[$j]['text']));
+        if (in_array($name, NONCE_CALLS, true)) {
+            $out['nonce'] = true;
+        } elseif (in_array($name, CAPABILITY_CALLS, true)) {
+            $out['capability'] = true;
+        } elseif (in_array($name, LOGIN_CALLS, true)) {
+            $out['logged_in'] = true;
+        }
+    }
+    return $out;
+}
+
+/** The value written for an array key inside a span, e.g. 'permission_callback' => __return_true. */
+function array_value(array $s, array $span, string $key): ?array
+{
+    [$a, $b] = $span;
+    for ($j = $a; $j < $b; $j++) {
+        if (($lit = literal($s[$j])) !== null && $lit === $key && isset($s[$j + 1]) && is($s[$j + 1], T_DOUBLE_ARROW)) {
+            $end = $j + 2;
+            $depth = 0;
+            for ($k = $j + 2; $k <= $b; $k++) {
+                $id = $s[$k]['id'];
+                if ($id === '(' || $id === '[' || $id === '{') {
+                    $depth++;
+                } elseif ($id === ')' || $id === ']' || $id === '}') {
+                    if ($depth === 0) {
+                        break;
+                    }
+                    $depth--;
+                } elseif ($id === ',' && $depth === 0) {
+                    break;
+                }
+                $end = $k;
+            }
+            return [$j + 2, $end];
+        }
+    }
+    return null;
+}
+
+function describe_span(array $s, array $span): string
+{
+    [$a, $b] = $span;
+    $parts = [];
+    for ($j = $a; $j <= $b && $j < count($s) && $j - $a < 8; $j++) {
+        $parts[] = $s[$j]['text'];
+    }
+    $text = trim(implode('', $parts));
+    return $text === '' ? '?' : $text;
+}
+
+/**
+ * A value as a report should read it: a string literal unquoted, a closure as
+ * "closure", a list of literals joined, a name on its own, anything else by its
+ * tokens. Raw token text has had its whitespace dropped, so it reads badly.
+ */
+function describe_value(array $s, array $span): string
+{
+    [$a, $b] = $span;
+    if ($a === $b && ($lit = literal($s[$a])) !== null) {
+        return $lit;
+    }
+    if (in_array($s[$a]['id'], [T_FUNCTION, T_FN, T_STATIC], true)) {
+        return 'closure';
+    }
+    if ($a === $b && in_array($s[$a]['id'], NAME_TOKENS, true)) {
+        return short_name($s[$a]['text']);
+    }
+    if ($s[$a]['id'] === '[' || is($s[$a], T_ARRAY)) {
+        $open = $s[$a]['id'] === '[' ? $a : $a + 1;
+        if (isset($s[$open]) && ($s[$open]['id'] === '[' || $s[$open]['id'] === '(')) {
+            $vals = [];
+            foreach (args($s, $open, closing($s, $open)) as $part) {
+                $vals[] = describe_value($s, $part);
+            }
+            return implode(', ', $vals);
+        }
+    }
+    // [Foo::class, 'method'] and the like: callback_target already names these.
+    [$kind, $target] = callback_target($s, $span);
+    if ($kind === 'name' && is_string($target)) {
+        return ltrim($target, ':');
+    }
+    return describe_span($s, $span);
+}
+
+/** How many times a key appears in a span: tells a multi-method route array from a single one. */
+function count_key(array $s, array $span, string $key): int
+{
+    [$a, $b] = $span;
+    $count = 0;
+    for ($j = $a; $j < $b; $j++) {
+        if (($lit = literal($s[$j])) !== null && $lit === $key && isset($s[$j + 1]) && is($s[$j + 1], T_DOUBLE_ARROW)) {
+            $count++;
+        }
+    }
+    return $count;
+}
+
+function scan_file(string $file): array
+{
+    $src = file_get_contents($file);
+    if ($src === false) {
+        throw new RuntimeException('unreadable');
+    }
+    $s = sig(token_get_all($src, TOKEN_PARSE));
+    $n = count($s);
+    $spans = callable_spans($s);
+    $hooks = [];
+    $rest = [];
+
+    for ($i = 0; $i < $n; $i++) {
+        if (!in_array($s[$i]['id'], NAME_TOKENS, true) || !isset($s[$i + 1]) || $s[$i + 1]['id'] !== '(') {
+            continue;
+        }
+        $fn = strtolower(short_name($s[$i]['text']));
+        $open = $i + 1;
+        $close = closing($s, $open);
+        $parts = args($s, $open, $close);
+
+        if (($fn === 'add_action' || $fn === 'add_filter') && count($parts) >= 2) {
+            $hook = literal($s[$parts[0][0]]);
+            if ($hook === null || $parts[0][0] !== $parts[0][1] || !preg_match(HOOK_RE, $hook, $m)) {
+                continue;
+            }
+            [$kind, $target] = callback_target($s, $parts[1]);
+            $hooks[] = [
+                'hook' => $hook,
+                'family' => $m[1],                       // wp_ajax | admin_post
+                'nopriv' => $m[2] !== '',
+                'action' => $m[3],
+                'callback' => $kind === 'closure' ? 'closure' : ($target ?? describe_span($s, $parts[1])),
+                'callback_kind' => $kind,
+                'inline_checks' => $kind === 'closure' ? checks($s, $target) : null,
+                'line' => $s[$i]['line'],
+            ];
+        } elseif ($fn === 'register_rest_route' && count($parts) >= 2) {
+            $ns = literal($s[$parts[0][0]]);
+            $route = literal($s[$parts[1][0]]);
+            $argspan = $parts[2] ?? null;
+            $perm = $argspan ? array_value($s, $argspan, 'permission_callback') : null;
+            $methods = $argspan ? array_value($s, $argspan, 'methods') : null;
+            $resolved = $argspan !== null
+                && ($s[$argspan[0]]['id'] === '[' || is($s[$argspan[0]], T_ARRAY));
+            $rest[] = [
+                'namespace' => $ns ?? describe_value($s, $parts[0]),
+                'route' => $route ?? describe_value($s, $parts[1]),
+                'methods' => $methods ? describe_value($s, $methods) : null,
+                'permission_callback' => $perm ? describe_value($s, $perm) : null,
+                'args_resolved' => $resolved,
+                'configs' => $argspan ? max(1, count_key($s, $argspan, 'methods')) : 1,
+                'line' => $s[$i]['line'],
+            ];
+        }
+    }
+    return ['hooks' => $hooks, 'rest' => $rest, 'spans' => array_keys($spans), 'checks' => array_map(
+        fn($span) => checks($s, $span), $spans)];
+}
+
+$root = realpath($argv[1] ?? '.');
+$errors = [];
+$files = [];
+foreach (array_slice($argv, 2) as $f) {
+    $real = realpath($f);
+    if ($real === false) {
+        $errors[$f] = 'not found';
+        continue;
+    }
+    try {
+        $files[$real] = scan_file($real);
+    } catch (Throwable $e) {
+        $errors[substr($real, strlen($root) + 1)] = $e->getMessage();
+    }
+}
+$rel = fn(string $p) => substr($p, strlen($root) + 1);
+
+// One index of every callable in the target, so a hook registered in one file can
+// be resolved to a handler defined in another.
+$by_name = [];
+$by_method = [];
+foreach ($files as $file => $f) {
+    foreach ($f['checks'] as $name => $c) {
+        $by_name[$name] = ['checks' => $c, 'file' => $rel($file)];
+        if (str_contains($name, '::')) {
+            [, $m] = explode('::', $name, 2);
+            $by_method[$m][] = $name;
+        }
+    }
+}
+
+$hooks_out = [];
+foreach ($files as $file => $f) {
+    foreach ($f['hooks'] as $h) {
+        $resolved = null;
+        if ($h['callback_kind'] === 'closure') {
+            $resolved = $h['inline_checks'];
+        } elseif ($h['callback_kind'] === 'name') {
+            $name = $h['callback'];
+            if (isset($by_name[$name])) {
+                $resolved = $by_name[$name]['checks'];
+            } elseif (str_starts_with($name, '::')) {
+                // [$this, 'method']: take it only when one class in the target has that name.
+                $m = substr($name, 2);
+                if (isset($by_method[$m]) && count($by_method[$m]) === 1) {
+                    $resolved = $by_name[$by_method[$m][0]]['checks'];
+                }
+            }
+        }
+        unset($h['inline_checks']);
+        $hooks_out[] = $h + ['file' => $rel($file), 'checks' => $resolved];
+    }
+}
+
+$rest_out = [];
+foreach ($files as $file => $f) {
+    foreach ($f['rest'] as $r) {
+        $rest_out[] = $r + ['file' => $rel($file)];
+    }
+}
+
+echo json_encode(['hooks' => $hooks_out, 'rest' => $rest_out, 'errors' => $errors],
+    JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
