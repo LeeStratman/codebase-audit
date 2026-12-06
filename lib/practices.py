@@ -8,7 +8,8 @@ sight and said so.
 CI scripts are classified by what their commands run, never by step names:
 a step called "Build and Test" that only runs `npm run build` tests nothing.
 `npm run x`, `composer x` and `make x` are followed into package.json,
-composer.json and the Makefile beside them (tracking `cd`), a few levels deep;
+composer.json and the Makefile beside them (tracking `cd`), a few levels deep,
+and `turbo run x` into each workspace package's own `x` script;
 a target that can't be followed (a Makefile included from vendor/) is judged
 by its name, and the evidence says so.
 """
@@ -79,6 +80,7 @@ class Resolver:
     def __init__(self, root: Path):
         self.root = root
         self._makefiles = {}
+        self._workspaces = None
 
     def _json(self, d, name):
         p = self.root / d / name
@@ -116,6 +118,9 @@ class Resolver:
         # `${NODE} npm run y`, `CI=1 npm test`. (The full text is classified too,
         # so a `docker compose run … phpunit` line still counts.)
         c = WRAPPER_RE.sub("", cmd.strip())
+        tasks = turbo_tasks(c)
+        if tasks is not None:
+            return out + self._expand_turbo(tasks, depth)
         m = re.match(r"^(?:npm|pnpm)\s+(?:run(?:-script)?\s+)?([\w:.-]+)|^yarn\s+(?:run\s+)?([\w:.-]+)", c)
         if m:
             name = m.group(1) or m.group(2)
@@ -160,6 +165,64 @@ class Resolver:
                         out += [(x, v or f"make {name}") for x, v in self.expand(p, cwd, depth + 1)]
             return out
         return out
+
+    def _expand_turbo(self, tasks, depth):
+        """`turbo run x` runs each workspace package's own `x` script: follow every one."""
+        out = []
+        if self._workspaces is None:
+            self._workspaces = workspace_dirs(self.root)
+        for task in tasks:
+            dirs = [d for d in self._workspaces
+                    if task in ((self._json(d, "package.json") or {}).get("scripts") or {})]
+            if not dirs:
+                out.append((f"__unresolved__ {task}", f"turbo {task}"))
+            for d in dirs:
+                out += [(t, v or f"turbo {task}") for t, v in self.expand(f"npm run {task}", d, depth + 1)]
+        return out
+
+
+TURBO_RE = re.compile(r"^(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+)?turbo\s+(.*)$")
+# Turbo flags that take their value as the next word (`--filter web`), so it isn't read as a task.
+TURBO_VALUE_FLAGS = {"--filter", "-F", "--concurrency", "--cache-dir", "--graph", "--log-order", "--output-logs",
+                     "--env-mode", "--cache", "--profile", "--summarize", "--ui"}
+
+
+def turbo_tasks(cmd):
+    """Task names of a `turbo [run] a b --filter=x` command, or None when it isn't turbo."""
+    m = TURBO_RE.match(cmd)
+    if not m:
+        return None
+    args = m.group(1).split()
+    if args and args[0] == "run":
+        args = args[1:]
+    tasks, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a.startswith("-"):
+            skip = a in TURBO_VALUE_FLAGS
+        elif re.fullmatch(r"[\w:.-]+", a):
+            tasks.append(a)
+    return tasks
+
+
+def workspace_dirs(root: Path):
+    """Workspace package folders (relative, posix) from pnpm-workspace.yaml or package.json `workspaces`."""
+    pnpm, pkg = root / "pnpm-workspace.yaml", root / "package.json"
+    if pnpm.is_file():
+        doc = load_yaml(pnpm)
+        patterns = (doc.get("packages") or []) if isinstance(doc, dict) else []
+    else:
+        ws = (load_json(pkg) or {}).get("workspaces") if pkg.is_file() else None
+        patterns = ws.get("packages", []) if isinstance(ws, dict) else (ws or [])
+    dirs = set()
+    for pat in patterns:
+        if not isinstance(pat, str) or pat.startswith("!"):
+            continue
+        for d in root.glob(pat.strip().rstrip("/")):
+            if (d / "package.json").is_file() and "node_modules" not in d.parts:
+                dirs.add(d.relative_to(root).as_posix())
+    return sorted(dirs)
 
 
 def split_commands(text):
@@ -628,16 +691,26 @@ NODE_VERSION_FILES = (".nvmrc", ".node-version", ".tool-versions")
 
 
 def lockfile_check(ctx, m):
-    present, missing = [], []
+    present, missing, in_workspace = [], [], []
+    # A workspace package (pnpm/yarn/npm workspaces) is locked by the root's lockfile, not one of its own.
+    root_lock = next((n for n in NPM_LOCKFILES if (ctx.src / n).is_file()), None)
+    workspaces = set(workspace_dirs(ctx.src)) if root_lock else set()
     for f in m["composer.json"]:
         (present if (f.parent / "composer.lock").is_file() else missing).append(ctx.rel(f))
     for f in m["package.json"]:
-        has_lock = any((f.parent / n).is_file() for n in NPM_LOCKFILES)
-        (present if has_lock else missing).append(ctx.rel(f))
+        if any((f.parent / n).is_file() for n in NPM_LOCKFILES):
+            present.append(ctx.rel(f))
+        elif Path(ctx.rel(f.parent)).as_posix() in workspaces:
+            in_workspace.append(ctx.rel(f))
+        else:
+            missing.append(ctx.rel(f))
     if missing:
         evidence = "missing beside: " + ", ".join(missing)
     else:
         evidence = ", ".join(present) or "no composer.json or package.json"
+        if in_workspace:
+            evidence += f"; {len(in_workspace)} workspace package{'s' * (len(in_workspace) != 1)} locked by the root {root_lock}"
+    present += in_workspace
     return check("lockfiles", "Reproducibility", "Every manifest has a lockfile",
                  (not missing) if (missing or present) else None, evidence,
                  why="Without one, each install can pull different versions than were tested.")
