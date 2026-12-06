@@ -817,10 +817,17 @@ PATH_STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "phpstan.
                         "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json")
 LOCAL_ENV_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", ".wp-env.json",
                    ".lando.yml", ".ddev", "Makefile", ".devcontainer", "Vagrantfile")
+# Compose variants at the root: docker-compose.dev.yml, compose.test.yaml, docker-compose.override.yml …
+COMPOSE_VARIANT_RE = re.compile(r"^(docker-)?compose\.[\w.-]+\.ya?ml$", re.I)
 
 
 def present(src, names):
     return [n for n in names if (src / n).exists()]
+
+
+def local_env_files(src):
+    found = present(src, LOCAL_ENV_FILES)
+    return found + sorted(f.name for f in src.iterdir() if f.is_file() and COMPOSE_VARIANT_RE.match(f.name))
 
 
 def readme_check(src):
@@ -839,7 +846,7 @@ def readme_check(src):
 
 def developer_checks(ctx, m):
     src = ctx.src
-    standards, local_env, hooks = standards_files(ctx), present(src, LOCAL_ENV_FILES), git_hooks(ctx, m)
+    standards, local_env, hooks = standards_files(ctx), local_env_files(src), git_hooks(ctx, m)
     has_editorconfig = (src / ".editorconfig").is_file()
     return [
         check("standards_config", "Developer experience", "Coding standards defined in the repository", bool(standards),
