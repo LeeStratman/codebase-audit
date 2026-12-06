@@ -227,6 +227,45 @@ function checks(array $s, array $span): array
     return $out;
 }
 
+/**
+ * The functions and methods a token span calls, by the name the callable index uses:
+ * `helper`, `Foo::helper`, or `::helper` for $this->/self::/static::/parent:: where the
+ * class is not written out. Used for one hop into a handler's own helpers.
+ */
+function calls(array $s, array $span): array
+{
+    [$a, $b] = $span;
+    $n = count($s);
+    $out = [];
+    for ($j = $a; $j <= $b && $j < $n; $j++) {
+        if (!in_array($s[$j]['id'], NAME_TOKENS, true) || !isset($s[$j + 1])) {
+            continue;
+        }
+        // Foo::helper() / self::helper() / $this->helper() / $obj->helper()
+        if (is($s[$j + 1], T_DOUBLE_COLON) && isset($s[$j + 3]) && in_array($s[$j + 2]['id'], NAME_TOKENS, true)
+            && $s[$j + 3]['id'] === '(') {
+            $cls = strtolower($s[$j]['text']);
+            $out[] = in_array($cls, ['self', 'static', 'parent'], true)
+                ? '::' . $s[$j + 2]['text']
+                : short_name($s[$j]['text']) . '::' . $s[$j + 2]['text'];
+            $j += 2;
+            continue;
+        }
+        if ($s[$j + 1]['id'] === '(' && !is($s[$j - 1] ?? ['id' => 0, 'text' => ''], T_OBJECT_OPERATOR)
+            && !is($s[$j - 1] ?? ['id' => 0, 'text' => ''], T_DOUBLE_COLON)) {
+            $out[] = $s[$j]['text'];
+        }
+    }
+    // $obj->helper(): the object's class is not known here, so match on the method name.
+    for ($j = $a; $j <= $b && $j < $n; $j++) {
+        if (is($s[$j], T_OBJECT_OPERATOR) && isset($s[$j + 2]) && in_array($s[$j + 1]['id'], NAME_TOKENS, true)
+            && $s[$j + 2]['id'] === '(') {
+            $out[] = '::' . $s[$j + 1]['text'];
+        }
+    }
+    return array_values(array_unique($out));
+}
+
 /** The value written for an array key inside a span, e.g. 'permission_callback' => __return_true. */
 function array_value(array $s, array $span, string $key): ?array
 {
@@ -349,6 +388,7 @@ function scan_file(string $file): array
                 'callback' => $kind === 'closure' ? 'closure' : ($target ?? describe_span($s, $parts[1])),
                 'callback_kind' => $kind,
                 'inline_checks' => $kind === 'closure' ? checks($s, $target) : null,
+                'inline_calls' => $kind === 'closure' ? calls($s, $target) : null,
                 'line' => $s[$i]['line'],
             ];
         } elseif ($fn === 'register_rest_route' && count($parts) >= 2) {
@@ -370,8 +410,11 @@ function scan_file(string $file): array
             ];
         }
     }
-    return ['hooks' => $hooks, 'rest' => $rest, 'spans' => array_keys($spans), 'checks' => array_map(
-        fn($span) => checks($s, $span), $spans)];
+    $bodies = [];
+    foreach ($spans as $name => $span) {
+        $bodies[$name] = ['checks' => checks($s, $span), 'calls' => calls($s, $span)];
+    }
+    return ['hooks' => $hooks, 'rest' => $rest, 'bodies' => $bodies];
 }
 
 $root = realpath($argv[1] ?? '.');
@@ -396,8 +439,8 @@ $rel = fn(string $p) => substr($p, strlen($root) + 1);
 $by_name = [];
 $by_method = [];
 foreach ($files as $file => $f) {
-    foreach ($f['checks'] as $name => $c) {
-        $by_name[$name] = ['checks' => $c, 'file' => $rel($file)];
+    foreach ($f['bodies'] as $name => $body) {
+        $by_name[$name] = $body + ['file' => $rel($file)];
         if (str_contains($name, '::')) {
             [, $m] = explode('::', $name, 2);
             $by_method[$m][] = $name;
@@ -405,26 +448,75 @@ foreach ($files as $file => $f) {
     }
 }
 
+/**
+ * The body a callable name points at, or null. A method name on its own
+ * ([$this, 'method'], $obj->method()) is taken only when one class in the target
+ * has a method of that name, so an ambiguous name resolves to nothing.
+ */
+function body_of(string $name, array $by_name, array $by_method): ?array
+{
+    if (isset($by_name[$name])) {
+        return $by_name[$name];
+    }
+    if (str_starts_with($name, '::')) {
+        $m = substr($name, 2);
+        if (isset($by_method[$m]) && count($by_method[$m]) === 1) {
+            return $by_name[$by_method[$m][0]];
+        }
+    }
+    return null;
+}
+
+/**
+ * A handler's own checks plus one hop: a check inside a helper the handler calls
+ * counts, and the returned `via` list names the helpers that supplied one. One hop
+ * only, so a helper that delegates further still reads as unchecked. Whether the
+ * helper runs before the work, or on every path through the handler, is not
+ * followed, which is one reason the step calls each finding a lead.
+ */
+function effective_checks(array $body, array $by_name, array $by_method): array
+{
+    $checks = $body['checks'];
+    $via = [];
+    foreach ($body['calls'] ?? [] as $callee) {
+        if ($checks['nonce'] && $checks['capability']) {
+            break;
+        }
+        $helper = body_of($callee, $by_name, $by_method);
+        if ($helper === null) {
+            continue;
+        }
+        $gained = false;
+        foreach (['nonce', 'capability', 'logged_in'] as $k) {
+            if (!$checks[$k] && $helper['checks'][$k]) {
+                $checks[$k] = true;
+                $gained = true;
+            }
+        }
+        if ($gained) {
+            $via[] = ltrim($callee, ':');
+        }
+    }
+    return [$checks, $via];
+}
+
 $hooks_out = [];
 foreach ($files as $file => $f) {
     foreach ($f['hooks'] as $h) {
         $resolved = null;
+        $via = [];
         if ($h['callback_kind'] === 'closure') {
-            $resolved = $h['inline_checks'];
+            [$resolved, $via] = effective_checks(
+                ['checks' => $h['inline_checks'], 'calls' => $h['inline_calls']], $by_name, $by_method);
         } elseif ($h['callback_kind'] === 'name') {
-            $name = $h['callback'];
-            if (isset($by_name[$name])) {
-                $resolved = $by_name[$name]['checks'];
-            } elseif (str_starts_with($name, '::')) {
-                // [$this, 'method']: take it only when one class in the target has that name.
-                $m = substr($name, 2);
-                if (isset($by_method[$m]) && count($by_method[$m]) === 1) {
-                    $resolved = $by_name[$by_method[$m][0]]['checks'];
-                }
+            $body = body_of($h['callback'], $by_name, $by_method);
+            if ($body !== null) {
+                [$resolved, $via] = effective_checks($body, $by_name, $by_method);
             }
         }
-        unset($h['inline_checks']);
-        $hooks_out[] = $h + ['file' => $rel($file), 'checks' => $resolved];
+        unset($h['inline_checks'], $h['inline_calls']);
+        $hooks_out[] = $h + ['file' => $rel($file), 'checks' => $resolved,
+            'via' => $via ? implode(', ', $via) : null];
     }
 }
 

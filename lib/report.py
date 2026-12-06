@@ -231,6 +231,7 @@ def _wpauth(wa):
              x["why"].replace("|", "\\|")) for x in wa["detail"] if x["severity"] != "low"]
     low = sev["low"]
     unread = wa["handlers_unresolved"] + wa["rest_routes_unreadable"]
+    via = wa.get("handlers_checked_via_helper") or 0
     return (head + f"{wa['entry_points']} entry points: {wa['ajax_actions']} AJAX action"
             f"{'s' if wa['ajax_actions'] != 1 else ''} ({wa['ajax_nopriv_actions']} reachable without logging in), "
             f"{wa['admin_post_actions']} admin-post, {wa['rest_routes']} REST route"
@@ -241,6 +242,8 @@ def _wpauth(wa):
             + (f"\n{low} low-severity finding{'s' if low != 1 else ''} are listed in summary.json.\n" if low else "")
             + (f"\n{unread} entry point{'s' if unread != 1 else ''} could not be read and {'are' if unread != 1 else 'is'} "
                "not counted above.\n" if unread else "")
+            + (f"\n{via} handler{'s' if via != 1 else ''} {'rely' if via != 1 else 'relies'} on a check in a helper "
+               "one function deep; the entries in summary.json name it.\n" if via else "")
             + f"\n_{wa['note']}_\n")
 
 

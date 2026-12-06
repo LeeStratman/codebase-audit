@@ -9,10 +9,17 @@ lists
 - add_action('admin_post_<name>', …) and admin_post_nopriv_<name>;
 - register_rest_route(…) with the permission_callback and methods it declares,
 
-and, for each hook, the authorization calls the handler's own body makes: a
-nonce check (check_ajax_referer, check_admin_referer, wp_verify_nonce), a
-capability check (current_user_can and friends) or a login check
-(is_user_logged_in).
+and, for each hook, the authorization calls the handler makes: a nonce check
+(check_ajax_referer, check_admin_referer, wp_verify_nonce), a capability check
+(current_user_can and friends) or a login check (is_user_logged_in).
+
+A check one function deeper counts too: if the handler calls a helper of the
+target's own and that helper does the checking, the handler reads as checked and
+`via` names the helper. One hop only, so a helper that delegates further still
+reads as unchecked. Nothing follows whether the helper runs before the work or on
+every path through the handler, and a function called for another reason that
+happens to check a capability will satisfy the hop, so this trades false alarms
+for quiet misses in both directions.
 
 A nonce check answers "did this request come from our form"; a capability check
 answers "is this user allowed to do it". They are different questions, and most
@@ -146,6 +153,7 @@ def run_wpauth(ctx):
     findings.sort(key=lambda x: (SEVERITY[x["severity"]], x["kind"], x["file"], x.get("line") or 0))
     sev = Counter(x["severity"] for x in findings)
     unresolved = [h for h in hooks if h.get("checks") is None]
+    via_helper = [h for h in hooks if h.get("via")]
     unreadable = [r for r in routes if not r["args_resolved"]]
     nopriv = [h for h in hooks if h["nopriv"]]
 
@@ -159,9 +167,10 @@ def run_wpauth(ctx):
         "rest_routes_public": sum(1 for r in routes if (r["permission_callback"] or "") in PUBLIC_CALLBACKS),
         "rest_routes_without_callback": sum(1 for r in routes if r["args_resolved"] and r["permission_callback"] is None),
         "handlers_unresolved": len(unresolved),
+        "handlers_checked_via_helper": len(via_helper),
         "rest_routes_unreadable": len(unreadable),
         "entries": [{"entry": hook_label(h), "kind": h["hook"], "checks": h.get("checks"),
-                     "file": h["file"], "line": h["line"]} for h in hooks[:ENTRY_ROWS]]
+                     "via": h.get("via"), "file": h["file"], "line": h["line"]} for h in hooks[:ENTRY_ROWS]]
                    + [{"entry": f"{r['methods'] or 'any'} {r['namespace']}{r['route']}", "kind": "rest_route",
                        "checks": {"permission_callback": r["permission_callback"]},
                        "file": r["file"], "line": r["line"]} for r in routes[:ENTRY_ROWS]],
@@ -170,9 +179,12 @@ def run_wpauth(ctx):
         "detail": tag(findings[:DETAIL_ROWS]),
         "scan_errors": len(scan["errors"]),
         "note": ("A nonce check and a capability check answer different questions, so a handler with only one of "
-                 "them is reported at low severity. Read from code: a handler that calls a helper which does the "
-                 "checking reads here as unchecked, and protection added by another plugin or by the web server "
-                 f"isn't visible, so each finding is a lead to confirm. {len(unresolved)} handler"
+                 "them is reported at low severity. A check in a helper the handler calls counts, one function "
+                 "deep, and the entry says which helper; whether that helper runs before the work, or on every "
+                 "path, isn't followed, and a helper that delegates the check further still reads as unchecked. "
+                 "Protection added by another plugin or by the web server isn't visible either, so each finding "
+                 f"is a lead to confirm. {len(via_helper)} handler{'s' if len(via_helper) != 1 else ''} "
+                 f"{'were' if len(via_helper) != 1 else 'was'} satisfied by a helper. {len(unresolved)} handler"
                  f"{'s' if len(unresolved) != 1 else ''} could not be resolved to a body and {len(unreadable)} REST "
                  f"route{'s' if len(unreadable) != 1 else ''} had arguments this step could not read; "
                  "neither is counted as a finding, so a low count is not the same as a clean result."),
