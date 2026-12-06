@@ -327,7 +327,10 @@ def split_top(params: str) -> list[str]:
             parts.append(cur)
             cur = ""
             continue
-        depth += (ch in "([{<") - (ch in ")]}>")
+        # The > of an arrow (`(x) => void`) closes nothing; counting it would
+        # leave depth below zero and join every parameter after it.
+        if not (ch == ">" and cur.endswith("=")):
+            depth += (ch in "([{<") - (ch in ")]}>")
         cur += ch
     parts.append(cur)
     return [p.strip() for p in parts if p.strip()]
