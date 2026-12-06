@@ -178,7 +178,12 @@ class Resolver:
             if not dirs:
                 out.append((f"__unresolved__ {task}", f"turbo {task}"))
             for d in dirs:
-                out += [(t, v or f"turbo {task}") for t, v in self.expand(f"npm run {task}", d, depth + 1)]
+                # The `npm run x` below is this resolver's own doing, not the
+                # pipeline's: the step ran `turbo run x`, so that is what the
+                # evidence says. A script that runs a further script of its own
+                # keeps its own label.
+                for text, via in self.expand(f"npm run {task}", d, depth + 1):
+                    out.append((text, f"turbo {task}" if via in (None, f"npm {task}") else via))
         return out
 
 
