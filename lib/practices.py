@@ -27,8 +27,9 @@ from ruamel.yaml import YAML
 
 # What a command does, judged from its text after scripts are followed.
 KINDS = {
-    "lint": re.compile(r"\b(phpcs|eslint|stylelint|parallel-lint|php -l|php-cs-fixer\b.*--dry-run|prettier\b.*--check"
-                       r"|wp-scripts lint|markdownlint|biome (check|lint)|pint --test)\b"),
+    "lint": re.compile(r"\b(phpcs|eslint|oxlint|stylelint|parallel-lint|php -l|php-cs-fixer\b.*--dry-run"
+                       r"|prettier\b.*--check|wp-scripts lint|markdownlint|biome (check|lint)|deno lint"
+                       r"|pint --test)\b"),
     "static": re.compile(r"\b(phpstan|psalm|phan|tsc\b(?!.*--watch)|vue-tsc|flow check)\b"),
     "tests": re.compile(r"\b(phpunit|pest|jest|vitest|mocha|playwright test|cypress run|codecept|behat"
                         r"|wp-scripts test(-unit-js|-e2e)?|ava|karma start|node --test)\b"),
@@ -121,18 +122,18 @@ class Resolver:
         tasks = turbo_tasks(c)
         if tasks is not None:
             return out + self._expand_turbo(tasks, depth)
-        m = re.match(r"^(?:npm|pnpm)\s+(?:run(?:-script)?\s+)?([\w:.-]+)|^yarn\s+(?:run\s+)?([\w:.-]+)", c)
+        m = re.match(r"^(npm|pnpm)\s+(?:run(?:-script)?\s+)?([\w:.-]+)|^(yarn)\s+(?:run\s+)?([\w:.-]+)", c)
         if m:
-            name = m.group(1) or m.group(2)
+            runner, name = m.group(1) or m.group(3), m.group(2) or m.group(4)
             if name in ("test", "t") or name not in NPM_BUILTIN:
                 name = "test" if name == "t" else name
                 pkg = self._json(cwd, "package.json") or {}
                 body = (pkg.get("scripts") or {}).get(name)
                 if body:
                     for part in split_commands(body):
-                        out += [(t, v or f"npm {name}") for t, v in self.expand(part, cwd, depth + 1)]
+                        out += [(t, v or f"{runner} {name}") for t, v in self.expand(part, cwd, depth + 1)]
                 else:
-                    out.append((f"__unresolved__ {name}", f"npm {name}"))
+                    out.append((f"__unresolved__ {name}", f"{runner} {name}"))
             return out
         m = re.match(r"^(?:php\s+\S*composer(?:\.phar)?|composer)\s+(?:run(?:-script)?\s+)?([\w:.-]+)", c)
         if m and m.group(1) not in COMPOSER_BUILTIN:
@@ -643,7 +644,7 @@ class Pipelines:
 
 # (kind, label, evidence when missing, why) for the checks CI should run on its own.
 CI_CHECK_KINDS = [
-    ("lint", "CI runs a linter or coding standard", "no phpcs, eslint, stylelint or similar in an automatic pipeline",
+    ("lint", "CI runs a linter or coding standard", "no phpcs, eslint, oxlint, stylelint or similar in an automatic pipeline",
      "Catches escaping, naming and standards issues before review."),
     ("static", "CI runs static analysis", "no phpstan, psalm or tsc in an automatic pipeline",
      "Type errors and impossible conditions found without running the code."),
@@ -811,10 +812,12 @@ HOOK_FILES = (".husky", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yam
               ".githooks")
 STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", ".phpcs.xml", ".phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
                    "psalm.xml", "eslint.config.js", "eslint.config.mjs", ".eslintrc", ".eslintrc.js", ".eslintrc.json",
-                   ".eslintrc.cjs", ".stylelintrc", ".stylelintrc.json", "tsconfig.json", ".prettierrc", "biome.json")
+                   ".eslintrc.cjs", ".oxlintrc.json", ".stylelintrc", ".stylelintrc.json", "tsconfig.json",
+                   ".prettierrc", "biome.json")
 # Looked for inside each production path too (a plugin with its own phpcs.xml).
 PATH_STANDARDS_FILES = ("phpcs.xml", "phpcs.xml.dist", "phpstan.neon", "phpstan.neon.dist",
-                        "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json")
+                        "eslint.config.js", "eslint.config.mjs", ".eslintrc.js", ".eslintrc.json",
+                        ".oxlintrc.json")
 LOCAL_ENV_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml", ".wp-env.json",
                    ".lando.yml", ".ddev", "Makefile", ".devcontainer", "Vagrantfile")
 # Compose variants at the root: docker-compose.dev.yml, compose.test.yaml, docker-compose.override.yml …
