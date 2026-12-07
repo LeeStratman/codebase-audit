@@ -11,6 +11,7 @@ import { declareTsFile } from './declarations.ts';
 import { createProjectIndex } from './declared-file.ts';
 import type { DeclaredFile, ProjectIndex } from './declared-file.ts';
 import { resolveImports } from './imports.ts';
+import { declaredEntryPaths } from './module-resolution.ts';
 import type { TsModuleAliases } from './module-resolution.ts';
 import { resolveReferences } from './references.ts';
 import { createTypeFacts } from './type-facts.ts';
@@ -73,7 +74,7 @@ function resolveAll(
   calls: { patterns: readonly CallPattern[]; bindings: CallSiteBindings },
 ): void {
   const index = createProjectIndex(declaredFiles, aliases);
-  markExports(declaredFiles, index, builder);
+  markExports(declaredFiles, index, builder, declaredEntryPaths(aliases?.packages ?? [], new Set(index.filesByPath.keys())));
   const typeFacts = createTypeFacts(index);
   const bindingsOf = new Map(declaredFiles.map((declared) => [declared, withTree(parserForPath(declared.file.path, parsers), declared.file, (tree) => {
     const bindings = resolveImports(declared, tree, index, builder);
@@ -98,13 +99,17 @@ const BARREL = /^index\.(?:[cm]?[jt]sx?)$/;
  * A barrel is marked further. Inside a module every name used across files has to be exported, so exporting says
  * nothing on its own; a barrel republishing a name is what puts it in front of outside code. Any `index` file
  * counts, not only a module's own root one, since the analyzer knows files and not module boundaries — a folder
- * that keeps a barrel means to publish what it lists either way.
+ * that keeps a barrel means to publish what it lists either way. So does a file a package's manifest declares as a
+ * way in, whatever it is called: `src/types.ts` behind an `exports` subpath is a barrel by role.
  */
-function markExports(declaredFiles: readonly DeclaredFile[], index: ProjectIndex, builder: ModelBuilder): void {
+function markExports(
+  declaredFiles: readonly DeclaredFile[], index: ProjectIndex, builder: ModelBuilder, entryPaths: readonly string[],
+): void {
+  const entries = new Set(entryPaths);
   for (const declared of declaredFiles) {
     const published = index.exportsOf(declared);
     for (const [name, id] of published) builder.markExported(id, name);
-    if (!BARREL.test(basename(declared.file.path))) continue;
+    if (!BARREL.test(basename(declared.file.path)) && !entries.has(declared.file.path)) continue;
     for (const id of published.values()) builder.markPublished(id);
     // `export * from './schema'` offers whatever that file holds, including declarations this model keeps no
     // element for — a `const` bound to a call, as an ORM's table definitions are. The file stands for them, so the

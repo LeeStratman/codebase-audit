@@ -184,10 +184,12 @@ so every target gets it.
 - **Why not cluster the graph?** Because a boundary drawn to minimise crossings then
   scores well on not crossing, by construction, and the grade would mean nothing.
 - **What counts as the public surface:** a declared `interface` glob, a type at the
-  module's root, an `interface` anywhere in it, the module's own root barrel, anything a
-  barrel republishes (`export * from './x'` included, which publishes `x` whole — an ORM's
-  table definitions are `const`s this model holds no element for, so the file stands for
-  them), and the public members of all of those. Inside a module every name used across
+  module's root, an `interface` anywhere in it, the module's own root barrel, every file a
+  package's manifest declares as a way in (its root entry and each `exports` subpath,
+  which is a barrel by role whatever it is called), anything a barrel republishes
+  (`export * from './x'` included, which publishes `x` whole — an ORM's table definitions
+  are `const`s this model holds no element for, so the file stands for them), and the
+  public members of all of those. Inside a module every name used across
   files has to be exported, so being exported is not on its own a sign of being public;
   a barrel offering it by name is. Entry points the framework calls in
   (hook callbacks, route handlers, bundler entry files) are on the surface too, since

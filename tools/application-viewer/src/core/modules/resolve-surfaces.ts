@@ -23,9 +23,10 @@ export function resolveSurfaces(
   candidates: readonly CandidateModule[],
   architecture: ArchitectureFacts,
   declared: readonly StructureUnit[],
+  declaredEntryFiles: readonly string[] = [],
 ): readonly ModuleSurface[] {
   const pathOf = filePathsByElement(model);
-  const entries = entryPoints(model, architecture);
+  const entries = entryPoints(model, architecture, declaredEntryFiles);
   const interfaceGlobs = new Map(declared.map((unit) => [unit.name, unit.interface ?? []]));
   const published = publishedByModule(model, candidates);
   return candidates.map((candidate) => surfaceOf(
@@ -145,14 +146,20 @@ function belongsTo(model: CodeModel, id: ElementId, onSurface: ReadonlySet<Eleme
   return false;
 }
 
-/** Elements the framework calls in: a hook listener, a route's handler, a container's entry file. */
-function entryPoints(model: CodeModel, architecture: ArchitectureFacts): Map<ElementId, SurfaceReason> {
+/**
+ * Elements outside code reaches without being offered them by a module: a hook listener, a route's handler, a
+ * container's entry file, and a file a package's manifest declares as a way in — its root entry or an `exports`
+ * subpath, each as published as the package's own name.
+ */
+function entryPoints(
+  model: CodeModel, architecture: ArchitectureFacts, declaredEntryFiles: readonly string[],
+): Map<ElementId, SurfaceReason> {
   const entries = new Map<ElementId, SurfaceReason>();
   for (const heard of architecture.heardEvents) entries.set(heard.listenerId, 'hook-callback');
   for (const endpoint of architecture.endpoints) {
     if (endpoint.handlerId) entries.set(endpoint.handlerId, 'route-handler');
   }
-  const entryFiles = new Set(architecture.containers.flatMap((container) => container.entryFiles));
+  const entryFiles = new Set([...architecture.containers.flatMap((container) => container.entryFiles), ...declaredEntryFiles]);
   for (const file of model.elements.filter(isCodeFile)) {
     if (entryFiles.has(file.location!.path)) entries.set(file.id, 'entry-file');
   }

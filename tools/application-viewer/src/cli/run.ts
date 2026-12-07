@@ -28,7 +28,7 @@ import { fileSystemError, UserFacingError } from './errors.ts';
 import { unknownSystemNames } from './system-names.ts';
 import { readTsAliases } from './ts-aliases.ts';
 import { readWebpackAliases } from './webpack-aliases.ts';
-import { readWorkspacePackages } from './workspace-packages.ts';
+import { declaredEntryFiles, readWorkspacePackages } from './workspace-packages.ts';
 
 export interface RunSummary {
   reportPath: string;
@@ -89,12 +89,14 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   // those names to resolve to files or every reference between two packages is invisible to the dependency graph.
   const manifests = await discoverManifests(repoRoot, config, MANIFEST_FILE_NAMES);
   const tsAliases = someAliases(aliasLookup.aliases, webpack.scoped, readWorkspacePackages(manifests.files));
+  const sourcePaths = new Set<string>();
   const analyzers = await dependencies.createAnalyzers(tsAliases ? { tsAliases } : {});
   const discovery = await discoverFiles(repoRoot, config, routingOf(analyzers));
   if (discovery.files.length > (options.largeRepoFileCount ?? LARGE_REPO_FILE_COUNT)) {
     options.warn?.(largeRepoWarning(repoRoot, discovery.files.length));
   }
-  const coverage = await readCoverage(repoRoot, analysisRoot, config.coverage, new Set(discovery.files.map((file) => file.path)));
+  for (const file of discovery.files) sourcePaths.add(file.path);
+  const coverage = await readCoverage(repoRoot, analysisRoot, config.coverage, sourcePaths);
   const { model, diagnostics, architecture, manifestFacts } = await analyze(discovery.files, manifests.files, analyzers, config, coverage);
   diagnostics.unshift(...discovery.diagnostics, ...manifests.diagnostics, ...aliasLookup.diagnostics, ...webpack.diagnostics, ...coverage.diagnostics);
   const issues = detectIssues(model, {
@@ -105,7 +107,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   });
   const structure = config.mmi && structureFacts(model, config.mmi, config.compositionRoots);
   if (structure) diagnostics.push(...emptyStructureUnits(structure));
-  const modules = modulesSection(model, manifestFacts, architecture, config);
+  const modules = modulesSection(model, manifestFacts, architecture, config, declaredEntryFiles(manifests.files, sourcePaths));
   const toolVersion = await dependencies.toolVersion();
   const fingerprint = configFingerprint(config);
   const data = reportData(model, issues, diagnostics, {
@@ -213,13 +215,16 @@ async function analyze(
  * Runs on every repository: unlike the MMI it needs nothing written down, so a repository with no description of
  * itself still gets measured.
  */
-function modulesSection(model: CodeModel, manifests: readonly ManifestFact[], architecture: ArchitectureFacts, config: ViewerConfig): ModulesSection {
+function modulesSection(
+  model: CodeModel, manifests: readonly ManifestFact[], architecture: ArchitectureFacts, config: ViewerConfig,
+  declaredEntries: readonly string[],
+): ModulesSection {
   const declared = config.mmi?.domainModules ?? [];
   const candidates = detectModules(model, manifests, declared, { minUnits: DEFAULT_MIN_UNITS });
   if (candidates.length === 0) {
     return { notMeasured: codeUnits(model).length === 0 ? 'no code units to group into modules' : `no folder holds ${DEFAULT_MIN_UNITS} or more code units` };
   }
-  const surfaces = resolveSurfaces(model, candidates, architecture, declared);
+  const surfaces = resolveSurfaces(model, candidates, architecture, declared, declaredEntries);
   return { ...moduleFacts(model, candidates, surfaces, config.compositionRoots), comparison: compareClusters(model, candidates, config.compositionRoots) };
 }
 

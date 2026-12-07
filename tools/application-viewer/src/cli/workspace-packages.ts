@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { declaredEntryPaths } from '../adapters/analyzers/ts/module-resolution.ts';
 import type { WorkspacePackage } from '../adapters/analyzers/ts/module-resolution.ts';
 import type { ManifestFile } from '../adapters/manifests/manifest-reader.ts';
 import { compareStrings } from '../core/model/index.ts';
@@ -20,9 +21,26 @@ export function readWorkspacePackages(manifestFiles: readonly ManifestFile[]): W
     if (posix.basename(file.path) !== MANIFEST) continue;
     const json = parse(file.content);
     if (!json || typeof json.name !== 'string' || !json.name) continue;
-    packages.push({ name: json.name, dir: posix.dirname(file.path), entries: entriesOf(json) });
+    const subpaths = subpathsOf(json.exports);
+    packages.push({ name: json.name, dir: posix.dirname(file.path), entries: entriesOf(json), ...(subpaths.length > 0 && { subpaths }) });
   }
   return packages.sort((a, b) => compareStrings(a.name, b.name));
+}
+
+/**
+ * The files a package declares as ways in: its root entry and each subpath its `exports` offers. A subpath in the
+ * manifest is as much a declared boundary as the package's own name — `@acme/api/types` is published, so code
+ * importing it is not reaching past anything — and the module surface needs the source files, not the built
+ * output a manifest names. Each is resolved the way an importing file would resolve it, so the surface agrees with
+ * the dependency graph by construction. A pattern (`./dist/*`) names no one file and is left out.
+ */
+export function declaredEntryFiles(manifestFiles: readonly ManifestFile[], knownPaths: ReadonlySet<string>): string[] {
+  return declaredEntryPaths(readWorkspacePackages(manifestFiles), knownPaths);
+}
+
+function subpathsOf(value: unknown): string[] {
+  if (!isRecord(value)) return [];
+  return Object.keys(value).filter((key) => key.startsWith('./') && !key.includes('*'));
 }
 
 function entriesOf(json: Record<string, unknown>): string[] {

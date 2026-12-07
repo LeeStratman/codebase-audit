@@ -23,10 +23,11 @@ function surfaceOf(
   elements: readonly ElementInput[],
   architecture: ArchitectureFacts = architectureFacts(),
   declared: readonly StructureUnit[] = [],
+  declaredEntryFiles: readonly string[] = [],
 ): { names: string[]; entries: readonly SurfaceEntry[]; surfaceLines: number; internalLines: number } {
   const model = modelOf(elements);
   const candidates = detectModules(model, [], declared, OPTIONS);
-  const [surface] = resolveSurfaces(model, candidates, architecture, declared);
+  const [surface] = resolveSurfaces(model, candidates, architecture, declared, declaredEntryFiles);
   return {
     names: surface!.entries.map((entry) => `${model.get(entry.elementId)!.name}:${entry.reason}`).sort(),
     entries: surface!.entries,
@@ -154,6 +155,21 @@ describe('resolveSurfaces', () => {
 
     assert.ok(found.names.includes('format.ts:export'),
       'the file is the unit when it declares no type, so publishing its functions puts it on the surface');
+  });
+
+  it('puts a file the package manifest declares as a way in on the surface', () => {
+    const subpath = 'src/ui/types/index.ts';
+    const found = surfaceOf([
+      ...phpClass('src/ui/A.php', 'A'),
+      ...phpClass('src/ui/B.php', 'B'),
+      ...phpClass('src/ui/C.php', 'C'),
+      fileInput(subpath),
+      fileInput('src/ui/internal/helper.ts'),
+    ], architectureFacts(), [], [subpath]);
+
+    assert.ok(found.names.includes('index.ts:entry-file'),
+      'an exports subpath is as published as the package’s own name, so reaching it is not reaching past');
+    assert.ok(!found.names.includes('helper.ts:entry-file'), 'a file the manifest does not offer stays behind the boundary');
   });
 
   it('puts a hook callback on the surface even when its type is implementation', () => {

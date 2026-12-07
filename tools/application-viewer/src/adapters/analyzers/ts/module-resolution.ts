@@ -24,6 +24,8 @@ export interface WorkspacePackage {
   dir: string;
   /** what its manifest points at: `main`, `module`, `browser`, `exports` */
   entries: readonly string[];
+  /** the subpaths its `exports` offers besides the root one ('./types'); absent when it offers none */
+  subpaths?: readonly string[];
 }
 
 /** `compilerOptions.baseUrl` and `paths` from tsconfig/jsconfig, relative to the analysis root, plus bundler aliases */
@@ -78,6 +80,23 @@ export function workspaceTargets(specifier: string, packages: readonly Workspace
     ? [subpath, `src/${subpath}`]
     : [...owner.entries, ...owner.entries.flatMap(fromBuildFolder), 'index', 'src/index'];
   return bases.map((base) => posix.join(owner.dir, base));
+}
+
+/**
+ * Every file a package's manifest declares as a way in: the root entry and each `exports` subpath, resolved the way
+ * an importing file would resolve it, so what the module surface treats as published is what the dependency graph
+ * actually lands on. A subpath pattern (`./dist/*`) names no one file and is left out.
+ */
+export function declaredEntryPaths(packages: readonly WorkspacePackage[], knownPaths: ReadonlySet<string>): string[] {
+  const found = new Set<string>();
+  for (const owner of packages) {
+    for (const subpath of ['.', ...(owner.subpaths ?? [])]) {
+      const specifier = subpath === '.' ? owner.name : `${owner.name}/${subpath.replace(/^\.\//, '')}`;
+      const target = resolveModule(owner.dir, specifier, knownPaths, { paths: [], packages });
+      if (target.kind === 'file') found.add(target.path);
+    }
+  }
+  return [...found].sort();
 }
 
 /** 'dist/index.js' → 'src/index.js', which candidatePaths then tries as '.ts' */
