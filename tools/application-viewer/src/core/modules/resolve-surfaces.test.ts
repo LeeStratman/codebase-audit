@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { fileElementId, symbolElementId } from '../model/index.ts';
-import type { ArchitectureFacts, CodeModel, ElementId, ElementInput, ModelBuilder } from '../model/index.ts';
+import type { ArchitectureFacts, CodeModel, ElementId, ElementInput, ModelBuilder, RelationshipInput } from '../model/index.ts';
 import type { StructureUnit } from '../structure/types.ts';
-import { addAll, architectureFacts, buildModel, fileInput, symbolInput } from '../test-support/model-fixture.ts';
+import { addAll, architectureFacts, buildModel, fileInput, relationshipInput, symbolInput } from '../test-support/model-fixture.ts';
 import { DEFAULT_MIN_UNITS, detectModules } from './detect-modules.ts';
 import { resolveSurfaces } from './resolve-surfaces.ts';
 import type { SurfaceEntry } from './types.ts';
@@ -15,8 +15,11 @@ function phpClass(path: string, name: string): ElementInput[] {
   return [fileInput(path), symbolInput(path, name, { kind: 'class', parentId: fileElementId('php', path) })];
 }
 
-function modelOf(elements: readonly ElementInput[]): CodeModel {
-  return buildModel((builder: ModelBuilder) => addAll(builder, elements));
+function modelOf(elements: readonly ElementInput[], relationships: readonly RelationshipInput[] = []): CodeModel {
+  return buildModel((builder: ModelBuilder) => {
+    addAll(builder, elements);
+    for (const relationship of relationships) builder.addRelationship(relationship);
+  });
 }
 
 function surfaceOf(
@@ -24,8 +27,9 @@ function surfaceOf(
   architecture: ArchitectureFacts = architectureFacts(),
   declared: readonly StructureUnit[] = [],
   declaredEntryFiles: readonly string[] = [],
+  relationships: readonly RelationshipInput[] = [],
 ): { names: string[]; entries: readonly SurfaceEntry[]; surfaceLines: number; internalLines: number } {
-  const model = modelOf(elements);
+  const model = modelOf(elements, relationships);
   const candidates = detectModules(model, [], declared, OPTIONS);
   const [surface] = resolveSurfaces(model, candidates, architecture, declared, declaredEntryFiles);
   return {
@@ -184,6 +188,26 @@ describe('resolveSurfaces', () => {
     assert.ok(found.names.includes('index.ts:entry-file'),
       'an exports subpath is as published as the package’s own name, so reaching it is not reaching past');
     assert.ok(!found.names.includes('helper.ts:entry-file'), 'a file the manifest does not offer stays behind the boundary');
+  });
+
+  it('publishes a method a surface type inherits from a base it keeps to itself', () => {
+    const basePath = 'src/repo/internal/BaseRepo.php';
+    const baseId = symbolElementId('php', basePath, 'BaseRepo');
+    const found = surfaceOf([
+      ...phpClass('src/repo/Repo.php', 'Repo'),
+      ...phpClass('src/repo/Other.php', 'Other'),
+      ...phpClass('src/repo/Third.php', 'Third'),
+      fileInput(basePath),
+      symbolInput(basePath, 'BaseRepo', { kind: 'class', parentId: fileElementId('php', basePath) }),
+      { ...symbolInput(basePath, 'BaseRepo::findById', { kind: 'method', parentId: baseId }), visibility: 'public' },
+      { ...symbolInput(basePath, 'BaseRepo::connect', { kind: 'method', parentId: baseId }), visibility: 'private' },
+    ], architectureFacts(), [], [], [
+      relationshipInput(symbolElementId('php', 'src/repo/Repo.php', 'Repo'), baseId, 'extends'),
+    ]);
+
+    assert.ok(found.names.includes('findById:public-member'),
+      'calling it through the published class is not reaching past the boundary');
+    assert.ok(!found.names.some((name) => name.startsWith('connect')), 'what the base keeps private stays hidden');
   });
 
   it('puts a hook callback on the surface even when its type is implementation', () => {

@@ -189,7 +189,9 @@ so every target gets it.
   which is a barrel by role whatever it is called), anything a barrel republishes
   (`export * from './x'` included, which publishes `x` whole — an ORM's table definitions
   are `const`s this model holds no element for, so the file stands for them), and the
-  public members of all of those. Inside a module every name used across
+  public members of all of those, inherited ones included — a call on a published class
+  reaches whichever class up the chain declares the method, so counting only its own
+  members would read an inherited call as a reference past the boundary. Inside a module every name used across
   files has to be exported, so being exported is not on its own a sign of being public;
   a barrel offering it by name is. Entry points the framework calls in
   (hook callbacks, route handlers, bundler entry files) are on the surface too, since

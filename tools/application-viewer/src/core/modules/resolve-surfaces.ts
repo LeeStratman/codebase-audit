@@ -1,11 +1,12 @@
 import { basename, dirname, matchesGlob } from 'node:path/posix';
 import { compareStrings, isCodeFile } from '../model/index.ts';
 import { filePathsByElement, moduleResolver } from './module-of.ts';
-import type { ArchitectureFacts, CodeModel, Element, ElementId } from '../model/index.ts';
+import type { ArchitectureFacts, CodeModel, Element, ElementId, RelationshipKind } from '../model/index.ts';
 import type { StructureUnit } from '../structure/types.ts';
 import type { CandidateModule, ModuleSurface, SurfaceEntry, SurfaceReason } from './types.ts';
 
 const TYPE_KINDS = new Set(['class', 'interface', 'trait']);
+const SUPERTYPE_KINDS = new Set<RelationshipKind>(['extends', 'implements', 'uses-trait']);
 const BARREL = /^index\.(?:[cm]?[jt]sx?)$/;
 
 /**
@@ -30,9 +31,10 @@ export function resolveSurfaces(
   const interfaceGlobs = new Map(declared.map((unit) => [unit.name, unit.interface ?? []]));
   const published = publishedByModule(model, candidates);
   const barrels = rootBarrels(model);
+  const bases = baseTypes(model);
   return candidates.map((candidate) => surfaceOf(
     model, candidate, pathOf, entries, interfaceGlobs.get(candidate.name) ?? [], published.get(candidate.id) ?? [],
-    barrels.get(candidate.root),
+    barrels.get(candidate.root), bases,
   ));
 }
 
@@ -44,7 +46,9 @@ function surfaceOf(
   interfaceGlobs: readonly string[],
   published: readonly ElementId[],
   barrel: Element | undefined,
+  bases: ReadonlyMap<ElementId, readonly ElementId[]>,
 ): ModuleSurface {
+  const members = new Set(candidate.memberIds);
   const found = new Map<ElementId, SurfaceEntry>();
   const onSurface = new Set<ElementId>();
   let surfaceLines = 0;
@@ -63,8 +67,8 @@ function surfaceOf(
     onSurface.add(id);
     found.set(id, { elementId: id, reason, location: element.location ?? { path, startLine: 1, endLine: 1 } });
     // A surface type publishes its public members; what it keeps private stays behind the boundary.
-    for (const member of model.children(id)) {
-      if (member.visibility === 'public') found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
+    for (const member of publicMembers(model, id, bases, members)) {
+      found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
     }
   }
   // The module's root barrel, when it declares a type of its own and so is not a unit the loop above reached. The
@@ -80,8 +84,8 @@ function surfaceOf(
     const element = model.get(id);
     if (!element?.location) continue;
     found.set(id, { elementId: id, reason: 'export', location: element.location });
-    for (const member of model.children(id)) {
-      if (member.visibility === 'public') found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
+    for (const member of publicMembers(model, id, bases, members)) {
+      found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
     }
   }
   // An entry point inside the module is reachable from outside even when its own type is not on the surface.
@@ -126,6 +130,38 @@ function unitReason(
 /** Whether a barrel republishes this element, or anything it declares. */
 function publishes(model: CodeModel, element: Element): boolean {
   return element.published === true || model.children(element.id).some((child) => child.published === true);
+}
+
+/**
+ * The public members a surface type offers, its own and the ones it inherits. A call on a published class reaches
+ * whichever class up the chain declares the method, so counting only its own members reads an inherited call as a
+ * reference past the boundary. Only bases inside the module are walked: a base elsewhere belongs to that module's
+ * surface, which is the set the reference is checked against.
+ */
+function publicMembers(
+  model: CodeModel,
+  typeId: ElementId,
+  bases: ReadonlyMap<ElementId, readonly ElementId[]>,
+  members: ReadonlySet<ElementId>,
+  seen = new Set<ElementId>(),
+): Element[] {
+  if (seen.has(typeId)) return [];
+  seen.add(typeId);
+  const own = model.children(typeId).filter((member) => member.visibility === 'public' && member.location);
+  const inherited = (bases.get(typeId) ?? [])
+    .filter((base) => members.has(base))
+    .flatMap((base) => publicMembers(model, base, bases, members, seen));
+  return [...own, ...inherited];
+}
+
+/** Each type to the types it inherits from. */
+function baseTypes(model: CodeModel): Map<ElementId, ElementId[]> {
+  const bases = new Map<ElementId, ElementId[]>();
+  for (const relationship of model.relationships) {
+    if (!SUPERTYPE_KINDS.has(relationship.kind)) continue;
+    bases.set(relationship.from, [...(bases.get(relationship.from) ?? []), relationship.to]);
+  }
+  return bases;
 }
 
 /** Each folder's barrel file, so a module can be asked for the one at its root. */
