@@ -84,6 +84,26 @@ describe('moduleFacts', () => {
     assert.equal(byName.get('Billing')!.outbound.onInternals, 0, 'and it landed on that module\u2019s surface');
   });
 
+  it('marks a module of nothing but interfaces and type aliases as all contract', () => {
+    const elements = ['A', 'B', 'C'].flatMap((name) => {
+      const path = `src/types/${name}.ts`;
+      return [fileInput(path), symbolInput(path, name, { kind: 'interface', parentId: fileElementId('ts', path) })];
+    });
+    const { byName } = factsOf([...elements, fileInput('src/types/helpers.ts')]);
+
+    assert.equal(byName.get('types')!.contractsOnly, true, 'a file of type aliases leaves no element of its own, and is not implementation');
+  });
+
+  it('does not call a module with code beside its interfaces all contract', () => {
+    const elements = ['A', 'B'].flatMap((name) => {
+      const path = `src/mixed/${name}.ts`;
+      return [fileInput(path), symbolInput(path, name, { kind: 'interface', parentId: fileElementId('ts', path) })];
+    });
+    const { byName } = factsOf([...elements, ...phpClass('src/mixed/Service.php', 'Service')]);
+
+    assert.equal(byName.get('mixed')!.contractsOnly, false);
+  });
+
   it('counts the lines that belong to no module', () => {
     const { facts } = factsOf([...moduleFiles('Billing'), ...phpClass('src/stray.php', 'Stray')]);
 
@@ -97,6 +117,8 @@ describe('moduleFacts', () => {
     const billing = byName.get('Billing')!;
 
     assert.equal(billing.surface.units, 3);
+    assert.deepEqual(billing.unitKinds, { class: 4 });
+    assert.equal(billing.contractsOnly, false);
     assert.deepEqual(billing.surface.reasons, { 'public-type': 3 });
     assert.equal(billing.internal.lines, 10);
   });

@@ -69,6 +69,12 @@ def module_rules(fact: dict, limits: dict) -> dict[str, tuple[float | None, str]
     if surface["units"] == 0:
         out["interface"] = (None, "nothing in it is callable from outside: no type at its root, nothing exported "
                                   "and no declared interface")
+    elif fact["contractsOnly"]:
+        # A module of nothing but published contracts is all interface by construction. Measuring how much of it is
+        # public would score a types package 0 for having nothing to hide, which is the opposite of the finding.
+        contracts = fact["unitKinds"].get("interface", 0)
+        out["interface"] = (None, f"all {contracts} of its units are published contracts: it is all interface, "
+                                  "with no implementation to hide")
     else:
         value = pct(surface["units"], units)
         out["interface"] = (value, f"{surface['units']} of {units} units are on its surface ({surface_summary(surface['reasons'])})")

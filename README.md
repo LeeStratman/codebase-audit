@@ -176,8 +176,11 @@ so every target gets it.
   (`App\Billing\` under `App\ => src/`). A folder holding nothing but one other folder
   is descended through, and an anchor holding that much code directly is itself a module.
   Smaller folders belong to no module and are counted as unassigned rather than forced
-  into one. A target with an `mmi` section is taken at its word: its `domainModules` are
-  the modules.
+  into one, and so do the files loose at the top of a *package* folder once modules sit
+  below it — a package's manifest and its eslint and build configs are nobody's module.
+  A source folder is not treated that way: `components/` holding its own components
+  beside a `components/ui/` is a module in its own right. A target with an `mmi` section
+  is taken at its word: its `domainModules` are the modules.
 - **Why not cluster the graph?** Because a boundary drawn to minimise crossings then
   scores well on not crossing, by construction, and the grade would mean nothing.
 - **What counts as the public surface:** a declared `interface` glob, a type at the
@@ -188,6 +191,9 @@ so every target gets it.
   plain script files declares nothing callable, which is itself the finding.
 - **The three rules:** *interface* is the share of a module's units on its surface (a
   module where everything is public has no interface; one with no surface at all scores 0).
+  A module that declares no implementation — a types package, nothing but interfaces and
+  type aliases — is all interface by construction, so that rule is left off it rather than
+  scoring it 0 for having nothing to hide.
   *hidden* is the share of references in from outside that reach past the surface.
   *contained* is the share of references out of it that land on another module's internals
   or on a module it sits in a dependency cycle with. Each break is reported with the
@@ -195,7 +201,10 @@ so every target gets it.
 - **Clustering is still run, and only its disagreements reported** — two modules the graph
   treats as one, or one module holding groups with no references between them. These are
   findings about where the boundary was drawn, and they feed no grade. They are what says
-  so when the depth rule picked the wrong level.
+  so when the depth rule picked the wrong level. Past four such groups the module is a
+  collection of leaves — a route tree, a folder of independent pages — so nothing is
+  reported; a pair has to talk to each other more than twice as much as to everything
+  else before it reads as one module.
 - **Nothing to measure is not a zero.** A module nothing references has no boundary to
   hold, so that rule is left out of its grade rather than scored 0, and the repository's
   figure for a rule is taken over the modules where it could be measured.

@@ -90,6 +90,18 @@ describe('detectModules', () => {
       'src is a container once Billing is a module, so its own three files belong to none');
   });
 
+  it('keeps a source folder\u2019s own files in its module even once a subfolder qualifies', () => {
+    const model = modelOf([
+      ...classesIn('components/ui', ['Button', 'Dialog', 'Select']),
+      ...classesIn('components', ['MovieCard', 'WatchlistRow', 'GenreFilter']),
+    ]);
+
+    const found = detectModules(model, [], [], OPTIONS);
+
+    assert.deepEqual(found.map((module) => [module.root, module.units]), [['components', 3], ['components/ui', 3]],
+      'components is a module in its own right, not a container holding only ui');
+  });
+
   it('descends through a folder that only contains another folder', () => {
     const model = modelOf([
       ...classesIn('src/Billing', ['Invoice', 'Money', 'Ledger']),

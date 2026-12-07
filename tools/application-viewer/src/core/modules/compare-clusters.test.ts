@@ -59,6 +59,17 @@ describe('compareClusters', () => {
     assert.deepEqual(found.disagreements.filter((found_) => found_.kind === 'should-merge'), []);
   });
 
+  it('stays quiet about two modules that merely depend on each other heavily', () => {
+    const found = comparisonOf([...moduleFiles('Billing'), ...moduleFiles('Invoices'), ...moduleFiles('Other')], [
+      ...crossing('Billing', 'Invoices', 30),
+      ...crossing('Billing', 'Other', 10),
+      ...crossing('Invoices', 'Other', 10),
+    ]);
+
+    assert.deepEqual(found.disagreements.filter((found_) => found_.kind === 'should-merge'), [],
+      '30 against 20 is a heavy dependency, not one module wearing two names');
+  });
+
   it('says nothing about a single import between two modules', () => {
     const found = comparisonOf([...moduleFiles('Billing'), ...moduleFiles('Invoices')], crossing('Billing', 'Invoices', 2));
 
@@ -92,6 +103,12 @@ describe('compareClusters', () => {
     ]);
 
     assert.deepEqual(found.disagreements, [], 'two classes on their own are loose ends, not a second module');
+  });
+
+  it('says nothing about a module that is a collection of leaves rather than two things', () => {
+    const found = comparisonOf(moduleFiles('Routes', 18), []);
+
+    assert.deepEqual(found.disagreements, [], 'six unconnected groups is a route tree, not a module holding two things');
   });
 
   it('puts modules the graph merges in one cluster and leaves the rest alone', () => {

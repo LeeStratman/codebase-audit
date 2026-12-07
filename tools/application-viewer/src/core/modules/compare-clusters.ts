@@ -1,13 +1,24 @@
 import { compareStrings, isDependency } from '../model/index.ts';
 import type { CodeModel, ElementId } from '../model/index.ts';
 import { compositionRootIds } from '../detectors/named-elements.ts';
-import { moduleResolver } from './module-of.ts';
+import { isContractsOnly, moduleResolver } from './module-of.ts';
 import type { CandidateModule, ClusterComparison, Disagreement } from './types.ts';
 
 /** Below this, a pair of modules talking to each other says nothing: one import is not a merged module. */
 const MIN_PAIR_EDGES = 10;
+/**
+ * How far past the rest of the repository a pair has to talk to each other before the graph is treating them as one
+ * module. A bare majority was too loose once imports between workspace packages resolved: an app and its component
+ * library beat it, and they are two modules that depend on each other heavily, not one module.
+ */
+const MIN_PAIR_RATIO = 2;
 /** A part of a split module has to be big enough to be a module itself. */
 const MIN_PART_UNITS = 3;
+/**
+ * Past this many parts the module is not two things glued together, it is a collection of leaves — a route tree, a
+ * folder of independent pages — and saying its 108 groups never reference each other is noise, not a finding.
+ */
+const MAX_SPLIT_PARTS = 4;
 
 /**
  * The grouping the dependency graph itself implies, against the one the repository declares.
@@ -43,7 +54,7 @@ export function compareClusters(model: CodeModel, candidates: readonly Candidate
   }
 
   const merges = mergeCandidates(candidates, between, outward);
-  const splits = candidates.flatMap((candidate) => splitOf(candidate, inside.get(candidate.id)));
+  const splits = candidates.flatMap((candidate) => (isContractsOnly(model, candidate) ? [] : splitOf(candidate, inside.get(candidate.id))));
   return { clusters: clustersFrom(candidates, merges), disagreements: [...merges, ...splits] };
 }
 
@@ -60,7 +71,7 @@ function mergeCandidates(
       const edges = between.get(pairKey(a, b)) ?? 0;
       if (edges < MIN_PAIR_EDGES) continue;
       const outside = (outward.get(a) ?? 0) + (outward.get(b) ?? 0) - 2 * edges;
-      if (edges > outside) found.push({ kind: 'should-merge', moduleIds: [a, b], edgesBetween: edges, edgesOutside: outside });
+      if (edges > MIN_PAIR_RATIO * outside) found.push({ kind: 'should-merge', moduleIds: [a, b], edgesBetween: edges, edgesOutside: outside });
     }
   }
   return found.sort((a, b) => b.edgesBetween - a.edgesBetween);
@@ -69,7 +80,7 @@ function mergeCandidates(
 /** One module holding parts that never reference each other: as far as the graph is concerned, separate modules. */
 function splitOf(candidate: CandidateModule, links: ReadonlyMap<ElementId, ReadonlySet<ElementId>> | undefined): Disagreement[] {
   const parts = connectedParts(candidate.memberIds, links ?? new Map()).filter((part) => part.length >= MIN_PART_UNITS);
-  if (parts.length < 2) return [];
+  if (parts.length < 2 || parts.length > MAX_SPLIT_PARTS) return [];
   return [{ kind: 'should-split', moduleId: candidate.id, parts, edgesBetween: 0 }];
 }
 

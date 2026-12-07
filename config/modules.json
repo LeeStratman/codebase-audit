@@ -1,5 +1,5 @@
 {
-  "_note": "Per-module encapsulation grades, over the modules the architecture step detected. Bands are the bounds for scores 1-10: lower_better scores how many bounds the value is below. One bar for every repository, as with config/mmi.json. min_boundary_references: a share of references is taken of at least this many, so one stray reference between two small modules does not read as 100%. How small a folder can be and still count as a module is the viewer's DEFAULT_MIN_UNITS, not a setting here.",
+  "_note": "Per-module encapsulation grades, over the modules the architecture step detected. Bands are the bounds for scores 1-10: lower_better scores how many bounds the value is below. One bar for every repository, as with config/mmi.json. The interface bands are a target; the hidden and contained bands were widened to resolve a real distribution (34 modules across three repositories sat between 2% and 100%, so the MMI's violation bands, which top out at 6.5%, scored almost every module 0). min_boundary_references: a share of references is taken of at least this many, so one stray reference between two small modules does not read as 100%. How small a folder can be and still count as a module is the viewer's DEFAULT_MIN_UNITS, not a setting here.",
   "limits": {
     "min_boundary_references": 50
   },
@@ -21,14 +21,14 @@
       "title": "Implementation stays hidden",
       "unit": "% of inbound references landing on internals",
       "direction": "lower_better",
-      "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]
+      "bands": [85, 70, 55, 42, 30, 20, 12, 6, 3, 1]
     },
     {
       "id": "contained",
       "title": "Stays out of other modules",
       "unit": "% of outbound references breaking containment",
       "direction": "lower_better",
-      "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]
+      "bands": [85, 70, 55, 42, 30, 20, 12, 6, 3, 1]
     }
   ]
 }

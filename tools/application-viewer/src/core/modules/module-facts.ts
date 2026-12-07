@@ -3,7 +3,7 @@ import type { CodeModel, ElementId } from '../model/index.ts';
 import { compositionRootIds } from '../detectors/named-elements.ts';
 import { cyclicComponents } from '../detectors/graph.ts';
 import type { Graph } from '../detectors/graph.ts';
-import { moduleResolver } from './module-of.ts';
+import { isContractsOnly, moduleResolver } from './module-of.ts';
 import { codeUnits } from './units.ts';
 import type { BoundaryBreak, CandidateModule, ModuleFact, ModuleFacts, ModuleSurface, ModuleTotals, SurfaceReason } from './types.ts';
 
@@ -69,11 +69,12 @@ export function moduleFacts(
 
   const cycles = moduleCycles(edges);
   countCycleEdges(model, moduleOf, rootIds, cycles, tallies, surfaceOf);
-  const facts = candidates.map((candidate) => fact(candidate, tallies.get(candidate.id)!, surfaces, surfaceOf, cycles));
+  const facts = candidates.map((candidate) => fact(model, candidate, tallies.get(candidate.id)!, surfaces, surfaceOf, cycles));
   return { modules: facts, breaks: worstFirst(breaks), totals: totals(model, candidates) };
 }
 
 function fact(
+  model: CodeModel,
   candidate: CandidateModule,
   tally: Tally,
   surfaces: readonly ModuleSurface[],
@@ -89,6 +90,8 @@ function fact(
     evidence: candidate.evidence,
     units: candidate.units,
     lines: candidate.lines,
+    unitKinds: countKinds(model, candidate),
+    contractsOnly: isContractsOnly(model, candidate),
     surface: { entries: surface.entries.length, units: surfaceUnits, lines: surface.surfaceLines, reasons: countReasons(surface) },
     internal: { lines: surface.internalLines, references: tally.internal },
     inbound: { onSurface: tally.inboundOnSurface, onInternals: tally.inboundOnInternals },
@@ -98,6 +101,15 @@ function fact(
     },
     cycleWith: cycles.get(candidate.id) ?? [],
   };
+}
+
+function countKinds(model: CodeModel, candidate: CandidateModule): ModuleFact['unitKinds'] {
+  const counts: Record<string, number> = {};
+  for (const id of candidate.memberIds) {
+    const kind = model.get(id)?.kind;
+    if (kind) counts[kind] = (counts[kind] ?? 0) + 1;
+  }
+  return counts;
 }
 
 function countReasons(surface: ModuleSurface): Partial<Record<SurfaceReason, number>> {

@@ -91,6 +91,10 @@ export interface ModuleFact {
   evidence: ModuleEvidence;
   units: number;
   lines: number;
+  /** how many of its units are each kind */
+  unitKinds: Readonly<Partial<Record<'class' | 'interface' | 'trait' | 'file', number>>>;
+  /** it declares no implementation, only interfaces and type aliases: all interface, with nothing to hide */
+  contractsOnly: boolean;
   surface: { entries: number; units: number; lines: number; reasons: Readonly<Partial<Record<SurfaceReason, number>>> };
   internal: { lines: number; references: number };
   inbound: { onSurface: number; onInternals: number };

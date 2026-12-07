@@ -54,11 +54,13 @@ export function detectModules(
         own.push(...members);
       }
     }
-    // Only a flat anchor is a module itself. Once modules sit below it, the anchor is a container, and the files
-    // loose at its top (a package's eslint and build configs) belong to none of them: they are reported as
-    // unassigned rather than collected into a module named after the package.
+    // Once modules sit below it, a package folder is a container: the files loose at its top are its manifest and
+    // its eslint and build configs, which belong to no module and are reported as unassigned rather than collected
+    // into one named after the package. A source folder is not — `components/` holding its own components beside a
+    // `components/ui/` is a module, and dropping its top level would lose most of the code.
     const direct = byFolder.get(anchor.folder)?.length ?? 0;
-    if (below === 0 && direct >= options.minUnits) {
+    const container = below > 0 && anchor.evidence.from === 'manifest';
+    if (!container && direct >= options.minUnits) {
       candidates.push(candidate(anchor.folder, own, evidenceFor(anchor.folder, own, anchor)));
     }
   }
@@ -122,8 +124,8 @@ function anchorsOf(manifests: readonly ManifestFact[], byFolder: ReadonlyMap<str
   const settled = new Map<string, Anchor>();
   // The declared anchors come first, so one of them wins over the root falling into the same folder.
   for (const anchor of found) {
-    for (const folder of spread(settle(anchor.folder, byFolder), byFolder)) {
-      if (!settled.has(folder)) settled.set(folder, { ...anchor, folder });
+    for (const spreadAnchor of spread({ ...anchor, folder: settle(anchor.folder, byFolder) }, byFolder)) {
+      if (!settled.has(spreadAnchor.folder)) settled.set(spreadAnchor.folder, spreadAnchor);
     }
   }
   return [...settled.values()];
@@ -133,11 +135,16 @@ function anchorsOf(manifests: readonly ManifestFact[], byFolder: ReadonlyMap<str
  * The analysis root is the repository, not a module, and a manifest sitting in it names the repository too. So its
  * source folders (`src`, `scripts`, `db`) are the anchors and the modules sit one level below them, which is where a
  * single-package app keeps them. A repository whose code is all at the top level has nothing below, and stays put.
+ *
+ * What the root's manifest named was the repository, so a folder it spreads to carries folder evidence, not the
+ * manifest's: `components/` is a source folder of the package, not a package of its own.
  */
-function spread(folder: string, byFolder: ReadonlyMap<string, readonly ModuleUnit[]>): string[] {
-  if (folder !== ROOT) return [folder];
+function spread(anchor: Anchor, byFolder: ReadonlyMap<string, readonly ModuleUnit[]>): Anchor[] {
+  if (anchor.folder !== ROOT) return [anchor];
   const children = childFolders(ROOT, byFolder).map((child) => settle(child, byFolder));
-  return children.length > 0 ? children : [ROOT];
+  return children.length > 0
+    ? children.map((folder) => ({ folder, evidence: { from: 'folder', path: folder } as const }))
+    : [anchor];
 }
 
 /**
