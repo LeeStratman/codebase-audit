@@ -1,3 +1,4 @@
+import { basename } from 'node:path/posix';
 import type { Language as Grammar, Parser } from 'web-tree-sitter';
 import type { CallPattern } from '../../../core/conventions/index.ts';
 import type { ModelBuilder, ParseDiagnostic } from '../../../core/model/index.ts';
@@ -87,17 +88,31 @@ function resolveAll(
   }
 }
 
+const BARREL = /^index\.(?:[cm]?[jt]sx?)$/;
+
 /**
- * Records which declarations the repository offers to other files: its own `export`s, and the names a barrel
- * re-exports, resolved back to the declaration they came from. This is what makes a module's public surface
- * visible in the model; a name a package exports resolves to nothing here and is ignored.
+ * Records which declarations the repository offers to other files: its own `export`s, and every name it re-exports,
+ * `export * from './x'` included, resolved back to the declaration it came from. This is what makes a module's
+ * public surface visible in the model; a name a package exports resolves to nothing here and is ignored.
+ *
+ * A barrel is marked further. Inside a module every name used across files has to be exported, so exporting says
+ * nothing on its own; a barrel republishing a name is what puts it in front of outside code. Any `index` file
+ * counts, not only a module's own root one, since the analyzer knows files and not module boundaries — a folder
+ * that keeps a barrel means to publish what it lists either way.
  */
 function markExports(declaredFiles: readonly DeclaredFile[], index: ProjectIndex, builder: ModelBuilder): void {
   for (const declared of declaredFiles) {
-    for (const [name, id] of declared.exports) builder.markExported(id, name);
-    for (const name of declared.reExports.keys()) {
-      const id = index.exportOf(declared, name);
-      if (id) builder.markExported(id, name);
+    const published = index.exportsOf(declared);
+    for (const [name, id] of published) builder.markExported(id, name);
+    if (!BARREL.test(basename(declared.file.path))) continue;
+    for (const id of published.values()) builder.markPublished(id);
+    // `export * from './schema'` offers whatever that file holds, including declarations this model keeps no
+    // element for — a `const` bound to a call, as an ORM's table definitions are. The file stands for them, so the
+    // star publishes the file itself. A barrel reached through another barrel is marked when its own turn comes.
+    for (const specifier of declared.starReExports) {
+      const target = index.resolveModule(declared.file.path, specifier);
+      const source = target.kind === 'file' ? index.filesByPath.get(target.path) : undefined;
+      if (source) builder.markPublished(source.fileId);
     }
   }
 }

@@ -44,6 +44,11 @@ export function createModelBuilder(): ModelBuilder {
       // so this arrives second. An id outside the model (a package's export) is nothing to record.
       if (element && element.exportedAs === undefined) elements.set(id, { ...element, exportedAs: name });
     },
+    markPublished(id) {
+      assertOpen();
+      const element = elements.get(id);
+      if (element && element.published !== true) elements.set(id, { ...element, published: true });
+    },
     freeze(modules, options = {}) {
       assertOpen();
       frozen = true;

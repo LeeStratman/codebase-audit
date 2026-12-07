@@ -184,8 +184,12 @@ so every target gets it.
 - **Why not cluster the graph?** Because a boundary drawn to minimise crossings then
   scores well on not crossing, by construction, and the grade would mean nothing.
 - **What counts as the public surface:** a declared `interface` glob, a type at the
-  module's root, an `interface` anywhere in it, a TS/JS `export` at the root or through a
-  barrel, and the public members of all of those. Entry points the framework calls in
+  module's root, an `interface` anywhere in it, the module's own root barrel, anything a
+  barrel republishes (`export * from './x'` included, which publishes `x` whole — an ORM's
+  table definitions are `const`s this model holds no element for, so the file stands for
+  them), and the public members of all of those. Inside a module every name used across
+  files has to be exported, so being exported is not on its own a sign of being public;
+  a barrel offering it by name is. Entry points the framework calls in
   (hook callbacks, route handlers, bundler entry files) are on the surface too, since
   outside code reaches them whether the module meant to publish them or not. A module of
   plain script files declares nothing callable, which is itself the finding.

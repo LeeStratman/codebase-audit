@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
-import { symbolElementId } from '../../../core/model/index.ts';
+import { fileElementId, symbolElementId } from '../../../core/model/index.ts';
 import type { LanguageAnalyzer } from '../types.ts';
 import { analyzeWith, elementIdsOfKind, relationshipsOfKind, sourceFiles } from '../test-support/analyze.ts';
 import { createTsAnalyzer } from './ts-analyzer.ts';
@@ -553,5 +553,38 @@ describe('TS analyzer: exported names', () => {
     });
 
     assert.equal(model.get(tsId('src/deep/thing.ts', 'Thing'))?.exportedAs, 'Thing', 'its own export is recorded first');
+  });
+
+  it('records a name a star re-export republishes', async () => {
+    const { model } = await analyze({
+      'src/deep/thing.ts': 'export class Thing {}\n',
+      'src/index.ts': "export * from './deep/thing.ts';\n",
+    });
+
+    assert.equal(model.get(tsId('src/deep/thing.ts', 'Thing'))?.exportedAs, 'Thing');
+  });
+
+  it('publishes the file a star covers, for declarations it keeps no element for', async () => {
+    const { model } = await analyze({
+      'src/schema.ts': 'export const users = pgTable("users", {});\n',
+      'src/index.ts': "export * from './schema.ts';\n",
+    });
+
+    assert.equal(model.get(fileElementId('ts', 'src/schema.ts'))?.published, true,
+      'the table is a const bound to a call, so the file stands for what the star offers');
+  });
+
+  it('marks what a barrel publishes, through a star and through a second barrel', async () => {
+    const { model } = await analyze({
+      'src/deep/thing.ts': 'export class Thing {}\nexport class Spare {}\n',
+      'src/deep/index.ts': "export * from './thing.ts';\n",
+      'src/index.ts': "export * from './deep/index.ts';\n",
+      'src/internal.ts': 'export class Internal {}\n',
+    });
+
+    assert.equal(model.get(tsId('src/deep/thing.ts', 'Thing'))?.published, true);
+    assert.equal(model.get(tsId('src/deep/thing.ts', 'Spare'))?.published, true, 'a star publishes every name it reaches');
+    assert.equal(model.get(tsId('src/internal.ts', 'Internal'))?.published, undefined,
+      'exported so another file can use it, but no barrel offers it: not published');
   });
 });

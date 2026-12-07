@@ -73,6 +73,12 @@ export interface Element {
   namespace?: string;
   /** TS/JS only: the name this element is exported under, 'default' for a default export; absent when not exported */
   exportedAs?: string;
+  /**
+   * TS/JS only: true when a barrel re-exports this, so code outside the folder reaches it by name. Within a module
+   * every cross-file name has to be exported, so `exportedAs` alone does not say a declaration is public; a barrel
+   * republishing it does.
+   */
+  published?: boolean;
   /** elements above the code level */
   provenance?: Provenance;
   /** elements above the code level; sorted by location */
@@ -215,6 +221,8 @@ export interface ModelBuilder {
   ensureExternal(language: Language, qualifiedName: string): ElementId;
   /** Records that an already-added element is exported under `name`; an id the model does not hold is ignored. */
   markExported(id: ElementId, name: string): void;
+  /** Records that a barrel re-exports an already-added element; an id the model does not hold is ignored. */
+  markPublished(id: ElementId): void;
   freeze(modules: ModuleConfig, options?: FreezeOptions): CodeModel;
 }
 

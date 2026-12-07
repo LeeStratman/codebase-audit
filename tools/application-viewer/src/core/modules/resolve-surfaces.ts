@@ -1,6 +1,6 @@
 import { basename, dirname, matchesGlob } from 'node:path/posix';
 import { compareStrings, isCodeFile } from '../model/index.ts';
-import { filePathsByElement } from './module-of.ts';
+import { filePathsByElement, moduleResolver } from './module-of.ts';
 import type { ArchitectureFacts, CodeModel, Element, ElementId } from '../model/index.ts';
 import type { StructureUnit } from '../structure/types.ts';
 import type { CandidateModule, ModuleSurface, SurfaceEntry, SurfaceReason } from './types.ts';
@@ -27,7 +27,10 @@ export function resolveSurfaces(
   const pathOf = filePathsByElement(model);
   const entries = entryPoints(model, architecture);
   const interfaceGlobs = new Map(declared.map((unit) => [unit.name, unit.interface ?? []]));
-  return candidates.map((candidate) => surfaceOf(model, candidate, pathOf, entries, interfaceGlobs.get(candidate.name) ?? []));
+  const published = publishedByModule(model, candidates);
+  return candidates.map((candidate) => surfaceOf(
+    model, candidate, pathOf, entries, interfaceGlobs.get(candidate.name) ?? [], published.get(candidate.id) ?? [],
+  ));
 }
 
 function surfaceOf(
@@ -36,6 +39,7 @@ function surfaceOf(
   pathOf: ReadonlyMap<ElementId, string>,
   entries: ReadonlyMap<ElementId, SurfaceReason>,
   interfaceGlobs: readonly string[],
+  published: readonly ElementId[],
 ): ModuleSurface {
   const found = new Map<ElementId, SurfaceEntry>();
   const onSurface = new Set<ElementId>();
@@ -46,7 +50,7 @@ function surfaceOf(
     const element = model.get(id);
     if (!element) continue;
     const path = pathOf.get(id) ?? element.location?.path ?? '';
-    const reason = unitReason(element, path, candidate, entries, interfaceGlobs);
+    const reason = unitReason(model, element, path, candidate, entries, interfaceGlobs);
     if (reason === undefined) {
       internalLines += element.metrics.lines;
       continue;
@@ -55,6 +59,17 @@ function surfaceOf(
     onSurface.add(id);
     found.set(id, { elementId: id, reason, location: element.location ?? { path, startLine: 1, endLine: 1 } });
     // A surface type publishes its public members; what it keeps private stays behind the boundary.
+    for (const member of model.children(id)) {
+      if (member.visibility === 'public') found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
+    }
+  }
+  // A declaration a barrel republishes is reached by name from outside however deep it sits, so it is on the
+  // surface whether or not its own file is a unit of this module.
+  for (const id of published) {
+    if (found.has(id)) continue;
+    const element = model.get(id);
+    if (!element?.location) continue;
+    found.set(id, { elementId: id, reason: 'export', location: element.location });
     for (const member of model.children(id)) {
       if (member.visibility === 'public') found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
     }
@@ -76,6 +91,7 @@ function surfaceOf(
 
 /** Why this unit is on its module's surface, or undefined when it is implementation. */
 function unitReason(
+  model: CodeModel,
   element: Element,
   path: string,
   candidate: CandidateModule,
@@ -85,9 +101,33 @@ function unitReason(
   if (interfaceGlobs.some((glob) => matchesGlob(path, glob))) return 'declared-interface';
   if (entries.has(element.id)) return entries.get(element.id);
   if (element.exportedAs !== undefined && (atRoot(path, candidate) || BARREL.test(basename(path)))) return 'export';
+  // A file is the unit when it declares no type of its own, so a barrel publishing what it declares — a module
+  // whose interface is exported functions — puts the file itself on the surface.
+  if (publishes(model, element)) return 'export';
+  // The module's own barrel is its face: it exists to be imported from outside, and a name it offers that this
+  // model holds no element for (a `const` bound to a call) is reached as the barrel file itself. A barrel deeper
+  // down is that folder's face, not the module's, and reaches the surface only if the root barrel republishes it.
+  if (BARREL.test(basename(path)) && atRoot(path, candidate)) return 'export';
   if (element.kind === 'interface') return 'public-type';
   if (TYPE_KINDS.has(element.kind) && atRoot(path, candidate)) return 'public-type';
   return undefined;
+}
+
+/** Whether a barrel republishes this element, or anything it declares. */
+function publishes(model: CodeModel, element: Element): boolean {
+  return element.published === true || model.children(element.id).some((child) => child.published === true);
+}
+
+/** Every published declaration, grouped by the module holding it. */
+function publishedByModule(model: CodeModel, candidates: readonly CandidateModule[]): Map<string, ElementId[]> {
+  const moduleOf = moduleResolver(model, candidates);
+  const byModule = new Map<string, ElementId[]>();
+  for (const element of model.elements) {
+    if (element.published !== true) continue;
+    const moduleId = moduleOf(element.id);
+    if (moduleId !== undefined) byModule.set(moduleId, [...(byModule.get(moduleId) ?? []), element.id]);
+  }
+  return byModule;
 }
 
 function atRoot(path: string, candidate: CandidateModule): boolean {

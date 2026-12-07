@@ -95,7 +95,7 @@ describe('resolveSurfaces', () => {
     assert.deepEqual(found.names, ['Button:export', 'Card:export', 'Modal:public-type']);
   });
 
-  it('puts an export a barrel offers on the surface even from a subfolder', () => {
+  it('keeps a subfolder export off the surface when no barrel republishes it', () => {
     const barrelled = 'src/ui/internal/Tooltip.ts';
     const found = surfaceOf([
       ...phpClass('src/ui/A.php', 'A'),
@@ -106,7 +106,54 @@ describe('resolveSurfaces', () => {
       { ...symbolInput(barrelled, 'Tooltip', { kind: 'class', parentId: fileElementId('ts', barrelled) }), exportedAs: 'Tooltip' },
     ]);
 
-    assert.ok(!found.names.includes('Tooltip:export'), 'its own file is not the barrel');
+    assert.ok(!found.names.includes('Tooltip:export'), 'inside a module a name has to be exported to be used at all');
+  });
+
+  it('puts a declaration a barrel republishes on the surface however deep it sits', () => {
+    const barrelled = 'src/ui/internal/Tooltip.ts';
+    const found = surfaceOf([
+      ...phpClass('src/ui/A.php', 'A'),
+      ...phpClass('src/ui/B.php', 'B'),
+      ...phpClass('src/ui/C.php', 'C'),
+      fileInput('src/ui/index.ts'),
+      fileInput(barrelled),
+      {
+        ...symbolInput(barrelled, 'Tooltip', { kind: 'class', parentId: fileElementId('ts', barrelled) }),
+        exportedAs: 'Tooltip', published: true,
+      },
+    ]);
+
+    assert.ok(found.names.includes('Tooltip:export'), 'the barrel offers it by name, so outside code reaches it');
+  });
+
+  it('puts the module’s own barrel on its surface and keeps a deeper one behind it', () => {
+    const found = surfaceOf([
+      ...phpClass('src/ui/A.php', 'A'),
+      ...phpClass('src/ui/B.php', 'B'),
+      ...phpClass('src/ui/C.php', 'C'),
+      fileInput('src/ui/index.ts'),
+      fileInput('src/ui/internal/index.ts'),
+    ]);
+
+    assert.ok(found.names.includes('index.ts:export'), 'the root barrel exists to be imported from outside');
+    assert.equal(found.names.filter((name) => name === 'index.ts:export').length, 1,
+      'the subfolder barrel is that folder’s face, not the module’s');
+  });
+
+  it('puts a file on the surface when a barrel publishes the functions it declares', () => {
+    const dates = 'src/date-utils/format.ts';
+    const found = surfaceOf([
+      fileInput('src/date-utils/index.ts'),
+      fileInput(dates),
+      {
+        ...symbolInput(dates, 'formatMatchTime', { kind: 'function', parentId: fileElementId('ts', dates) }),
+        exportedAs: 'formatMatchTime', published: true,
+      },
+      fileInput('src/date-utils/parse.ts'),
+    ]);
+
+    assert.ok(found.names.includes('format.ts:export'),
+      'the file is the unit when it declares no type, so publishing its functions puts it on the surface');
   });
 
   it('puts a hook callback on the surface even when its type is implementation', () => {
