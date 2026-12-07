@@ -29,8 +29,10 @@ export function resolveSurfaces(
   const entries = entryPoints(model, architecture, declaredEntryFiles);
   const interfaceGlobs = new Map(declared.map((unit) => [unit.name, unit.interface ?? []]));
   const published = publishedByModule(model, candidates);
+  const barrels = rootBarrels(model);
   return candidates.map((candidate) => surfaceOf(
     model, candidate, pathOf, entries, interfaceGlobs.get(candidate.name) ?? [], published.get(candidate.id) ?? [],
+    barrels.get(candidate.root),
   ));
 }
 
@@ -41,6 +43,7 @@ function surfaceOf(
   entries: ReadonlyMap<ElementId, SurfaceReason>,
   interfaceGlobs: readonly string[],
   published: readonly ElementId[],
+  barrel: Element | undefined,
 ): ModuleSurface {
   const found = new Map<ElementId, SurfaceEntry>();
   const onSurface = new Set<ElementId>();
@@ -63,6 +66,12 @@ function surfaceOf(
     for (const member of model.children(id)) {
       if (member.visibility === 'public') found.set(member.id, { elementId: member.id, reason: 'public-member', location: member.location! });
     }
+  }
+  // The module's root barrel, when it declares a type of its own and so is not a unit the loop above reached. The
+  // names it re-exports that this model holds no element for — a type alias, a `const` bound to a call — arrive as
+  // the file itself, and the file is the most public thing the module has.
+  if (barrel && !found.has(barrel.id) && barrel.location) {
+    found.set(barrel.id, { elementId: barrel.id, reason: 'export', location: barrel.location });
   }
   // A declaration a barrel republishes is reached by name from outside however deep it sits, so it is on the
   // surface whether or not its own file is a unit of this module.
@@ -117,6 +126,16 @@ function unitReason(
 /** Whether a barrel republishes this element, or anything it declares. */
 function publishes(model: CodeModel, element: Element): boolean {
   return element.published === true || model.children(element.id).some((child) => child.published === true);
+}
+
+/** Each folder's barrel file, so a module can be asked for the one at its root. */
+function rootBarrels(model: CodeModel): Map<string, Element> {
+  const found = new Map<string, Element>();
+  for (const file of model.elements.filter(isCodeFile)) {
+    const path = file.location!.path;
+    if (BARREL.test(basename(path))) found.set(dirname(path), file);
+  }
+  return found;
 }
 
 /** Every published declaration, grouped by the module holding it. */

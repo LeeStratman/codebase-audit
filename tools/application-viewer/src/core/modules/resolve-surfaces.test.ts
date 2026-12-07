@@ -157,6 +157,20 @@ describe('resolveSurfaces', () => {
       'the file is the unit when it declares no type, so publishing its functions puts it on the surface');
   });
 
+  it('puts the root barrel on the surface even when it declares a type of its own', () => {
+    const barrel = 'src/types/index.ts';
+    const found = surfaceOf([
+      ...phpClass('src/types/A.php', 'A'),
+      ...phpClass('src/types/B.php', 'B'),
+      ...phpClass('src/types/C.php', 'C'),
+      fileInput(barrel),
+      symbolInput(barrel, 'QueryOptions', { kind: 'interface', parentId: fileElementId('ts', barrel) }),
+    ]);
+
+    assert.ok(found.names.includes('index.ts:export'),
+      'declaring an interface makes the barrel no longer a unit, and it is still the module’s face');
+  });
+
   it('puts a file the package manifest declares as a way in on the surface', () => {
     const subpath = 'src/ui/types/index.ts';
     const found = surfaceOf([
