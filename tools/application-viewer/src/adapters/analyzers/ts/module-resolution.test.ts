@@ -86,4 +86,48 @@ describe('resolveModule', () => {
       assert.deepEqual(resolveModule('other/a.js', '@x', FILES, nested), { kind: 'file', path: 'src/util.ts' });
     });
   });
+
+  describe('workspace packages', () => {
+    const PACKAGES = [
+      { name: '@acme/db', dir: 'packages/db', entries: ['dist/index.js'] },
+      { name: '@acme/ui', dir: 'packages/ui', entries: [] },
+      { name: '@acme/ui-kit', dir: 'packages/ui-kit', entries: ['src/main.ts'] },
+    ];
+    const FILES = new Set([
+      'packages/db/src/index.ts', 'packages/db/src/schema/users.ts', 'packages/ui/index.tsx',
+      'packages/ui-kit/src/main.ts', 'src/util.ts',
+    ]);
+    const aliases = { paths: [], packages: PACKAGES };
+
+    it('resolves a package name whose manifest points at built output back to its source', () => {
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/db', FILES, aliases), { kind: 'file', path: 'packages/db/src/index.ts' });
+    });
+
+    it('resolves a package name with no entry to its index file', () => {
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/ui', FILES, aliases), { kind: 'file', path: 'packages/ui/index.tsx' });
+    });
+
+    it('resolves a subpath import through the package\u2019s src folder', () => {
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/db/schema/users', FILES, aliases), { kind: 'file', path: 'packages/db/src/schema/users.ts' });
+    });
+
+    it('takes the longest package name, not a shorter one it starts with', () => {
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/ui-kit', FILES, aliases), { kind: 'file', path: 'packages/ui-kit/src/main.ts' });
+    });
+
+    it('leaves an outside dependency a package', () => {
+      assert.deepEqual(resolveModule('apps/web/a.ts', 'react', FILES, aliases), { kind: 'package', name: 'react' });
+    });
+
+    it('leaves a workspace package whose files are not analyzed a package, not unresolved', () => {
+      const excluded = [{ name: '@acme/built', dir: 'packages/built', entries: ['dist/index.js'] }];
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/built', FILES, { paths: [], packages: excluded }),
+        { kind: 'package', name: '@acme/built' });
+    });
+
+    it('lets a configured alias win over the workspace name', () => {
+      const configured = { paths: [{ pattern: '@acme/db', targets: ['src/util.ts'] }], packages: PACKAGES };
+      assert.deepEqual(resolveModule('apps/web/a.ts', '@acme/db', FILES, configured), { kind: 'file', path: 'src/util.ts' });
+    });
+  });
 });

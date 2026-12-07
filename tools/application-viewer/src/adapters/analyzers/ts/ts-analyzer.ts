@@ -8,7 +8,7 @@ import { syntaxDiagnostic } from '../shared/syntax.ts';
 import type { AnalysisResult, LanguageAnalyzer, SourceFile } from '../types.ts';
 import { declareTsFile } from './declarations.ts';
 import { createProjectIndex } from './declared-file.ts';
-import type { DeclaredFile } from './declared-file.ts';
+import type { DeclaredFile, ProjectIndex } from './declared-file.ts';
 import { resolveImports } from './imports.ts';
 import type { TsModuleAliases } from './module-resolution.ts';
 import { resolveReferences } from './references.ts';
@@ -72,6 +72,7 @@ function resolveAll(
   calls: { patterns: readonly CallPattern[]; bindings: CallSiteBindings },
 ): void {
   const index = createProjectIndex(declaredFiles, aliases);
+  markExports(declaredFiles, index, builder);
   const typeFacts = createTypeFacts(index);
   const bindingsOf = new Map(declaredFiles.map((declared) => [declared, withTree(parserForPath(declared.file.path, parsers), declared.file, (tree) => {
     const bindings = resolveImports(declared, tree, index, builder);
@@ -83,5 +84,20 @@ function resolveAll(
     withTree(parserForPath(declared.file.path, parsers), declared.file, (tree) => {
       resolveReferences(declared, tree, bindingsOf.get(declared)!, index, types, builder, calls);
     });
+  }
+}
+
+/**
+ * Records which declarations the repository offers to other files: its own `export`s, and the names a barrel
+ * re-exports, resolved back to the declaration they came from. This is what makes a module's public surface
+ * visible in the model; a name a package exports resolves to nothing here and is ignored.
+ */
+function markExports(declaredFiles: readonly DeclaredFile[], index: ProjectIndex, builder: ModelBuilder): void {
+  for (const declared of declaredFiles) {
+    for (const [name, id] of declared.exports) builder.markExported(id, name);
+    for (const name of declared.reExports.keys()) {
+      const id = index.exportOf(declared, name);
+      if (id) builder.markExported(id, name);
+    }
   }
 }

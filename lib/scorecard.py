@@ -65,6 +65,8 @@ def row(s):
         fmt(get(r.get("architecture", {}), "acd_relative_pct"), "%"),
         # No layer rules means nothing was checked, not a clean result.
         fmt(get(r.get("architecture", {}), "boundary_violations") if get(r.get("architecture", {}), "rules") else None),
+        fmt(get(r.get("modules", {}), "grade")),
+        fmt(get(r.get("modules", {}), "modules")),
         fmt(get(r.get("semgrep", {}), "findings")),
         fmt(get(r.get("logging", {}), "warnings")),
         fmt(get(sec, "findings")) + (f" ({sec.get('in_current_tree')} present)" if get(sec, "findings") else ""),
@@ -89,7 +91,7 @@ def main():
     for s in summaries:
         s["tier"] = tiers.get(s["target"], s.get("tier"))
     headers = ["Target", "Tier", "Code as of", "SLOC", "Mean CCN", "CCN>10", "Dup", "PHPCS err/KLOC (excl. formatting)", "PHPCS err/KLOC (all)",
-               "PHPStan L6/KLOC (excl. unresolved)", "MI", "Cycles", "Relative ACD", "Boundary breaks", "Semgrep", "Log/debug risks", "Secrets", "Web-reachable (high)", "WP entry points (high)", "npm prod crit/high", "Copied libs w/ advisories",
+               "PHPStan L6/KLOC (excl. unresolved)", "MI", "Cycles", "Relative ACD", "Boundary breaks", "Encapsulation /10", "Modules", "Semgrep", "Log/debug risks", "Secrets", "Web-reachable (high)", "WP entry points (high)", "npm prod crit/high", "Copied libs w/ advisories",
                "Test:prod", "Commits 12mo", "Bus factor", "Unreleased commits",
                "Lighthouse perf", "Lighthouse a11y", "a11y crawl crit+serious"]
     lines = ["# Code quality scorecard\n",

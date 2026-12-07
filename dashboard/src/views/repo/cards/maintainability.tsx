@@ -1,5 +1,6 @@
 // Maintainability step cards: complexity, duplication, smells, comments,
-// phpmetrics, the architecture map, the Modularity Maturity Index and design.
+// phpmetrics, the architecture map, detected modules, the Modularity Maturity
+// Index and design.
 import { Fragment } from 'react';
 
 import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, num, pct, plural } from '@/components/kit';
@@ -283,6 +284,81 @@ function MmiValue({ c }: { c: Summary }) {
 }
 
 const Out10 = ({ v }: { v: number | null | undefined }) => (v == null ? <>—</> : <>{num(v, 1)}<span className="text-sm font-normal text-muted-foreground"> / 10</span></>);
+
+const MODULE_RULES: [string, string][] = [['interface', 'Public interface'], ['hidden', 'Implementation hidden'], ['contained', 'Stays out of others']];
+
+const moduleEvidence = (e: Summary | undefined): string => {
+  if (!e) return '—';
+  const kinds: Record<string, string> = {
+    'composer-psr4': 'composer psr-4', 'composer-psr0': 'composer psr-0', 'package-workspace': 'workspace', 'package-manifest': 'package',
+  };
+  if (e.from === 'manifest') return `${kinds[e.kind as string] ?? e.kind} ${e.prefix}`;
+  if (e.from === 'namespace') return `namespace ${e.prefix}`;
+  return e.from === 'declaration' ? 'declared' : 'folder';
+};
+
+export const ModulesCard: CardBody = ({ r }) => {
+  const rules = (r.rules || {}) as Record<string, number | null>;
+  const weakest = (r.weakest || []) as Summary[];
+  return (
+    <>
+      <Tiles>
+        <MetricTile label="Encapsulation" value={<Out10 v={r.grade} />} band={mmiBand(r.grade)}
+          meaning={r.grade == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
+        {MODULE_RULES.map(([id, label]) => (
+          <MetricTile key={id} label={label} value={<Out10 v={rules[id]} />} band={mmiBand(rules[id])} />
+        ))}
+      </Tiles>
+      <Stats>
+        <Stat label="Modules">{num(r.modules)}</Stat>
+        <Stat label="Code units">{num(r.totals?.units)}</Stat>
+        <Stat label="Lines in a module">{num((r.totals?.lines ?? 0) - (r.totals?.unassignedLines ?? 0))}</Stat>
+        <Stat label="Lines in none">{num(r.totals?.unassignedLines)}</Stat>
+      </Stats>
+      <H3>Weakest boundaries</H3>
+      <SimpleTable
+        headers={['Module', 'Boundary from', 'Units', 'Lines', 'Grade', ...MODULE_RULES.map(([, label]) => label)]}
+        rows={weakest.map((m) => {
+          const by = Object.fromEntries((m.rules as Summary[]).map((x: Summary) => [x.id, x]));
+          return [
+            <Mono>{m.name}</Mono>, moduleEvidence(m.evidence as Summary), num(m.units), num(m.lines),
+            m.grade == null ? '—' : <ToneBadge tone={mmiBand(m.grade) as Tone}>{num(m.grade, 1)}</ToneBadge>,
+            ...MODULE_RULES.map(([id]) => (by[id]?.score == null ? <Muted>not measured</Muted> : num(by[id].score))),
+          ];
+        })}
+        text={[1]} wrap={[1]}
+      />
+      <H3>Why</H3>
+      <SimpleTable
+        headers={['Module', 'Rule', 'Value', 'Score', 'Why']}
+        rows={weakest.flatMap((m) => (m.rules as Summary[]).filter((x: Summary) => x.score != null && x.score <= 5).map((x: Summary) => [
+          <Mono>{m.name}</Mono>, x.title, x.value == null ? '—' : `${num(x.value, 2)}${String(x.unit).includes('%') ? '%' : ''}`,
+          <ToneBadge tone={mmiBand(x.score) as Tone}>{num(x.score)}</ToneBadge>, x.reason,
+        ]))}
+        text={[1, 4]} wrap={[1, 4]}
+      />
+      {(r.worst_breaks || []).length > 0 && (
+        <>
+          <H3>References that reached past a surface</H3>
+          <SimpleTable
+            headers={['From', 'Into', 'How', 'Where']}
+            rows={(r.worst_breaks as Summary[]).map((b: Summary) => [
+              <Mono>{b.from}</Mono>, <Mono>{b.to}</Mono>, b.kind, <Path file={b.file as string} line={b.line as number} />,
+            ])}
+            text={[1, 2]} wrap={[1, 2]}
+          />
+        </>
+      )}
+      {(r.disagreements || []).length > 0 && (
+        <>
+          <H3>Where the code disagrees with the boundary</H3>
+          <SimpleTable headers={['Finding']} rows={(r.disagreements as Summary[]).map((d: Summary) => [d.note])} text={[0]} wrap={[0]} />
+        </>
+      )}
+      <Note>{r.note}</Note>
+    </>
+  );
+};
 
 export const MmiCard: CardBody = ({ r }) => {
   const d = r.description || {};

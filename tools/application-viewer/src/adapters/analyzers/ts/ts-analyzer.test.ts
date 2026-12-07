@@ -530,3 +530,28 @@ export class MemoryStore implements Store { save(x: number) {} clear() {} size =
     assert.deepEqual(await callsFrom(code, 'run'), []);
   });
 });
+
+describe('TS analyzer: exported names', () => {
+  it('records the name each declaration is exported under, and leaves an unexported one unmarked', async () => {
+    const { model } = await analyze({
+      'src/util.ts': UTIL,
+      'src/private.ts': 'function hidden() {}\nexport const shown = 1;\nexport class Shown {}\n',
+    });
+
+    assert.deepEqual(
+      ['helper', 'double', 'Base'].map((name) => model.get(tsId('src/util.ts', name))?.exportedAs),
+      ['helper', 'double', 'default'],
+    );
+    assert.equal(model.get(tsId('src/private.ts', 'hidden'))?.exportedAs, undefined);
+    assert.equal(model.get(tsId('src/private.ts', 'Shown'))?.exportedAs, 'Shown');
+  });
+
+  it('records a name a barrel re-exports against the declaration it came from', async () => {
+    const { model } = await analyze({
+      'src/deep/thing.ts': 'export class Thing {}\n',
+      'src/index.ts': "export { Thing as PublicThing } from './deep/thing.ts';\n",
+    });
+
+    assert.equal(model.get(tsId('src/deep/thing.ts', 'Thing'))?.exportedAs, 'Thing', 'its own export is recorded first');
+  });
+});

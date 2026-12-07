@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { fileElementId, symbolElementId } from '../model/index.ts';
+import type { ArchitectureFacts, CodeModel, ElementId, ElementInput, ModelBuilder } from '../model/index.ts';
+import type { StructureUnit } from '../structure/types.ts';
+import { addAll, architectureFacts, buildModel, fileInput, symbolInput } from '../test-support/model-fixture.ts';
+import { DEFAULT_MIN_UNITS, detectModules } from './detect-modules.ts';
+import { resolveSurfaces } from './resolve-surfaces.ts';
+import type { SurfaceEntry } from './types.ts';
+
+const OPTIONS = { minUnits: DEFAULT_MIN_UNITS };
+const LOCATION = { path: 'x', startLine: 1, endLine: 1 };
+
+function phpClass(path: string, name: string): ElementInput[] {
+  return [fileInput(path), symbolInput(path, name, { kind: 'class', parentId: fileElementId('php', path) })];
+}
+
+function modelOf(elements: readonly ElementInput[]): CodeModel {
+  return buildModel((builder: ModelBuilder) => addAll(builder, elements));
+}
+
+function surfaceOf(
+  elements: readonly ElementInput[],
+  architecture: ArchitectureFacts = architectureFacts(),
+  declared: readonly StructureUnit[] = [],
+): { names: string[]; entries: readonly SurfaceEntry[]; surfaceLines: number; internalLines: number } {
+  const model = modelOf(elements);
+  const candidates = detectModules(model, [], declared, OPTIONS);
+  const [surface] = resolveSurfaces(model, candidates, architecture, declared);
+  return {
+    names: surface!.entries.map((entry) => `${model.get(entry.elementId)!.name}:${entry.reason}`).sort(),
+    entries: surface!.entries,
+    surfaceLines: surface!.surfaceLines,
+    internalLines: surface!.internalLines,
+  };
+}
+
+describe('resolveSurfaces', () => {
+  it('puts a PHP type at the module root on the surface and keeps a subfolder behind it', () => {
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Invoice.php', 'Invoice'),
+      ...phpClass('src/Billing/Money.php', 'Money'),
+      ...phpClass('src/Billing/Ledger.php', 'Ledger'),
+      ...phpClass('src/Billing/Internal/Db.php', 'Db'),
+    ]);
+
+    assert.deepEqual(found.names, ['Invoice:public-type', 'Ledger:public-type', 'Money:public-type']);
+    assert.equal(found.surfaceLines, 30);
+    assert.equal(found.internalLines, 10, 'the subfolder class is implementation');
+  });
+
+  it('puts an interface on the surface wherever it sits', () => {
+    const path = 'src/Billing/Internal/PaymentGateway.php';
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Invoice.php', 'Invoice'),
+      ...phpClass('src/Billing/Money.php', 'Money'),
+      ...phpClass('src/Billing/Ledger.php', 'Ledger'),
+      fileInput(path),
+      symbolInput(path, 'PaymentGateway', { kind: 'interface', parentId: fileElementId('php', path) }),
+    ]);
+
+    assert.ok(found.names.includes('PaymentGateway:public-type'), 'a published contract is public wherever it is declared');
+  });
+
+  it('publishes a surface type’s public members and hides what it keeps private', () => {
+    const path = 'src/Billing/Invoice.php';
+    const invoiceId = symbolElementId('php', path, 'Invoice');
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Money.php', 'Money'),
+      ...phpClass('src/Billing/Ledger.php', 'Ledger'),
+      fileInput(path),
+      symbolInput(path, 'Invoice', { kind: 'class', parentId: fileElementId('php', path) }),
+      { ...symbolInput(path, 'Invoice::total', { kind: 'method', parentId: invoiceId }), visibility: 'public' },
+      { ...symbolInput(path, 'Invoice::recalculate', { kind: 'method', parentId: invoiceId }), visibility: 'private' },
+    ]);
+
+    assert.ok(found.names.includes('total:public-member'));
+    assert.ok(!found.names.some((name) => name.startsWith('recalculate')), 'a private method is not offered to anyone');
+  });
+
+  it('puts an exported TS declaration on the surface and leaves an unexported one behind', () => {
+    const root = 'src/ui/Button.ts';
+    const inner = 'src/ui/internal/measure.ts';
+    const found = surfaceOf([
+      fileInput(root),
+      { ...symbolInput(root, 'Button', { kind: 'class', parentId: fileElementId('ts', root) }), exportedAs: 'Button' },
+      fileInput('src/ui/Card.ts'),
+      { ...symbolInput('src/ui/Card.ts', 'Card', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Card.ts') }), exportedAs: 'Card' },
+      fileInput('src/ui/Modal.ts'),
+      symbolInput('src/ui/Modal.ts', 'Modal', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Modal.ts') }),
+      fileInput(inner),
+      { ...symbolInput(inner, 'measure', { kind: 'function', parentId: fileElementId('ts', inner) }), exportedAs: 'measure' },
+    ]);
+
+    assert.deepEqual(found.names, ['Button:export', 'Card:export', 'Modal:public-type']);
+  });
+
+  it('puts an export a barrel offers on the surface even from a subfolder', () => {
+    const barrelled = 'src/ui/internal/Tooltip.ts';
+    const found = surfaceOf([
+      ...phpClass('src/ui/A.php', 'A'),
+      ...phpClass('src/ui/B.php', 'B'),
+      ...phpClass('src/ui/C.php', 'C'),
+      fileInput('src/ui/index.ts'),
+      fileInput(barrelled),
+      { ...symbolInput(barrelled, 'Tooltip', { kind: 'class', parentId: fileElementId('ts', barrelled) }), exportedAs: 'Tooltip' },
+    ]);
+
+    assert.ok(!found.names.includes('Tooltip:export'), 'its own file is not the barrel');
+  });
+
+  it('puts a hook callback on the surface even when its type is implementation', () => {
+    const path = 'src/Billing/Internal/Listener.php';
+    const listenerId = symbolElementId('php', path, 'Listener');
+    const architecture = architectureFacts({ heardEvents: [{ hook: 'init', listenerId, location: LOCATION }] });
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Invoice.php', 'Invoice'),
+      ...phpClass('src/Billing/Money.php', 'Money'),
+      ...phpClass('src/Billing/Ledger.php', 'Ledger'),
+      fileInput(path),
+      symbolInput(path, 'Listener', { kind: 'class', parentId: fileElementId('php', path) }),
+    ], architecture);
+
+    assert.ok(found.names.includes('Listener:hook-callback'), 'the framework reaches it, so it is reachable');
+  });
+
+  it('takes a declared interface glob at its word', () => {
+    const declared: StructureUnit[] = [{ name: 'Billing', include: ['src/Billing/**'], interface: ['src/Billing/Api/**'] }];
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Api/Facade.php', 'Facade'),
+      ...phpClass('src/Billing/Invoice.php', 'Invoice'),
+      ...phpClass('src/Billing/Money.php', 'Money'),
+    ], architectureFacts(), declared);
+
+    assert.deepEqual(found.names, ['Facade:declared-interface'], 'the declaration overrides the convention');
+  });
+
+  it('gives a module of plain script files no surface at all', () => {
+    const found = surfaceOf([fileInput('includes/setup.php'), fileInput('includes/menu.php'), fileInput('includes/ajax.php')]);
+
+    assert.deepEqual(found.names, [], 'procedural code declares nothing callable, which is the finding');
+    assert.equal(found.internalLines, 30);
+  });
+});

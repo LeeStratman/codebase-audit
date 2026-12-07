@@ -71,6 +71,8 @@ export interface Element {
   endpoint?: { route: string; methods: string[]; registered: boolean };
   /** PHP files only: the first namespace the file declares */
   namespace?: string;
+  /** TS/JS only: the name this element is exported under, 'default' for a default export; absent when not exported */
+  exportedAs?: string;
   /** elements above the code level */
   provenance?: Provenance;
   /** elements above the code level; sorted by location */
@@ -211,6 +213,8 @@ export interface ModelBuilder {
   addElement(element: ElementInput): void;
   addRelationship(rel: RelationshipInput): void;
   ensureExternal(language: Language, qualifiedName: string): ElementId;
+  /** Records that an already-added element is exported under `name`; an id the model does not hold is ignored. */
+  markExported(id: ElementId, name: string): void;
   freeze(modules: ModuleConfig, options?: FreezeOptions): CodeModel;
 }
 

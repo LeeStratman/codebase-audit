@@ -37,6 +37,13 @@ export function createModelBuilder(): ModelBuilder {
       if (!elements.has(id)) elements.set(id, externalElement(id, language, qualifiedName));
       return id;
     },
+    markExported(id, name) {
+      assertOpen();
+      const element = elements.get(id);
+      // Exports resolve after the declarations are added (a barrel re-export may name a class declared later),
+      // so this arrives second. An id outside the model (a package's export) is nothing to record.
+      if (element && element.exportedAs === undefined) elements.set(id, { ...element, exportedAs: name });
+    },
     freeze(modules, options = {}) {
       assertOpen();
       frozen = true;

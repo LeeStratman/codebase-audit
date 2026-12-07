@@ -1,0 +1,34 @@
+{
+  "_note": "Per-module encapsulation grades, over the modules the architecture step detected. Bands are the bounds for scores 1-10: lower_better scores how many bounds the value is below. One bar for every repository, as with config/mmi.json. min_boundary_references: a share of references is taken of at least this many, so one stray reference between two small modules does not read as 100%. How small a folder can be and still count as a module is the viewer's DEFAULT_MIN_UNITS, not a setting here.",
+  "limits": {
+    "min_boundary_references": 50
+  },
+  "weights": {
+    "interface": 30,
+    "hidden": 40,
+    "contained": 30
+  },
+  "rules": [
+    {
+      "id": "interface",
+      "title": "Has a public interface",
+      "unit": "% of units on the surface",
+      "direction": "lower_better",
+      "bands": [80, 70, 60, 50, 42, 35, 28, 22, 16, 10]
+    },
+    {
+      "id": "hidden",
+      "title": "Implementation stays hidden",
+      "unit": "% of inbound references landing on internals",
+      "direction": "lower_better",
+      "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]
+    },
+    {
+      "id": "contained",
+      "title": "Stays out of other modules",
+      "unit": "% of outbound references breaking containment",
+      "direction": "lower_better",
+      "bands": [6.5, 4, 2.5, 1.5, 1, 0.65, 0.4, 0.25, 0.15, 0.1]
+    }
+  ]
+}

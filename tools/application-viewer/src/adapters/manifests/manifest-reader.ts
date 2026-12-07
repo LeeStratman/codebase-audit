@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import type { ManifestFact } from '../../core/conventions/index.ts';
+import type { AutoloadRoot, ManifestFact } from '../../core/conventions/index.ts';
 import { compareStrings } from '../../core/model/index.ts';
 import type { ParseDiagnostic, SourceLocation } from '../../core/model/index.ts';
 import type { SourceFile } from '../analyzers/types.ts';
@@ -66,7 +66,16 @@ function blockFact(file: ManifestFile, json: Json): ManifestFact {
 function npmFact(file: ManifestFile, json: Json): ManifestFact {
   const dependencies = [...keysOf(json.dependencies), ...keysOf(json.devDependencies)].sort(compareStrings);
   const entries = ['main', 'module', 'browser'].flatMap((field) => stringsOf(json[field]));
-  return { kind: 'npm-package', path: file.path, name: typeof json.name === 'string' ? json.name : '', dependencies, entries, location: wholeFile(file) };
+  return {
+    kind: 'npm-package', path: file.path, name: typeof json.name === 'string' ? json.name : '',
+    dependencies, entries, workspaces: workspacesOf(json.workspaces), location: wholeFile(file),
+  };
+}
+
+/** `"workspaces": ["packages/*"]`, or yarn's `{ "packages": [...] }` */
+function workspacesOf(value: unknown): string[] {
+  const globs = Array.isArray(value) ? stringsOf(value) : stringsOf((value as Json | undefined)?.packages);
+  return globs.sort(compareStrings);
 }
 
 /** Each installed package and the namespaces it autoloads, from the composer.lock beside composer.json */
@@ -81,8 +90,24 @@ function composerFact(file: ManifestFile, json: Json, lock: ManifestFile | undef
   }).sort((a, b) => compareStrings(a.name, b.name));
   return {
     kind: 'composer-package', path: file.path, name: typeof json.name === 'string' ? json.name : '',
-    requires: [...keysOf(json.require), ...keysOf(json['require-dev'])].sort(compareStrings), locked, location: wholeFile(file),
+    requires: [...keysOf(json.require), ...keysOf(json['require-dev'])].sort(compareStrings),
+    autoload: autoloadRoots(json), locked, location: wholeFile(file),
   };
+}
+
+/** The package's own `autoload` and `autoload-dev` roots, longest prefix first so the most specific one wins. */
+function autoloadRoots(json: Json): AutoloadRoot[] {
+  const roots: AutoloadRoot[] = [];
+  for (const section of ['autoload', 'autoload-dev']) {
+    const autoload = (json[section] ?? {}) as Json;
+    for (const standard of ['psr-4', 'psr-0'] as const) {
+      const entries = (autoload[standard] ?? {}) as Json;
+      for (const [prefix, paths] of Object.entries(entries)) {
+        if (prefix) roots.push({ standard, prefix, paths: stringsOf(paths).sort(compareStrings) });
+      }
+    }
+  }
+  return roots.sort((a, b) => b.prefix.length - a.prefix.length || compareStrings(a.prefix, b.prefix));
 }
 
 function parseJson(file: ManifestFile, diagnostics: ParseDiagnostic[]): Json | undefined {

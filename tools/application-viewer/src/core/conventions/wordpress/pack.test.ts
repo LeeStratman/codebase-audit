@@ -25,7 +25,7 @@ const addMenuPage = ADMIN_PAGES.find((page) => page.pattern.callee.name === 'add
 describe('wordpressPack', () => {
   describe('applies to', () => {
     it('plugins, themes, blocks, and npm packages that depend on @wordpress/ packages', () => {
-      const npm = (dependencies: string[]): ManifestFact => ({ kind: 'npm-package', path: 'package.json', name: 'x', dependencies, entries: [], location: at('package.json') });
+      const npm = (dependencies: string[]): ManifestFact => ({ kind: 'npm-package', path: 'package.json', name: 'x', dependencies, entries: [], workspaces: [], location: at('package.json') });
 
       assert.deepEqual(
         [[ACME], [block('b/block.json', [])], [npm(['@wordpress/scripts'])], [npm(['react'])], []].map((manifests) => wordpressPack.appliesTo(manifests)),

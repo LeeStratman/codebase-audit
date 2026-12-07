@@ -1,6 +1,6 @@
 import { createModelBuilder, fileElementId, symbolElementId } from '../model/index.ts';
 import type {
-  CodeModel, ElementId, ElementInput, ElementKind, Language,
+  ArchitectureFacts, CodeModel, ElementId, ElementInput, ElementKind, Language,
   ModelBuilder, ModuleConfig, RelationshipInput, RelationshipKind,
 } from '../model/index.ts';
 
@@ -66,4 +66,12 @@ export function buildModel(populate: (builder: ModelBuilder) => void, modules = 
 /** Adds each file, then each symbol, in the order given */
 export function addAll(builder: ModelBuilder, elements: readonly ElementInput[]): void {
   for (const element of elements) builder.addElement(element);
+}
+
+/** No convention pack found anything: the shape the model is frozen with when nothing is wired up */
+export function architectureFacts(overrides: Partial<ArchitectureFacts> = {}): ArchitectureFacts {
+  return {
+    containers: [], endpoints: [], endpointCalls: [], scripts: [], dataHandoffs: [], tableAccess: [],
+    actors: [], services: [], externalGroups: [], firedEvents: [], heardEvents: [], ...overrides,
+  };
 }

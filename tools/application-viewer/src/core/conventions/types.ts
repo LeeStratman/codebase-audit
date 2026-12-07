@@ -42,8 +42,16 @@ export type ManifestFact =
   | { kind: 'wp-plugin'; path: string; name: string; location: SourceLocation }
   | { kind: 'wp-theme'; path: string; name: string; location: SourceLocation }
   | { kind: 'block'; path: string; name: string; scripts: { field: string; ref: string }[]; render?: string; location: SourceLocation }
-  | { kind: 'npm-package'; path: string; name: string; dependencies: string[]; entries: string[]; location: SourceLocation }
-  | { kind: 'composer-package'; path: string; name: string; requires: string[]; locked: { name: string; namespaces: string[] }[]; location: SourceLocation };
+  | { kind: 'npm-package'; path: string; name: string; dependencies: string[]; entries: string[]; workspaces: string[]; location: SourceLocation }
+  | {
+    kind: 'composer-package'; path: string; name: string; requires: string[];
+    /** The package's own autoload roots: a namespace prefix and the folders it maps to, relative to the manifest. */
+    autoload: AutoloadRoot[];
+    locked: { name: string; namespaces: string[] }[]; location: SourceLocation;
+  };
+
+/** One `autoload.psr-4` or `psr-0` entry: a declared aggregate identifier for the code under `paths`. */
+export interface AutoloadRoot { standard: 'psr-4' | 'psr-0'; prefix: string; paths: string[] }
 
 export interface PackInput {
   manifests: readonly ManifestFact[];

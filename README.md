@@ -149,6 +149,10 @@ code, and REST routes with no caller (or calls to no route). The counts go in
   overcounts (hooks and entry points it isn't told about). Either way the audit
   sets the thresholds (the same for every repo) and leaves out the same
   directories and third-party files as the other steps.
+- **Monorepos:** an import of a workspace package by name (`@acme/db`) resolves to
+  that package's own source, read from each `package.json` in the repo, so references
+  between packages are in the graph like any other. A package whose files the run
+  doesn't analyze (built output, an excluded folder) stays an outside dependency.
 - **Comparing:** boundary breaks only check the target's own rules, so they
   compare a repo with itself over time, not with other repos. Complexity stays
   lizard's number; the viewer's hotspots are only listed.
@@ -158,6 +162,47 @@ code, and REST routes with no caller (or calls to no route). The counts go in
   changed it is recorded in each report's tool versions.
 
 `bin/audit <target> --only architecture` refreshes it.
+
+**Modules and encapsulation** (`modules` step). Grades each module 0–10 on the three
+rules a module is supposed to follow: it presents a public interface, it keeps its
+implementation hidden, and it stays out of other modules. Reported on the repository page,
+the scorecard and the trend, never graded. Unlike the MMI this needs nothing written down,
+so every target gets it.
+- **Where a module comes from:** what the code already declares about itself, never how
+  well it clusters. A composer `autoload` prefix, a `package.json` or `composer.json`
+  (each one in a monorepo names a package), or a workspace glob is an *anchor*; the
+  analysis root anchors whatever they don't cover; and a module is a folder one level
+  below an anchor holding at least 3 code units — the depth a PSR-4 prefix names
+  (`App\Billing\` under `App\ => src/`). A folder holding nothing but one other folder
+  is descended through, and an anchor holding that much code directly is itself a module.
+  Smaller folders belong to no module and are counted as unassigned rather than forced
+  into one. A target with an `mmi` section is taken at its word: its `domainModules` are
+  the modules.
+- **Why not cluster the graph?** Because a boundary drawn to minimise crossings then
+  scores well on not crossing, by construction, and the grade would mean nothing.
+- **What counts as the public surface:** a declared `interface` glob, a type at the
+  module's root, an `interface` anywhere in it, a TS/JS `export` at the root or through a
+  barrel, and the public members of all of those. Entry points the framework calls in
+  (hook callbacks, route handlers, bundler entry files) are on the surface too, since
+  outside code reaches them whether the module meant to publish them or not. A module of
+  plain script files declares nothing callable, which is itself the finding.
+- **The three rules:** *interface* is the share of a module's units on its surface (a
+  module where everything is public has no interface; one with no surface at all scores 0).
+  *hidden* is the share of references in from outside that reach past the surface.
+  *contained* is the share of references out of it that land on another module's internals
+  or on a module it sits in a dependency cycle with. Each break is reported with the
+  `file:line` that caused it. A composition root's wiring is left out, as elsewhere.
+- **Clustering is still run, and only its disagreements reported** — two modules the graph
+  treats as one, or one module holding groups with no references between them. These are
+  findings about where the boundary was drawn, and they feed no grade. They are what says
+  so when the depth rule picked the wrong level.
+- **Nothing to measure is not a zero.** A module nothing references has no boundary to
+  hold, so that rule is left out of its grade rather than scored 0, and the repository's
+  figure for a rule is taken over the modules where it could be measured.
+- The bands and weights are in `config/modules.json`; how small a folder can be and still
+  count as a module is the viewer's own constant.
+
+`bin/audit <target> --only architecture,modules` refreshes it.
 
 **Modularity Maturity Index** (`mmi_review` and `mmi` steps). Carola
 Lilienthal's MMI: 0–10 from 25 criteria in three categories, Modularity (45%),

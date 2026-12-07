@@ -25,9 +25,9 @@ describe('genericPack', () => {
 
   it('draws known service SDKs as external systems and other Composer packages as libraries by namespace', () => {
     const manifests: ManifestFact[] = [
-      { kind: 'npm-package', path: 'package.json', name: 'x', dependencies: ['@stripe/stripe-js', 'react'], entries: [], location: at('package.json') },
+      { kind: 'npm-package', path: 'package.json', name: 'x', dependencies: ['@stripe/stripe-js', 'react'], entries: [], workspaces: [], location: at('package.json') },
       {
-        kind: 'composer-package', path: 'composer.json', name: 'acme/shop', requires: [], location: at('composer.json'),
+        kind: 'composer-package', path: 'composer.json', name: 'acme/shop', requires: [], autoload: [], location: at('composer.json'),
         locked: [{ name: 'stripe/stripe-php', namespaces: ['Stripe\\'] }, { name: 'monolog/monolog', namespaces: ['Monolog\\'] }],
       },
     ];

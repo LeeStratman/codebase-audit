@@ -78,6 +78,8 @@ export const METRICS: Metric[] = [
     get: (s: Summary) => step(s, 'phpmetrics')?.mi_mean, band: highBand(85, 65) },
   { id: 'cycles', why: 'Files or modules that depend on each other in a loop, from the architecture map (application-viewer). A loop means none of them can be changed, tested or reused on its own.', label: 'Cycles', help: 'Circular dependencies between modules and between files (application-viewer)',
     get: (s: Summary) => step(s, 'architecture')?.cycles, band: lowBand(0, 5) },
+  { id: 'encapsulation', why: "Per-module encapsulation, 0-10: does each module the code names (a composer autoload prefix, a package manifest, a folder) present a public interface, keep its implementation hidden, and stay out of other modules? Measured on every repository, since the modules are read from the code rather than written down; shown, not graded.", label: 'Encapsulation', help: 'Module encapsulation, 0-10 (reported, not graded)', digits: 1,
+    get: (s: Summary) => step(s, 'modules')?.grade, band: highBand(8, 4) },
   { id: 'mmi', why: "Modularity Maturity Index (Lilienthal), 0-10: how well the code is split into modules and layers, kept free of cycles and built on consistent patterns. Only for class-based apps whose intended structure is written down; shown, not graded.", label: 'MMI', help: 'Modularity Maturity Index, 0-10 (reported, not graded)', digits: 1,
     get: (s: Summary) => step(s, 'mmi')?.mmi, band: highBand(8, 4) },
   { id: 'semgrep', why: "Semgrep's security and correctness rules for PHP, JS/TS and secrets: injection, XSS sinks, unsafe functions, hard-coded credentials.", label: 'Semgrep', help: 'Semgrep security and correctness findings',

@@ -5,20 +5,22 @@ import { createTsAnalyzer } from '../adapters/analyzers/ts/ts-analyzer.ts';
 import type { LanguageAnalyzer, SourceFile } from '../adapters/analyzers/types.ts';
 import { MANIFEST_FILE_NAMES, readManifests } from '../adapters/manifests/manifest-reader.ts';
 import type { ManifestFile } from '../adapters/manifests/manifest-reader.ts';
-import type { TsModuleAliases } from '../adapters/analyzers/ts/module-resolution.ts';
+import type { ScopedAliases, TsModuleAliases, WorkspacePackage } from '../adapters/analyzers/ts/module-resolution.ts';
 import { readCoverage } from '../adapters/coverage/coverage-reader.ts';
 import type { CoverageData } from '../adapters/coverage/coverage-reader.ts';
 import { createReportRenderer, GENERATOR_META } from '../adapters/renderer/html-renderer.ts';
 import type { ReportData, ViewerAssets } from '../adapters/renderer/types.ts';
 import { loadViewerAssets } from '../adapters/renderer/viewer-assets.ts';
 import { interpretAll, selectPacks } from '../core/conventions/index.ts';
-import type { CallSiteFact } from '../core/conventions/index.ts';
+import type { CallSiteFact, ManifestFact } from '../core/conventions/index.ts';
 import { DEFAULT_THRESHOLDS, dependencyMetrics, detectIssues, unmatchedNames } from '../core/detectors/index.ts';
 import type { DependencyMetrics, Issue } from '../core/detectors/index.ts';
 import { createModelBuilder, strandedSiblings } from '../core/model/index.ts';
-import type { CodeModel, ParseDiagnostic } from '../core/model/index.ts';
+import type { ArchitectureFacts, CodeModel, ParseDiagnostic } from '../core/model/index.ts';
 import { structureFacts } from '../core/structure/index.ts';
 import type { StructureFacts } from '../core/structure/index.ts';
+import { DEFAULT_MIN_UNITS, codeUnits, compareClusters, detectModules, moduleFacts, resolveSurfaces } from '../core/modules/index.ts';
+import type { ModulesSection } from '../core/modules/index.ts';
 import { CONFIG_FILE_NAME, configFingerprint, loadConfig } from './config.ts';
 import type { ViewerConfig } from './config.ts';
 import { discoverFiles, discoverManifests } from './discover.ts';
@@ -26,6 +28,7 @@ import { fileSystemError, UserFacingError } from './errors.ts';
 import { unknownSystemNames } from './system-names.ts';
 import { readTsAliases } from './ts-aliases.ts';
 import { readWebpackAliases } from './webpack-aliases.ts';
+import { readWorkspacePackages } from './workspace-packages.ts';
 
 export interface RunSummary {
   reportPath: string;
@@ -41,6 +44,8 @@ export interface RunSummary {
   structure?: StructureFacts;
   /** ACD over the file graph, on every run, with or without an "mmi" section */
   dependencyMetrics: DependencyMetrics;
+  /** Detected modules and how well each one's boundary holds, on every run */
+  modules: ModulesSection;
 }
 
 export interface AnalyzerOptions { tsAliases?: TsModuleAliases; }
@@ -80,15 +85,17 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   const analysisRoot = path.resolve(repoRoot, config.root);
   const aliasLookup = await readTsAliases(analysisRoot);
   const webpack = await readWebpackAliases(repoRoot, config);
-  const tsAliases = webpack.scoped.length > 0 ? { ...(aliasLookup.aliases ?? { paths: [] }), scoped: webpack.scoped } : aliasLookup.aliases;
+  // Read before the analyzers are built: a monorepo's packages import each other by name, and the TS analyzer needs
+  // those names to resolve to files or every reference between two packages is invisible to the dependency graph.
+  const manifests = await discoverManifests(repoRoot, config, MANIFEST_FILE_NAMES);
+  const tsAliases = someAliases(aliasLookup.aliases, webpack.scoped, readWorkspacePackages(manifests.files));
   const analyzers = await dependencies.createAnalyzers(tsAliases ? { tsAliases } : {});
   const discovery = await discoverFiles(repoRoot, config, routingOf(analyzers));
   if (discovery.files.length > (options.largeRepoFileCount ?? LARGE_REPO_FILE_COUNT)) {
     options.warn?.(largeRepoWarning(repoRoot, discovery.files.length));
   }
-  const manifests = await discoverManifests(repoRoot, config, MANIFEST_FILE_NAMES);
   const coverage = await readCoverage(repoRoot, analysisRoot, config.coverage, new Set(discovery.files.map((file) => file.path)));
-  const { model, diagnostics } = await analyze(discovery.files, manifests.files, analyzers, config, coverage);
+  const { model, diagnostics, architecture, manifestFacts } = await analyze(discovery.files, manifests.files, analyzers, config, coverage);
   diagnostics.unshift(...discovery.diagnostics, ...manifests.diagnostics, ...aliasLookup.diagnostics, ...webpack.diagnostics, ...coverage.diagnostics);
   const issues = detectIssues(model, {
     rules: config.rules,
@@ -98,6 +105,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   });
   const structure = config.mmi && structureFacts(model, config.mmi, config.compositionRoots);
   if (structure) diagnostics.push(...emptyStructureUnits(structure));
+  const modules = modulesSection(model, manifestFacts, architecture, config);
   const toolVersion = await dependencies.toolVersion();
   const fingerprint = configFingerprint(config);
   const data = reportData(model, issues, diagnostics, {
@@ -112,6 +120,19 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
     reportPath, issueCounts: countByKind(issues), diagnosticsCount: diagnostics.length, coverageUsed: coverage.sources.length > 0,
     issues, toolVersion, configFingerprint: fingerprint, ...(structure && { structure }),
     dependencyMetrics: dependencyMetrics(model, config.compositionRoots),
+    modules,
+  };
+}
+
+/** The alias sources together, or nothing when none of them found anything to resolve through. */
+function someAliases(
+  configured: TsModuleAliases | undefined, scoped: readonly ScopedAliases[], packages: readonly WorkspacePackage[],
+): TsModuleAliases | undefined {
+  if (!configured && scoped.length === 0 && packages.length === 0) return undefined;
+  return {
+    ...(configured ?? { paths: [] }),
+    ...(scoped.length > 0 && { scoped }),
+    ...(packages.length > 0 && { packages }),
   };
 }
 
@@ -184,7 +205,22 @@ async function analyze(
     ...unmatchedNames(model, config).map((message) => ({ path: CONFIG_FILE_NAME, message })),
     ...strandedSiblings(files.map((file) => file.path), config.modules),
   );
-  return { model, diagnostics };
+  return { model, diagnostics, architecture, manifestFacts: manifests.facts };
+}
+
+/**
+ * Modules the repository declares, or the ones its own shape declares for it, and how well each boundary holds.
+ * Runs on every repository: unlike the MMI it needs nothing written down, so a repository with no description of
+ * itself still gets measured.
+ */
+function modulesSection(model: CodeModel, manifests: readonly ManifestFact[], architecture: ArchitectureFacts, config: ViewerConfig): ModulesSection {
+  const declared = config.mmi?.domainModules ?? [];
+  const candidates = detectModules(model, manifests, declared, { minUnits: DEFAULT_MIN_UNITS });
+  if (candidates.length === 0) {
+    return { notMeasured: codeUnits(model).length === 0 ? 'no code units to group into modules' : `no folder holds ${DEFAULT_MIN_UNITS} or more code units` };
+  }
+  const surfaces = resolveSurfaces(model, candidates, architecture, declared);
+  return { ...moduleFacts(model, candidates, surfaces, config.compositionRoots), comparison: compareClusters(model, candidates, config.compositionRoots) };
 }
 
 /** A typo in a rule's module name would otherwise silently disable the rule */

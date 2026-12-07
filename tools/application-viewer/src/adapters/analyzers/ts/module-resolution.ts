@@ -14,12 +14,26 @@ export interface AliasPath { pattern: string; targets: readonly string[]; }
  */
 export interface ScopedAliases { root: string; paths: readonly AliasPath[]; }
 
+/**
+ * A package this repository contains, named by its own package.json. An import of its name is an import of code in
+ * the repository, not of a dependency, so it has to resolve to a file for the dependency graph to see it.
+ */
+export interface WorkspacePackage {
+  name: string;
+  /** folder holding its package.json, relative to the analysis root */
+  dir: string;
+  /** what its manifest points at: `main`, `module`, `browser`, `exports` */
+  entries: readonly string[];
+}
+
 /** `compilerOptions.baseUrl` and `paths` from tsconfig/jsconfig, relative to the analysis root, plus bundler aliases */
 export interface TsModuleAliases {
   baseUrl?: string;
   paths: readonly AliasPath[];
   /** checked before `paths`; for a file under several roots, the deepest root is tried first */
   scoped?: readonly ScopedAliases[];
+  /** checked last, after every configured alias: the repository's own packages, by name */
+  packages?: readonly WorkspacePackage[];
 }
 
 const NO_ALIASES: TsModuleAliases = { paths: [] };
@@ -42,7 +56,34 @@ export function resolveModule(
   if (aliased.length === 0) aliased.push(...aliasTargets(specifier, aliases));
   if (aliased.length > 0) return firstFile(aliased, knownPaths) ?? { kind: 'unresolved', path: posix.normalize(aliased[0]!) };
   const fromBaseUrl = aliases.baseUrl === undefined ? undefined : firstFile([posix.join(aliases.baseUrl, specifier)], knownPaths);
-  return fromBaseUrl ?? { kind: 'package', name: packageName(specifier) };
+  if (fromBaseUrl) return fromBaseUrl;
+  // A workspace package the repository builds itself. Tried last, so a configured alias always wins, and it falls
+  // back to a package when the files are not analyzed (built output, or a folder the run excludes).
+  const fromWorkspace = firstFile(workspaceTargets(specifier, aliases.packages ?? []), knownPaths);
+  return fromWorkspace ?? { kind: 'package', name: packageName(specifier) };
+}
+
+/**
+ * Where an import of a workspace package's name could land. A published manifest points at built output
+ * (`dist/index.js`), which no analysis reads, so the same paths are tried with the build folder swapped back for
+ * source, and `src/` is tried for a subpath that a package's `exports` would map there.
+ */
+export function workspaceTargets(specifier: string, packages: readonly WorkspacePackage[]): string[] {
+  const owner = packages
+    .filter((found) => specifier === found.name || specifier.startsWith(`${found.name}/`))
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  if (!owner) return [];
+  const subpath = specifier.slice(owner.name.length).replace(/^\//, '');
+  const bases = subpath
+    ? [subpath, `src/${subpath}`]
+    : [...owner.entries, ...owner.entries.flatMap(fromBuildFolder), 'index', 'src/index'];
+  return bases.map((base) => posix.join(owner.dir, base));
+}
+
+/** 'dist/index.js' → 'src/index.js', which candidatePaths then tries as '.ts' */
+function fromBuildFolder(entry: string): string[] {
+  const match = /^(?:\.\/)?(?:dist|build|lib|out|es|esm|cjs)\//.exec(entry);
+  return match ? [`src/${entry.slice(match[0].length)}`, entry.slice(match[0].length)] : [];
 }
 
 function isRelative(specifier: string): boolean {

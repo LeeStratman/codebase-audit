@@ -536,6 +536,69 @@ def _mmi_section(r):
     return [_mmi(r.get("mmi"))]
 
 
+EVIDENCE_WORDS = {
+    "declaration": "declared", "manifest": "package manifest", "namespace": "namespace", "folder": "folder",
+}
+
+
+def _module_evidence(e):
+    """Where the module's boundary came from, in the reader's words."""
+    if e["from"] == "manifest":
+        kinds = {"composer-psr4": "composer psr-4", "composer-psr0": "composer psr-0",
+                 "package-workspace": "workspace", "package-manifest": "package"}
+        return f"{kinds.get(e['kind'], e['kind'])} `{e['prefix']}`"
+    if e["from"] == "namespace":
+        return f"namespace `{e['prefix']}`"
+    if e["from"] == "declaration":
+        return "declared"
+    return "folder"
+
+
+def _modules(m):
+    """Detected modules and how well each one's boundary holds. Runs on every repository."""
+    if not m:
+        return ""
+    head = "\n## Modules and encapsulation\n"
+    status = _status(m)
+    if status:
+        return head + status
+    out10 = lambda v: "\u2014" if v is None else f"{v}/10"
+    rules = m["rules"]
+    total = out10(m["grade"]) if m["grade"] is not None else f"incomplete ({', '.join(m['incomplete'])} not measured)"
+    t = m["totals"]
+    out = [head,
+           f"**{total}** over {m['modules']} modules: public interface {out10(rules['interface'])}, "
+           f"implementation hidden {out10(rules['hidden'])}, stays out of other modules {out10(rules['contained'])}. "
+           f"{t['lines']:,} lines of code units, {t['unassignedLines']:,} of them in no module.\n\n"]
+    rows = []
+    for mod in m["weakest"]:
+        by = {r["id"]: r for r in mod["rules"]}
+        rows.append((f"`{mod['name']}`", _module_evidence(mod["evidence"]), mod["units"], f"{mod['lines']:,}",
+                     out10(mod["grade"]), *(out10(by[rid]["score"]) for rid in ("interface", "hidden", "contained"))))
+    out.append("### Weakest boundaries\n\n" + _table(
+        ["Module", "Boundary from", "Units", "Lines", "Grade", "Interface", "Hidden", "Contained"], rows))
+    worst = [r for mod in m["weakest"] for r in mod["rules"] if r["score"] is not None and r["score"] <= 5]
+    if worst:
+        out.append("\n### Why\n\n" + _table(
+            ["Module", "Rule", "Value", "Score", "Why"],
+            [(f"`{mod['name']}`", r["title"], "\u2014" if r["value"] is None else f"{r['value']}{'%' if '%' in r['unit'] else ''}",
+              r["score"], r["reason"].replace("|", "\\|"))
+             for mod in m["weakest"] for r in mod["rules"] if r["score"] is not None and r["score"] <= 5]))
+    if m["worst_breaks"]:
+        out.append("\n### References that reached past a surface\n\n" + _table(
+            ["From", "Into", "How", "Where"],
+            [(f"`{b['from']}`", f"`{b['to']}`", b["kind"], f"`{b['file']}`:{b['line']}") for b in m["worst_breaks"]]))
+    if m["disagreements"]:
+        out.append("\n### Where the code disagrees with the boundary\n\n"
+                   + "".join(f"- {d['note']}\n" for d in m["disagreements"]))
+    out.append(f"\n_{m['note']}_\n")
+    return "".join(out)
+
+
+def _modules_section(r):
+    return [_modules(r.get("modules"))]
+
+
 def _design_section(r):
     return [_design(r.get("design"))]
 
@@ -811,7 +874,7 @@ def _pipeline_row(p):
 # Report order, after the header and scorecard.
 RESULT_SECTIONS = [
     _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
-    _architecture, _mmi_section, _design_section,
+    _architecture, _modules_section, _mmi_section, _design_section,
     _semgrep, _logging, _secrets, _webroot_section, _slim_section, _wpauth_section, _dependencies, _vendored_libs,
     _js_lint, _typecheck, _tests, _commit_health, _web, _a11y, _practices, _guidance,
 ]

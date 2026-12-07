@@ -53,7 +53,7 @@ STEPS = [
     "size", "complexity", "duplication", "smells", "comments", "phpcs", "phpstan", "phpmetrics", "architecture", "design",
     "semgrep", "logging", "secrets", "webroot", "slim", "wpauth", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
     "web", "a11y",
-    "practices", "guidance", "mmi_review", "mmi", "narrative",
+    "practices", "guidance", "modules", "mmi_review", "mmi", "narrative",
 ]
 
 WINDOW_DAYS = 365
@@ -1933,6 +1933,12 @@ def s_guidance(ctx):
 
 
 @step
+def s_modules(ctx):
+    from modules import run_modules  # local module
+    return run_modules(ctx)
+
+
+@step
 def s_mmi_review(ctx):
     from mmi_review import run_mmi_review  # local module
     return run_mmi_review(ctx)
@@ -1967,6 +1973,7 @@ STEP_FUNCS = {
     "a11y": s_a11y,
     "practices": s_practices,
     "guidance": s_guidance,
+    "modules": s_modules,
     "mmi_review": s_mmi_review,
     "mmi": s_mmi,
     "narrative": s_narrative,
