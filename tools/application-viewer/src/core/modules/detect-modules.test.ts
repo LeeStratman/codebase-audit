@@ -78,6 +78,18 @@ describe('detectModules', () => {
     assert.deepEqual(found.map((module) => [module.name, module.units]), [['includes', 3]]);
   });
 
+  it('leaves a package\u2019s loose top-level files out once modules sit below it', () => {
+    const model = modelOf([
+      ...classesIn('src/Billing', ['Invoice', 'Money', 'Ledger']),
+      ...classesIn('src', ['Config', 'Bootstrap', 'Container']),
+    ]);
+
+    const found = detectModules(model, [composer([{ standard: 'psr-4', prefix: 'App\\', paths: ['src/'] }])], [], OPTIONS);
+
+    assert.deepEqual(found.map((module) => module.root), ['src/Billing'],
+      'src is a container once Billing is a module, so its own three files belong to none');
+  });
+
   it('descends through a folder that only contains another folder', () => {
     const model = modelOf([
       ...classesIn('src/Billing', ['Invoice', 'Money', 'Ledger']),

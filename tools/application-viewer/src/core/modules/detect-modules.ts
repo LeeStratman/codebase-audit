@@ -44,13 +44,23 @@ export function detectModules(
   for (const anchor of anchors) {
     const children = childFolders(anchor.folder, byFolder).filter((child) => !anchorFolders.has(child));
     const own: ModuleUnit[] = [...(byFolder.get(anchor.folder) ?? [])];
+    let below = 0;
     for (const child of children) {
       const members = subtreeUnits(child, byFolder, anchorFolders);
-      if (members.length >= options.minUnits) candidates.push(candidate(child, members, evidenceFor(child, members, anchor)));
-      else own.push(...members);
+      if (members.length >= options.minUnits) {
+        candidates.push(candidate(child, members, evidenceFor(child, members, anchor)));
+        below++;
+      } else {
+        own.push(...members);
+      }
     }
+    // Only a flat anchor is a module itself. Once modules sit below it, the anchor is a container, and the files
+    // loose at its top (a package's eslint and build configs) belong to none of them: they are reported as
+    // unassigned rather than collected into a module named after the package.
     const direct = byFolder.get(anchor.folder)?.length ?? 0;
-    if (direct >= options.minUnits) candidates.push(candidate(anchor.folder, own, evidenceFor(anchor.folder, own, anchor)));
+    if (below === 0 && direct >= options.minUnits) {
+      candidates.push(candidate(anchor.folder, own, evidenceFor(anchor.folder, own, anchor)));
+    }
   }
   return dedupeNames(candidates.sort((a, b) => compareStrings(a.root, b.root)));
 }
