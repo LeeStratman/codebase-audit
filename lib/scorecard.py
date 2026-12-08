@@ -56,7 +56,8 @@ def row(s):
         fmt(get(r.get("size", {}), "prod", "sloc_total")),
         fmt(get(r.get("complexity", {}), "ccn_mean")),
         fmt(get(r.get("complexity", {}), "pct_ccn_gt_10"), "%"),
-        fmt(get(r.get("duplication", {}), "duplicate_rate_pct"), "%"),
+        fmt(next((v for v in (get(r.get("duplication", {}), k) for k in ("substantive_duplicate_pct", "duplicate_rate_pct"))
+                  if v is not None), None), "%"),
         fmt(get(r.get("phpcs", {}), "non_formatting_errors_per_kloc")),
         fmt(get(r.get("phpcs", {}), "errors_per_kloc")),
         fmt(lvl6.get("per_kloc_excl_unresolved", lvl6.get("per_kloc")) if lvl6 else None),

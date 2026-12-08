@@ -153,8 +153,10 @@ def parse_lizard(text: str, rel) -> list[dict]:
     return out
 
 
-def parse_duplication(text: str, rel) -> list[dict]:
-    """Each clone block is one finding, its weight split across its copies."""
+def parse_duplication(text: str, rel, keep: set[tuple[str, int]] | None = None) -> list[dict]:
+    """Each clone block is one finding, its weight split across its copies. `keep`, when
+    given, holds the (file, first line) of the blocks that do work (the duplication
+    step's raw/duplication-substantive.json); the rest are boilerplate."""
     out, block = [], None
     for line in text.splitlines():
         if line.startswith("Duplicate block:"):
@@ -170,6 +172,8 @@ def parse_duplication(text: str, rel) -> list[dict]:
     for b in out:
         key = tuple((p, a) for p, a, _ in b)
         if len(b) < 2 or key in seen or b[0][2] - b[0][1] + 1 < Q["duplicate_min_lines"]:
+            continue
+        if keep is not None and (rel(b[0][0])[1], b[0][1]) not in keep:
             continue
         seen.add(key)
         for path, a, z in b:
@@ -236,7 +240,10 @@ def current(con, targets: dict, log=print) -> dict:
             except ValueError:
                 pass
         if (raw / "duplication.txt").exists():
-            findings += parse_duplication((raw / "duplication.txt").read_text(), rel)
+            substantive = raw / "duplication-substantive.json"
+            keep = ({(b[0]["file"], b[0]["start"]) for b in json.loads(substantive.read_text())}
+                    if substantive.exists() else None)
+            findings += parse_duplication((raw / "duplication.txt").read_text(), rel, keep)
         findings = [f for f in findings if WEIGHTS[f["tier"]] > 0]
 
         ignored = ignore_revs(con, target)

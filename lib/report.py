@@ -314,7 +314,8 @@ def _code_rows(r):
         ("Functions / mean CCN / max CCN",
          f"{cx.get('functions')} / {cx.get('ccn_mean')} / {cx.get('ccn_max')}" if _ran(cx) else _status_of(cx)),
         ("Functions with CCN > 10", f"{cx.get('functions_ccn_gt_10')} ({cx.get('pct_ccn_gt_10')}%)" if _ran(cx) else "—"),
-        ("Duplicate rate (lizard)", f"{dup.get('duplicate_rate_pct')}%" if _ran(dup) else _status_of(dup)),
+        ("Duplicated code that does work / lizard rate", f"{dup.get('substantive_duplicate_pct')}% / {dup.get('duplicate_rate_pct')}%"
+         if _ran(dup) else _status_of(dup)),
         ("PHPCS errors per KLOC, excluding formatting / all",
          f"{cs.get('non_formatting_errors_per_kloc')} / {cs.get('errors_per_kloc')}" if _ran(cs) else _status_of(cs)),
         ("PHPCS warnings per KLOC", cs.get("warnings_per_kloc") if _ran(cs) else "—"),
@@ -406,8 +407,9 @@ def _complexity(r):
 
 def _duplication(r):
     return _section("\n## Duplication\n", r.get("duplication", {}), lambda dup: [
-        f"Lizard duplicate rate **{dup['duplicate_rate_pct']}%** across {dup['blocks']} blocks; "
-        f"{dup['blocks_excluding_imports_and_headers']} remain after dropping import lists and file headers.\n\n"
+        f"**{dup.get('substantive_duplicate_pct')}%** of code lines are in a duplicated block that does work "
+        f"({dup['blocks_excluding_imports_and_headers']} of {dup['blocks']} blocks; imports, file headers and "
+        f"registration skeletons left out). Lizard's own rate, boilerplate included: {dup['duplicate_rate_pct']}%.\n\n"
         + _table(["Lines", "Copies", "Locations"],
                  [(b["lines"], b["copies"], "<br>".join(f"`{loc['file']}:{loc['start']}`" for loc in b["locations"]))
                   for b in dup["largest"]])

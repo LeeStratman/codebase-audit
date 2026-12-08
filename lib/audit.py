@@ -341,20 +341,59 @@ def s_complexity(ctx):
 # Lizard renames every identifier before comparing, so any two files that open
 # with the same header and a class holding a static method match token for
 # token. Those lines repeat by design; a block is reported only when some of it
-# does work.
+# does work. So do registration skeletons: every REST route class registers its
+# route the same way, so a hook added in one line and everything inside a
+# register_rest_route( ... ) call (register_post_type, registerBlockType ...)
+# is declaration, except a closure written inline, whose body is code.
 HEADER_LINE_RE = re.compile(r"^(use |import |namespace |declare\(|\*|/\*|//|\}|\{|if \( ! defined|exit;|\);?$|export \{)")
 DECLARATION_LINE_RE = re.compile(
     r"^((abstract|final|readonly) )*(class|interface|trait|enum) \w+.*[{;]?$"
     r"|^((public|protected|private|static|abstract|final) )*function \w*\s*\(.*[{;]$"
     r"|^((public|protected|private|final) )*const \w+ = [^;(]*;$"
     r"|^export (default )?(abstract )?(class|interface|type|enum) \w+.*[{=;]?$")
+HOOK_LINE_RE = re.compile(r"^(add_action|add_filter|remove_action|remove_filter|add_shortcode)\s*\(.*\);$")
+REGISTRATION_CALL_RE = re.compile(
+    r"\b(?:register_rest_route|register_post_type|register_taxonomy|register_meta|register_post_meta|register_term_meta"
+    r"|register_setting|register_block_type|register_post_status|registerBlockType|registerBlockVariation"
+    r"|registerFormatType|registerPlugin)\s*\(")
+INLINE_CODE_RE = re.compile(r"\bfunction\b|\bfn\s*\(|=>\s*\{|;\s*$")
 MIN_SUBSTANTIVE_LINES = 3
 
 
-def substantive_lines(lines):
-    """How many non-blank lines are neither header nor declaration lines."""
-    stripped = (l.strip() for l in lines)
-    return sum(1 for l in stripped if l and not HEADER_LINE_RE.match(l) and not DECLARATION_LINE_RE.match(l))
+def does_work(line, declared=False):
+    """A non-blank line that is no header, declaration or hook registration. Inside a
+    registration call (`declared`) only a closure's lines count."""
+    l = line.strip()
+    if not l or HEADER_LINE_RE.match(l) or DECLARATION_LINE_RE.match(l) or HOOK_LINE_RE.match(l):
+        return False
+    return not declared or bool(INLINE_CODE_RE.search(l))
+
+
+def substantive_lines(lines, declared=frozenset()):
+    """How many lines do work; `declared` holds indexes of lines inside a registration call."""
+    return sum(1 for i, l in enumerate(lines) if does_work(l, i in declared))
+
+
+def registration_lines(lines):
+    """Indexes of the lines from a registration call's opening to its closing parenthesis."""
+    inside, i = set(), 0
+    while i < len(lines):
+        m = REGISTRATION_CALL_RE.search(lines[i])
+        if not m:
+            i += 1
+            continue
+        depth, j, col = 0, i, m.end() - 1
+        while j < len(lines):
+            for ch in lines[j][col:]:
+                depth += (ch == "(") - (ch == ")")
+                if depth == 0:
+                    break
+            inside.add(j)
+            if depth == 0:
+                break
+            j, col = j + 1, 0
+        i = j + 1
+    return inside
 
 
 def boilerplate(src, block):
@@ -363,10 +402,12 @@ def boilerplate(src, block):
     nobody can open is no help."""
     loc = block[0]
     try:
-        lines = (src / loc["file"]).read_text(errors="replace").splitlines()[loc["start"] - 1:loc["end"]]
+        whole = (src / loc["file"]).read_text(errors="replace").splitlines()
     except OSError:
         return True
-    return substantive_lines(lines) < MIN_SUBSTANTIVE_LINES
+    first = loc["start"] - 1
+    declared = {i - first for i in registration_lines(whole)}
+    return substantive_lines(whole[first:loc["end"]], declared) < MIN_SUBSTANTIVE_LINES
 
 
 @step
@@ -402,16 +443,33 @@ def s_duplication(ctx):
             seen.add(key)
             substantive.append(b)
     substantive.sort(key=lambda b: -(len(b) * (b[0]["end"] - b[0]["start"] + 1)))
+    # The share of code lines inside a reported block, every copy counted: what a gate should use.
+    (ctx.raw / "duplication-substantive.json").write_text(json.dumps(substantive))
+    copied = defaultdict(set)
+    for b in substantive:
+        for loc in b:
+            copied[loc["file"]].update(range(loc["start"], loc["end"] + 1))
+    copied_lines = 0
+    for rel, numbers in copied.items():
+        try:
+            text = (ctx.src / rel).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        copied_lines += sum(1 for n in numbers if n <= len(text) and text[n - 1].strip())
+    code_lines = sum(nonblank_lines(f) for f in files)
     return {
         "tool": "lizard -Eduplicate (token-based clone detection)",
         "duplicate_rate_pct": float(rate.group(1)) if rate else None,
         "blocks": len(blocks),
         "blocks_excluding_imports_and_headers": len(substantive),
+        "substantive_duplicate_pct": round(100 * copied_lines / code_lines, 2) if code_lines else None,
         "largest": [{"lines": b[0]["end"] - b[0]["start"] + 1, "copies": len(b), "locations": b[:4]}
                     for b in substantive[:8]],
         "generated_files_skipped": sorted(ctx.rel(f) for f in generated),
-        "note": "duplicate_rate_pct is lizard's figure and includes import/header boilerplate; "
-                "generated files (a .generated. name or a generated-file header) are left out.",
+        "note": "substantive_duplicate_pct is the share of code lines in a block that does work (every copy "
+                "counted), and is the graded figure; duplicate_rate_pct is lizard's own, which includes imports, "
+                "file headers and registration skeletons (add_action, register_rest_route and their option arrays). "
+                "Generated files (a .generated. name or a generated-file header) are left out.",
     }
 
 

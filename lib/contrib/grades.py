@@ -24,7 +24,9 @@ Counted the way lib/audit.py counts them for the repository:
                   of the TypeScript lines tsc checked, ts_lines)
   functions, ccn10  lizard functions, and those over complexity 10, split by
                   the share of each function's lines a person wrote
-  dup_lines       lines inside a lizard duplicate block (per 100 PHP/JS lines)
+  dup_lines       lines inside a lizard duplicate block that does work (the
+                  duplication step's raw/duplication-substantive.json; older
+                  runs, every block in duplication.txt) (per 100 PHP/JS lines)
   test_lines      PHP/JS lines under the target's test_paths
 
 A finding with one line (all but functions and clones) goes to that line's
@@ -143,7 +145,11 @@ def _findings(raw: Path, rel, summary: dict) -> tuple[list[tuple[str, str, int]]
             functions.append((p, int(r[1]), int(r[9]), int(r[10])))
             files["php" if p.endswith(".php") else "js"].add(p)
 
-    if (raw / "duplication.txt").exists():
+    if (raw / "duplication-substantive.json").exists():
+        for block in json.loads((raw / "duplication-substantive.json").read_text()):
+            for loc in block:
+                found.extend(("dup_lines", loc["file"], n) for n in range(loc["start"], loc["end"] + 1))
+    elif (raw / "duplication.txt").exists():
         block = None
         for line in (raw / "duplication.txt").read_text().splitlines():
             if line.startswith("Duplicate block:"):

@@ -969,7 +969,7 @@ audit can't see, not a defect.
 |---|---|---|
 | size | — | Non-blank lines by language, prod vs tests |
 | complexity | lizard | Cyclomatic complexity per function (PHP, JS, TS): mean, p90, max, count over 10/20, long functions, long parameter lists |
-| duplication | lizard `-Eduplicate` | Duplicate rate; largest clone blocks, excluding import lists, file headers and declarations (a block needs 3+ lines that do work) |
+| duplication | lizard `-Eduplicate` | Share of code lines in a duplicated block that does work (graded); largest such blocks. Import lists, file headers, declarations and registration skeletons (`add_action`, `register_rest_route`, `registerBlockType` and their option arrays, minus inline closures) are left out, and a block needs 3+ lines that do work. Lizard's own rate, boilerplate included, is shown beside it |
 | comments | `lib/comments.py`, git blame | Commented-out code lines (per kloc), TODO/FIXME/HACK markers with their age, doc comments whose `@param` names don't match the function. Not graded |
 | phpcs | PHPCS + `config/php/phpcs-base.xml` (or your own base) | Errors/warnings per KLOC, split into security, debug-logging (`error_log`, `print_r`, `var_dump` left in), php-compat, db-performance, docs, naming, i18n, formatting (auto-fixable), other. Compare repos on errors *excluding* formatting: formatting depends on which style a repo follows and phpcbf fixes it |
 | phpstan | PHPStan + WordPress extension | Errors at each configured level (default 6 and 8), highest clean level. Grades use level 6 only; level 8 adds unhandled false/null cases. Levels 9+ are left out: in WordPress code they are almost all `mixed` noise |

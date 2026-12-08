@@ -33,10 +33,15 @@ export const ComplexityCard: CardBody = ({ r }) => (
 export const DuplicationCard: CardBody = ({ r }) => (
   <>
     <Stats>
-      <Stat label="Duplicate rate">{pct(r.duplicate_rate_pct)}</Stat><Stat label="Blocks">{num(r.blocks)}</Stat>
-      <Stat label="Excl. imports/headers">{num(r.blocks_excluding_imports_and_headers)}</Stat>
+      {r.substantive_duplicate_pct != null && <Stat label="Duplicated code that does work">{pct(r.substantive_duplicate_pct)}</Stat>}
+      <Stat label="Blocks worth acting on">{num(r.blocks_excluding_imports_and_headers)} <Muted>of {num(r.blocks)}</Muted></Stat>
+      <Stat label="Lizard rate, boilerplate included">{pct(r.duplicate_rate_pct)}</Stat>
     </Stats>
     <H3>Largest duplicated blocks</H3>
+    <p className="mb-2 max-w-[85ch] text-xs text-muted-foreground">
+      Imports, file headers, declarations and registrations (add_action, register_rest_route, registerBlockType and
+      their option arrays) repeat by design and are left out; a block needs 3+ lines that do work.
+    </p>
     <SimpleTable
       headers={['Lines', 'Copies', 'Locations']}
       rows={(r.largest || []).map((b: Summary) => [num(b.lines), num(b.copies),
