@@ -98,7 +98,7 @@ const PCT_MEASURES = ['rework', 'cleanup', 'tests', 'traceability'];
 const SHORT: Record<string, string> = {
   code_findings: 'Findings in their code',
   change_added: 'Findings added per change',
-  change_removed: 'Findings removed per change',
+  change_removed: 'Existing findings removed per change',
   change_retired: 'Findings retired by deleting',
   defect_rate: 'Defects per 100 changes',
   rework: 'Rework',

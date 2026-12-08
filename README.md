@@ -548,7 +548,12 @@ is per-person data, so everything goes to `data/`, which is gitignored:
     ESLint and lizard run on the files it touched, before and after; what it
     added and removed per 1,000 lines changed. A deleted file's findings are
     reported apart, as *retired* (deleting a retired feature isn't fixing code
-    that stays), and a renamed file is compared with its old path. The same
+    that stays), and a renamed file is compared with its old path. A rule's
+    findings leaving one file and arriving in another within one change are
+    moved code and count on neither side. A removed finding its own author
+    added in an earlier change is *fixed their own*: it cancels that addition
+    in the net but isn't counted as removed, which is cleanup of others' or
+    older code (who added a finding is followed per file and rule). The same
     work landing twice (rebased or cherry-picked onto another branch, matched
     by `git patch-id`) is measured once, as its earliest copy. Changes touching
     more than 40 code files are skipped as sweeps. PHPStan's "not found" errors are left

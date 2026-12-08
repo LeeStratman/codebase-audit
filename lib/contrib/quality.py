@@ -13,7 +13,8 @@ Two measures, both using the rule set and weights in config/contributors.json
    (a merged feature branch, or a direct commit), PHPCS, PHPStan, semgrep,
    ESLint and lizard run on the files it touched, as they were before and after it. The
    difference, per rule and file, is what the change added or removed. This
-   rewards cleaning up old code. Findings in files a change deleted are
+   rewards cleaning up old code; moved code and fixes to one's own earlier
+   findings are told apart when the figures are calculated (metrics.delta_points). Findings in files a change deleted are
    recorded so they can be reported apart, as retired; a renamed file is
    compared with its old path. The same work on two branches (same patch id)
    is measured once. PHPStan errors that vanish from a file the

@@ -743,9 +743,9 @@ class FindingFilter:
 @dataclass
 class DeltaPoints:
     """Weighted findings changes added and removed."""
-    by_person: dict        # person -> {"added", "removed"}
-    by_change: dict        # (target, change id) -> [added, removed]
-    by_repo_person: dict   # (target, person) -> [added, removed]
+    by_person: dict        # person -> {"added", "removed", "own"}: moves left out; own = their own earlier findings
+    by_change: dict        # (target, change id) -> [added, removed], removed including own
+    by_repo_person: dict   # (target, person) -> [added, removed, own]
 
 
 @dataclass
@@ -794,9 +794,10 @@ class CodeQuality:
         lines = sum(c["lines"] for c in changes)
         d, retired = self.delta.by_person[p], self.retired.by_person[p]
         return {"changes": len(changes), "lines_changed": lines, "added": round(d["added"], 1),
-                "removed": round(d["removed"], 1), "retired": round(retired, 1),
+                "removed": round(d["removed"], 1), "own_fixed": round(d["own"], 1), "retired": round(retired, 1),
                 "added_per_1k": per_k(d["added"], lines), "removed_per_1k": per_k(d["removed"], lines),
-                "retired_per_1k": per_k(retired, lines), "net_per_1k": per_k(d["added"] - d["removed"], lines)}
+                "own_fixed_per_1k": per_k(d["own"], lines), "retired_per_1k": per_k(retired, lines),
+                "net_per_1k": per_k(d["added"] - d["removed"] - d["own"], lines)}
 
     def bands(self) -> dict:
         return {
@@ -862,17 +863,79 @@ def current_points(con, findings) -> tuple[dict, Counter, dict]:
 
 
 def delta_points(con, findings) -> DeltaPoints:
-    delta = DeltaPoints(defaultdict(lambda: {"added": 0.0, "removed": 0.0}),
-                        defaultdict(lambda: [0.0, 0.0]), defaultdict(lambda: [0.0, 0.0]))
-    for r in con.execute("SELECT d.*, c.author FROM quality_delta d JOIN quality_changes c "
-                         "ON c.target = d.target AND c.change_id = d.change_id"):
+    """Weighted findings each change added and removed, in date order.
+
+    A change that drops a rule's findings from one file and adds as many to
+    another moved code; neither side counts. A removed finding is credited by
+    who added it last (a stack per file and rule): one its own author added in
+    an earlier change is `own`, which cancels that addition in the net but is
+    not cleanup. One older than the measured changes counts as cleanup."""
+    delta = DeltaPoints(defaultdict(lambda: {"added": 0.0, "removed": 0.0, "own": 0.0}),
+                        defaultdict(lambda: [0.0, 0.0]), defaultdict(lambda: [0.0, 0.0, 0.0]))
+    by_change = defaultdict(lambda: defaultdict(list))   # change -> (tool, rule) -> rows
+    order = []
+    for r in con.execute("SELECT d.*, c.author, c.date FROM quality_delta d JOIN quality_changes c "
+                         "ON c.target = d.target AND c.change_id = d.change_id ORDER BY c.date, d.change_id"):
         if not findings.counts_delta(r):
             continue
         diff = (r["after"] - r["before"]) * quality_weight(r["tier"])
-        side = 0 if diff > 0 else 1
-        delta.by_person[r["author"]]["added" if diff > 0 else "removed"] += abs(diff)
-        delta.by_change[(r["target"], r["change_id"])][side] += abs(diff)
-        delta.by_repo_person[(r["target"], r["author"])][side] += abs(diff)
+        if diff:
+            k = (r["target"], r["change_id"], r["author"])
+            if k not in by_change:
+                order.append(k)
+            by_change[k][(r["tool"], r["rule"])].append((r["path"], diff))
+    added_by = defaultdict(list)   # (target, path, tool, rule) -> [[author or None, points], ...]
+    for target, change_id, author in order:
+        for (tool, rule), rows in by_change[(target, change_id, author)].items():
+            gone = [(path, -d) for path, d in rows if d < 0]
+            new = [(path, d) for path, d in rows if d > 0]
+            moved = min(sum(d for _, d in gone), sum(d for _, d in new))
+            # Take each removal off its file's stack: who added what went.
+            taken = []
+            for path, pts in gone:
+                stack = added_by[(target, path, tool, rule)]
+                while pts > 1e-9:
+                    if not stack:
+                        taken.append([None, pts])
+                        break
+                    who, have = stack[-1]
+                    use = min(have, pts)
+                    taken.append([who, use])
+                    pts -= use
+                    if have - use > 1e-9:
+                        stack[-1][1] = have - use
+                    else:
+                        stack.pop()
+            # The moved share keeps its authors in the file it went to.
+            carry, left = [], moved
+            for entry in taken:
+                if left <= 1e-9:
+                    break
+                use = min(entry[1], left)
+                carry.append([entry[0], use])
+                entry[1] -= use
+                left -= use
+            for path, pts in new:
+                stack = added_by[(target, path, tool, rule)]
+                while carry and pts > 1e-9:
+                    use = min(carry[0][1], pts)
+                    stack.append([carry[0][0], use])
+                    carry[0][1] -= use
+                    pts -= use
+                    if carry[0][1] <= 1e-9:
+                        carry.pop(0)
+                if pts > 1e-9:
+                    stack.append([author, pts])
+                    delta.by_person[author]["added"] += pts
+                    delta.by_change[(target, change_id)][0] += pts
+                    delta.by_repo_person[(target, author)][0] += pts
+            for who, pts in taken:
+                if pts <= 1e-9:
+                    continue
+                key = "own" if who == author else "removed"
+                delta.by_person[author][key] += pts
+                delta.by_change[(target, change_id)][1] += pts
+                delta.by_repo_person[(target, author)][1 if key == "removed" else 2] += pts
     return delta
 
 
@@ -1083,7 +1146,7 @@ class Measure(NamedTuple):
 CARD = [
     Measure("code_findings", "Findings in code they wrote, per 1,000 lines", "low", "Code quality"),
     Measure("change_added", "Findings their changes added, per 1,000 lines changed", "low", "Code quality"),
-    Measure("change_removed", "Findings their changes removed, per 1,000 lines changed", "high", "Code quality"),
+    Measure("change_removed", "Existing findings their changes removed, per 1,000 lines changed", "high", "Code quality"),
     Measure("change_retired", "Findings retired by deleting files, per 1,000 lines changed", "high", "Code quality"),
     Measure("defect_rate", "Production defects traced to their changes, per 100 changes", "low", "Reliability"),
     Measure("fixes_others", "Production bugs fixed in code others wrote, per 100 changes", "high", "Reliability"),

@@ -193,7 +193,7 @@ export function Quality({ p, team }: { p: Summary; team: Summary }) {
           hint={`Lower is better. Weighted findings in the ${num(c.lines)} lines of PHP/JS they have in production.`} />
         <Strip label="Findings added per 1,000 lines changed" value={d.rated ? d.added_per_1k : null} band={qb.delta.added_per_1k} who={p.name}
           hint={`Lower is better. ${num(d.changes)} changes measured, last 24 months.`} />
-        <Strip label="Findings removed per 1,000 lines changed" value={d.rated ? d.removed_per_1k : null} band={qb.delta.removed_per_1k} who={p.name}
+        <Strip label="Existing findings removed per 1,000 lines changed" value={d.rated ? d.removed_per_1k : null} band={qb.delta.removed_per_1k} who={p.name}
           hint="Higher is better: cleaning up code as they go. Deleted files count under retired." />
         <Strip label="Findings retired by deleting files, per 1,000 lines changed" value={d.rated ? d.retired_per_1k : null} band={qb.delta.retired_per_1k} who={p.name}
           hint="Findings in files their changes deleted, such as a retired feature." />
@@ -210,7 +210,7 @@ export function Quality({ p, team }: { p: Summary; team: Summary }) {
           <H3>Per change</H3>
           <SimpleTable
             headers={['Measure', 'Weighted findings']}
-            rows={[['Added', num(d.added, 1)], ['Removed', num(d.removed, 1)], ['Retired (files deleted)', num(d.retired ?? 0, 1)],
+            rows={[['Added', num(d.added, 1)], ['Removed (others’ or older code)', num(d.removed, 1)], ['Fixed their own (earlier change)', num(d.own_fixed ?? 0, 1)], ['Retired (files deleted)', num(d.retired ?? 0, 1)],
               ['Net per 1,000 lines changed', d.net_per_1k == null ? '—' : num(d.net_per_1k, 2)]]}
           />
         </div>
