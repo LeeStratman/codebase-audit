@@ -750,11 +750,28 @@ A target that isn't in git is copied without dotfiles, so checks that need
 The `design` step (`lib/design.py`) checks where things live in the PHP code,
 which the code map and phpmetrics miss in theme and procedural plugin code
 that has few classes. It scans production PHP with regular expressions,
-comments stripped, and records files and counts, never source text.
+comments stripped, and records files and counts, never source text (except
+the reason a comment gives for switching a database sniff off).
 
 - Database queries (`$wpdb->…`, mysqli, PDO), raw request input (`$_GET`,
   `$_POST`, `$_REQUEST`, `$_COOKIE`) and HTTP calls: how many files hold each,
   and which hold the most.
+- Queries beside request handling: files that both query the database and
+  read raw input, register a REST route, take a `WP_REST_Request` or are a
+  template. Queries kept in data-side files are not a spread problem; these
+  are. The "Fix these first" item on scattered data counts these files, not
+  every query file.
+- Every `phpcs:ignore` or `phpcs:disable` that switches off a `WordPress.DB`
+  sniff, with the reason the code gives (after `--`, or the comment just
+  above). When PHPCS and Semgrep report no unprepared SQL, the item lists
+  the switched-off prepared-SQL checks and their reasons to challenge, and
+  makes no SQL-injection claim.
+- The project's own structure rules: architecture tests (`tests/**/Architecture/`,
+  `*LayeringTest.php`, `*PlacementTest.php` …) and deptrac, PHPArkitect or
+  dependency-cruiser configs. When there are some, the item names them, ranks
+  lower and suggests extending them. Its first step is always the smallest
+  guard (one architecture test) before any move, and it says what it couldn't
+  check: whether input reaches the queries unvalidated.
 - **WordPress only** (a repository using hooks or templates): template files
   (the template hierarchy, `template-parts/`, `views/`, `Template Name:`
   headers) that run queries, HTTP calls or define functions, and a

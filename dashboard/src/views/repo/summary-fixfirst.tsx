@@ -58,6 +58,7 @@ function Item({ it }: { it: FixItem }) {
         <b>First step:</b> <Formatted text={it.fix} />
         {it.link && <> <a href={it.link.href} className="text-link underline-offset-4 hover:underline">{it.link.text} →</a></>}
       </p>
+      {it.unchecked && <p className="mt-1 text-xs text-muted-foreground"><b>Not checked:</b> {it.unchecked}.</p>}
     </li>
   );
 }

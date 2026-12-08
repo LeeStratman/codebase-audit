@@ -6,7 +6,8 @@ These are the signals a code map and phpmetrics miss in theme and procedural
 plugin code, which has few classes and so little to measure by coupling or
 cohesion. Every check reads production PHP files with regular expressions
 (comments stripped first); nothing is run. Output names files and counts,
-never source text.
+never source text, except the reason a comment gives for switching a
+database sniff off.
 """
 
 from __future__ import annotations
@@ -23,6 +24,17 @@ TEMPLATE_HEADER_RE = re.compile(r"Template Name\s*:", re.I)
 
 DB_RE = re.compile(r"\$wpdb\s*->\s*(get_\w+|query|insert|update|delete|replace|prepare)\b|\bmysqli_query\b|\bnew\s+PDO\b|->\s*exec\s*\(")
 INPUT_RE = re.compile(r"\$_(GET|POST|REQUEST|COOKIE)\b")
+# Request handling: raw input, a REST route or the request a route hands its callback.
+REQUEST_RE = re.compile(r"\$_(GET|POST|REQUEST|COOKIE|FILES)\b|\bregister_rest_route\s*\(|\bWP_REST_Request\b")
+# A suppressed database sniff, read from the raw text: the comment carries it.
+DB_SUPPRESSION_RE = re.compile(r"phpcs:(?:ignore|disable)\b([^\n]*?WordPress\.DB\.[^\n]*)")
+DB_SNIFF_RE = re.compile(r"WordPress\.DB\.([\w.]+)")
+COMMENT_LINE_RE = re.compile(r"^\s*(//|\*|/\*|#)")
+# Rules the project enforces on its own structure: architecture tests and dependency-rule configs.
+RULE_TEST_RE = re.compile(r"(^|/)(Architecture|Arch)/|(Architecture|Layering|Layer|Dependency|DependencyRules|Placement"
+                          r"|Boundar(y|ies))\w*Test\.php$", re.I)
+RULE_CONFIGS = ("deptrac.yaml", "deptrac.yml", "depfile.yaml", "phparkitect.php", ".dependency-cruiser.js",
+                ".dependency-cruiser.cjs", ".dependency-cruiser.json")
 HTTP_RE = re.compile(r"\b(wp_remote_(get|post|request|head)|wp_safe_remote_\w+|curl_exec|file_get_contents\s*\(\s*['\"]https?:)")
 FUNC_DEF_RE = re.compile(r"^\s*function\s+&?\s*\w+\s*\(", re.M)
 CLASS_RE = re.compile(r"^\s*(?:abstract\s+|final\s+|readonly\s+)*class\s+(\w+)", re.M)
@@ -75,6 +87,36 @@ def body_after(text, start):
     return text[start:i]
 
 
+def db_suppressions(rel, raw):
+    """Each phpcs:ignore/disable naming a WordPress.DB sniff, with the reason the
+    code gives: the text after `--` on that line, else the comment just above."""
+    lines = raw.splitlines()
+    found = []
+    for i, line in enumerate(lines):
+        m = DB_SUPPRESSION_RE.search(line)
+        if not m:
+            continue
+        rest = m.group(1)
+        reason = rest.split(" -- ", 1)[1].strip() if " -- " in rest else ""
+        if not reason:
+            above, j = [], i - 1
+            while j >= 0 and COMMENT_LINE_RE.match(lines[j]) and "phpcs:" not in lines[j] and len(above) < 6:
+                above.insert(0, re.sub(r"^\s*(//+|/\*+|\*+/?|#)\s?", "", lines[j]).strip())
+                j -= 1
+            reason = " ".join(a for a in above if a)
+        sniffs = sorted({s.split(".")[0] for s in DB_SNIFF_RE.findall(rest.split(" -- ", 1)[0])})
+        found.append({"file": rel, "line": i + 1, "sniffs": sniffs, "reason": reason[:240]})
+    return found
+
+
+def rule_files(ctx):
+    """The project's own structure rules: architecture tests and dependency-rule configs."""
+    tests = sorted(ctx.rel(f) for f in ctx.test_files if f.suffix == ".php" and RULE_TEST_RE.search(ctx.rel(f))
+                   and not f.name.endswith("TestCase.php"))
+    configs = [name for name in RULE_CONFIGS if (ctx.src / name).exists()]
+    return configs + tests
+
+
 def top(counter, n=8):
     return [{"file": f, "count": c} for f, c in counter.most_common(n)]
 
@@ -93,7 +135,8 @@ def run_design(ctx):
             pass
     wp_files = sum(1 for t in texts.values() if HOOK_RE.search(t) or "get_header(" in t or "get_template_part(" in t)
     is_wp = wp_files >= max(2, 0.1 * len(texts)) or any("wp-content" in ctx.rel(f) for f in texts)
-    db, inp, http = Counter(), Counter(), Counter()
+    db, inp, http, db_requests = Counter(), Counter(), Counter(), Counter()
+    suppressions = []
     tmpl_logic, bootstraps, big, ctor_hooks, globals_ = [], [], [], [], Counter()
     templates = 0
     for f, raw in texts.items():
@@ -103,6 +146,9 @@ def run_design(ctx):
         n_db, n_in, n_http = len(DB_RE.findall(text)), len(INPUT_RE.findall(text)), len(HTTP_RE.findall(text))
         if n_db:
             db[rel] = n_db
+            if REQUEST_RE.search(text) or (is_wp and is_template(rel, raw) and not CLASS_RE.search(text)):
+                db_requests[rel] = n_db
+        suppressions += db_suppressions(rel, raw)
         if n_in:
             inp[rel] = n_in
         if n_http:
@@ -141,6 +187,12 @@ def run_design(ctx):
         "db_files": len(db), "db_files_pct": round(100 * len(db) / files, 1),
         "db_in_templates": sum(1 for t in tmpl_logic if "database queries" in t["has"]),
         "db_top": top(db),
+        # Queries in a file that also handles a request (raw input, a REST route, a template): the spread that matters.
+        "db_beside_requests": len(db_requests), "db_beside_requests_top": top(db_requests),
+        # Prepared-SQL sniffs switched off, each with the reason the code gives, for a reader to challenge.
+        "db_sql_suppressions": [x for x in suppressions if any(s.startswith("PreparedSQL") for s in x["sniffs"])],
+        "db_other_suppressions": sum(1 for x in suppressions if not any(s.startswith("PreparedSQL") for s in x["sniffs"])),
+        "structure_rules": rule_files(ctx),
         "input_files": len(inp), "input_files_pct": round(100 * len(inp) / files, 1), "input_top": top(inp),
         "http_files": len(http), "http_top": top(http),
         "templates_with_logic": len(tmpl_logic), "templates_with_logic_list": tmpl_logic[:10],

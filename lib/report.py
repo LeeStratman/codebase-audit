@@ -95,7 +95,9 @@ def _design(d):
     out.append(
         f"{d['php_files']} PHP files"
         + (f", {d['templates']} of them templates" if wp else " (not WordPress code: template and functions.php checks skipped)")
-        + f". Database queries in {d['db_files']} files ({d['db_files_pct']}%), raw request input in "
+        + f". Database queries in {d['db_files']} files ({d['db_files_pct']}%)"
+        + (f", {d['db_beside_requests']} of them beside request handling" if d.get("db_beside_requests") is not None else "")
+        + f", raw request input in "
         f"{d['input_files']} ({d['input_files_pct']}%), HTTP calls in {d['http_files']}."
         + (f" {d['templates_with_logic']} templates hold logic; {len(d['bootstrap_bloat'])} bootstrap files are over the limit." if wp else "")
         + f" {d['big_files']} files over 1,000 lines; {d['constructors_with_hooks']} constructors add hooks; "
@@ -110,6 +112,12 @@ def _design(d):
                              ("HTTP calls", "http_top", "Calls"), ("Custom globals", "custom_global_top", "Globals")):
         if d.get(key):
             out.append(f"\n### {title}\n\n" + files(d[key], unit))
+    if d.get("db_sql_suppressions"):
+        out.append("\n### Prepared-SQL checks switched off\n\n" + _table(
+            ["Where", "Reason the code gives"],
+            [(f"`{x['file']}:{x['line']}`", (x["reason"] or "none given").replace("|", "\\|")) for x in d["db_sql_suppressions"]]))
+    if d.get("structure_rules"):
+        out.append("\n### The project's own structure rules\n\n" + "".join(f"- `{f}`\n" for f in d["structure_rules"]))
     if d.get("big_files_list"):
         out.append("\n### Files over 1,000 lines\n\n" + _table(["File", "Lines"], [(f"`{b['file']}`", b["lines"]) for b in d["big_files_list"]]))
     if d.get("constructors_with_hooks_list"):

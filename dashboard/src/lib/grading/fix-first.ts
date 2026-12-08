@@ -11,6 +11,8 @@ export type FixItem = {
   prio: 1 | 2 | 3 | 4; area: string; weight: number; title: string; why: string; fix: string; effort: 'S' | 'M' | 'L';
   where: { path: string; line?: number | string | null; label?: string; notFile?: boolean; hot?: string | null }[];
   link?: { href: string; text: string } | null;
+  /** What the rule behind the item could not check, so a reader can weigh it */
+  unchecked?: string;
 };
 /** How active each file is: changes this year, and the bug-risk model's view of it. */
 type Activity = Record<string, { changes?: number; risk?: number; fixes?: number }>;
@@ -440,20 +442,58 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
   function scatteredData(s: Summary): FixItem | null {
     const d = step(s, 'design');
     if (!d) return null;
-    const spread = d.db_files >= 8 && d.db_files_pct >= 5;
+    // Queries only matter where they sit beside request handling; runs before that was measured count every query file.
+    const placed = d.db_beside_requests != null;
+    const mixedFiles: number = placed ? d.db_beside_requests : d.db_files;
+    const spread = placed ? mixedFiles >= 3 : d.db_files >= 8 && d.db_files_pct >= 5;
     const input = d.input_files >= 10 && d.input_files_pct >= 8;
     if (!spread && !input) return null;
+    const rules: string[] = d.structure_rules || [];
+    const ruleNames = rules.slice(0, 3).map((f) => `\`${f.split('/').pop()!.replace(/\.php$/, '')}\``).join(', ');
+    const suppressed: Summary[] = d.db_sql_suppressions || [];
+    // Unprepared SQL that PHPCS or Semgrep reported; switched-off sniffs are read below instead.
+    const unprepared = (step(s, 'phpcs')?.top_sniffs || []).filter((x: Summary) => /PreparedSQL/.test(x.sniff))
+      .reduce((n: number, x: Summary) => n + (x.count || 0), 0)
+      + (step(s, 'semgrep')?.findings_detail || []).filter((f: Summary) => /sql/i.test(f.rule)).length;
+    const top: Summary[] = placed ? d.db_beside_requests_top || [] : d.db_top || [];
     const bits = [];
-    if (spread) bits.push(`database queries in ${d.db_files} files`);
+    if (spread) bits.push(placed ? `database queries beside request handling in ${mixedFiles} files` : `database queries in ${d.db_files} files`);
     if (input) bits.push(`raw request input read in ${d.input_files} files`);
+    const why = [
+      spread && (placed
+        ? `${mixedFiles} files both query the database and handle a request (raw input, a REST route or a template), so a table change or an input check has no single place to go.`
+        : 'With data access spread across files, there’s no single place to change a table.'),
+      input && 'Raw request input is read in many places, so validation is repeated or missed.',
+      spread && (unprepared > 0
+        ? `PHPCS or Semgrep flag ${unprepared} unprepared ${unprepared === 1 ? 'query' : 'queries'}: check each for SQL injection.`
+        : suppressed.length > 0
+          ? `Every query passes the prepared-SQL checks or switches them off with a stated reason (${suppressed.length}, below): challenge the reasons, not the count.`
+          : 'Every query passes the prepared-SQL checks.'),
+      rules.length > 0 && `The repository enforces its own structure rules (${ruleNames}${rules.length > 3 ? ' …' : ''}): judge this against them, and argue with a rule rather than around it.`,
+    ].filter(Boolean).join(' ');
+    const smallest = rules.length > 0
+      ? `Extend the existing rules (${ruleNames}) so a query or a superglobal outside the data layer fails the build.`
+      : 'Add one architecture test that fails when `$wpdb` or a superglobal appears outside the data layer (or, for input, the route handler).';
+    const move = spread && placed && mixedFiles > 0
+      ? ` Then move the queries out of the ${mixedFiles} files that mix them with request handling, into a function or class the handler calls.`
+      : '';
     return {
-      prio: 3, area: 'Architecture', weight: 30,
+      prio: 3, area: 'Architecture', weight: rules.length > 0 ? 8 : 30,
       title: bits.join('; ').replace(/^./, (c) => c.toUpperCase()),
-      why: 'With data access and input handling everywhere, there’s no single place to validate input, change a table or check for SQL injection.',
-      where: [...(spread ? d.db_top.slice(0, 2) : []), ...(input ? d.input_top.slice(0, 2) : [])]
-        .map((f: Summary) => ({ path: f.file, label: `${f.count} ${d.db_top.includes(f) ? 'queries' : 'input reads'}` })),
-      fix: 'Put database access behind a few repository or model classes, and read and validate request input once, in the controller or route handler, passing plain values on.',
-      effort: 'L',
+      why,
+      where: [
+        ...(spread ? top.slice(0, 2).map((f: Summary) => ({ path: f.file, label: `${f.count} queries` })) : []),
+        ...(input ? (d.input_top || []).slice(0, 2).map((f: Summary) => ({ path: f.file, label: `${f.count} input reads` })) : []),
+        ...(spread && !unprepared ? suppressed.slice(0, 3).map((x: Summary) => ({
+          path: x.file, line: x.line, label: `prepared-SQL check off: ${x.reason ? `“${x.reason.length > 90 ? `${x.reason.slice(0, 90)}…` : x.reason}”` : 'no reason given'}`,
+        })) : []),
+      ],
+      fix: smallest + move,
+      effort: move ? (mixedFiles > 5 ? 'L' : 'M') : 'S',
+      unchecked: [
+        'whether request input reaches these queries unvalidated (no data-flow analysis)',
+        !placed && 'where the queries sit relative to request handling (a run made before that was measured)',
+      ].filter(Boolean).join('; '),
     };
   },
   function bloatedBootstrap(s: Summary): FixItem | null {
