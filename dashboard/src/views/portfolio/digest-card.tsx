@@ -12,7 +12,7 @@ import { KIND, monthLabel } from './model';
 function Side({ list, dir, title, empty }: { list: MoverEntry[]; dir: 'up' | 'down'; title: string; empty: string }) {
   return (
     <div>
-      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 className="mb-1.5 text-label font-semibold uppercase tracking-wide text-muted-foreground">
         {title} <span className="ml-0.5 font-normal normal-case tracking-normal">{list.length}</span>
       </h3>
       {list.length ? (
@@ -21,18 +21,18 @@ function Side({ list, dir, title, empty }: { list: MoverEntry[]; dir: 'up' | 'do
             <li key={m.repo} className="py-2 first:pt-0">
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 <a href={format(m.route)} className="font-medium text-link underline-offset-4 hover:underline">{m.repo}</a>
-                <span className={cn('text-[12.5px] font-semibold tabular-nums', dir === 'up' ? 'text-good' : 'text-bad')}>
+                <span className={cn('text-fine font-semibold tabular-nums', dir === 'up' ? 'text-good' : 'text-bad')}>
                   {dir === 'up' ? '▲' : '▼'} {Math.abs(m.gpaDelta).toFixed(2)}
                 </span>
                 <GradeBadge grade={m.overall} label="now" size="sm" />
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
+              <div className="mt-0.5 text-fine text-muted-foreground">
                 {m.driver ? `mostly ${m.driver.toLowerCase()}, ` : ''}since {monthLabel(m.since)}
               </div>
             </li>
           ))}
         </ul>
-      ) : <p className="text-xs text-muted-foreground">{empty}</p>}
+      ) : <p className="text-fine text-muted-foreground">{empty}</p>}
     </div>
   );
 }
@@ -44,7 +44,7 @@ export function DigestCards({ digest }: { digest: Digest }) {
       <Card className="gap-3 shadow-none">
         <CardHeader>
           <CardTitle className="text-base">
-            Needs attention <span className="ml-1 text-xs font-normal text-muted-foreground">{attention.count} of {inUse} in use</span>
+            Needs attention <span className="ml-1 text-fine font-normal text-muted-foreground">{attention.count} of {inUse} in use</span>
           </CardTitle>
           <CardDescription>
             Security exposures first, then failing grades, likely bugs and falling grades. Archived repositories are left out.
@@ -84,7 +84,7 @@ export function DigestCards({ digest }: { digest: Digest }) {
               <Side list={movers.down} dir="down" title="Getting worse" empty="None moved down." />
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-fine text-muted-foreground">
               No past quarters to compare with. <code className="font-mono">{movers.hint}</code>
             </p>
           )}

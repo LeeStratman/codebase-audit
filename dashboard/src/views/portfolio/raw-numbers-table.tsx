@@ -39,7 +39,7 @@ function SortHead({ id, label, tip, sort, onSort, className }: {
   const on = sort.key === id;
   const Arrow = sort.dir > 0 ? ArrowUp : ArrowDown;
   return (
-    <TableHead className={cn('text-right text-xs', className)} aria-sort={on ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+    <TableHead className={cn('text-right text-label', className)} aria-sort={on ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" onClick={() => onSort(id)} className={cn('inline-flex items-center gap-1 font-medium hover:text-foreground', on ? 'text-foreground' : 'text-muted-foreground')}>
@@ -77,7 +77,7 @@ export function RawNumbersTable({ rows }: { rows: Summary[] }) {
           <TableRow className="hover:bg-transparent">
             <SortHead id="target" label="Repository" tip={COLUMN_TIPS.target[1]} sort={sort} onSort={onSort} className="sticky left-0 z-[1] bg-card pl-3 text-left" />
             <SortHead id="tier" label="Tier" tip={COLUMN_TIPS.tier[1]} sort={sort} onSort={onSort} className="text-left" />
-            <TableHead className="text-xs">
+            <TableHead className="text-label">
               <Tooltip>
                 <TooltipTrigger className="cursor-help">Code as of</TooltipTrigger>
                 <TooltipContent className="max-w-80"><b className="block">{COLUMN_TIPS.asof[0]}</b>{COLUMN_TIPS.asof[1]}</TooltipContent>
@@ -92,7 +92,7 @@ export function RawNumbersTable({ rows }: { rows: Summary[] }) {
               <TableCell className="sticky left-0 z-[1] bg-card pl-3 font-medium group-hover:bg-muted">
                 <a href={format({ view: 'repo', repo: s.target, tab: 'summary' })} className="text-link underline-offset-4 hover:underline">{s.target}</a>
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">{s.tier}</TableCell>
+              <TableCell className="text-fine text-muted-foreground">{s.tier}</TableCell>
               <TableCell>{s.ref === 'working-tree' ? 'worktree' : s.commit_date}</TableCell>
               {METRICS.map((m) => <MetricCell key={m.id} m={m} s={s} />)}
             </TableRow>

@@ -21,11 +21,11 @@ const ALL = '__all__';
 
 const FilterRow = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div className="flex flex-wrap items-center gap-1.5">
-    <span className="w-full text-xs font-semibold text-muted-foreground sm:w-[86px]">{label}</span>
+    <span className="w-full text-fine font-semibold text-muted-foreground sm:w-[86px]">{label}</span>
     {children}
   </div>
 );
-const Count = ({ n }: { n: number }) => <span className="ml-1 text-xs opacity-70">{n.toLocaleString()}</span>;
+const Count = ({ n }: { n: number }) => <span className="ml-1 font-semibold tabular-nums">{n.toLocaleString()}</span>;
 
 export function BugsPage({ filters, data }: { filters: BugFilters; data: Dataset }) {
   if (!data.bugrisk && !data.contributors) {
@@ -103,7 +103,7 @@ function Queue({ filters, data }: { filters: BugFilters; data: Dataset }) {
             <ToggleGroup type="multiple" spacing={2} aria-label="Confidence" value={f.confidence || []} onValueChange={(v) => update({ ...f, confidence: v })}>
               {['high', 'medium', 'low'].map((k) => <ToggleGroupItem key={k} value={k} size="sm" className={chip}>{k}</ToggleGroupItem>)}
             </ToggleGroup>
-            <span className="ml-1 text-xs text-muted-foreground">likely bugs only</span>
+            <span className="ml-1 text-fine text-muted-foreground">likely bugs only</span>
           </FilterRow>
           <FilterRow label="Status">
             <ToggleGroup type="multiple" spacing={2} aria-label="Status" className="flex-wrap" value={f.status || []} onValueChange={(v) => update({ ...f, status: v })}>
@@ -125,7 +125,7 @@ function Queue({ filters, data }: { filters: BugFilters; data: Dataset }) {
             />
           </FilterRow>
         </div>
-        <p className="mt-2 mb-1 text-xs text-muted-foreground" aria-live="polite">
+        <p className="mt-2 mb-1 text-fine text-muted-foreground" aria-live="polite">
           {rows.length.toLocaleString()} lead{rows.length === 1 ? '' : 's'}
           {rows.length > shown.length && `, showing the first ${shown.length}`}
           {triageHidden ? '. Jira candidates aren’t tied to a repository, so a repository filter hides them' : ''}.

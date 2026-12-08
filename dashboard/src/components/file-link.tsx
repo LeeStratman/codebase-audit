@@ -9,7 +9,7 @@ type Props = { file: string; line?: number | string | null; target?: string | nu
 export function FileLink({ file, line, target, run, className }: Props) {
   const openFile = useOpenFile();
   const text = `${file}${line != null ? `:${line}` : ''}`;
-  const cls = cn('font-mono text-[12.5px] break-all', className);
+  const cls = cn('font-mono text-[0.92em] break-all', className);
   if (!target || !run || !file) return <span className={cls} title={file}>{text}</span>;
   return (
     <button

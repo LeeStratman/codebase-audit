@@ -98,6 +98,6 @@ export function PortfolioPage({ filters, data }: { filters: PortfolioFilters; da
 }
 
 const Legend = ({ children }: { children: React.ReactNode }) => (
-  <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">{children}</div>
+  <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-fine text-muted-foreground">{children}</div>
 );
 const Swatch = ({ className }: { className: string }) => <span className={cn('inline-block size-2.5 rounded-[3px]', className)} />;

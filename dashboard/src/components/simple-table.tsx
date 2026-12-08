@@ -13,14 +13,14 @@ type Props = {
 };
 
 export function SimpleTable({ headers, rows, text = [], wrap = [], empty = 'None.', className }: Props) {
-  if (!rows.length) return <p className="text-xs text-muted-foreground">{empty}</p>;
+  if (!rows.length) return <p className="text-fine text-muted-foreground">{empty}</p>;
   const align = (i: number) => (i === 0 || text.includes(i) ? 'text-left' : 'text-right tabular-nums');
   return (
     <div className={cn('rounded-lg border', className)}>
-      <Table className="text-[12.5px]">
+      <Table className="text-label">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            {headers.map((h, i) => <TableHead key={i} className={cn('h-8 text-xs text-muted-foreground', align(i))}>{h}</TableHead>)}
+            {headers.map((h, i) => <TableHead key={i} className={cn('h-8 text-label text-muted-foreground', align(i))}>{h}</TableHead>)}
           </TableRow>
         </TableHeader>
         <TableBody>

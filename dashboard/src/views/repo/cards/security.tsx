@@ -1,11 +1,11 @@
 // Security step cards: secrets, semgrep, what the web root exposes, Slim apps,
 // dependency advisories and copied-in libraries. Files that may hold a secret
 // (a key, .env, a hard-coded credential) are shown as text, never opened.
-import { Fold, H3, Mono, Muted, Note, type Tone, ToneBadge, num } from '@/components/kit';
+import { Fold, H3, Mono, Muted, Note, type Tone, ToneBadge, num, plural } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import type { Summary } from '@/lib/store';
 
-import { type CardBody, Path, Stat, Stats, kv } from '../parts';
+import { type CardBody, Path, Stat, Stats, isNum, kv } from '../parts';
 
 // Rules about hard-coded credentials: their files aren't opened, so the secret isn't put on screen.
 const SECRET_RULE = /secret|credential|password|passwd|token|api[-_.]?key|private[-_.]?key/i;
@@ -30,7 +30,6 @@ export const SecretsCard: CardBody = ({ r }) => {
         ])}
         text={[1]} empty="No secrets found."
       />
-      <Note>Secret values are redacted in the audit and never shown here. A secret removed from the code is still in git history and should be rotated.</Note>
     </>
   );
 };
@@ -48,7 +47,7 @@ export const SemgrepCard: CardBody = ({ r }) => (
       rows={((r.findings_detail || []) as Summary[]).map((f) => [
         <>
           <Mono>{f.rule}</Mono>
-          {(f.owasp || f.cwe) && <div className="text-xs text-muted-foreground">{[f.owasp, f.cwe].filter(Boolean).join(' · ')}</div>}
+          {(f.owasp || f.cwe) && <div className="text-fine text-muted-foreground">{[f.owasp, f.cwe].filter(Boolean).join(' · ')}</div>}
         </>,
         <ToneBadge tone={f.severity === 'ERROR' ? 'bad' : 'warn'}>{f.severity}</ToneBadge>,
         <Path file={f.file} line={f.line} link={!SECRET_RULE.test(f.rule)} />,
@@ -69,7 +68,7 @@ function FindingWhat({ label, c }: { label: string; c?: Summary | null }) {
   return (
     <>
       {label}
-      <div className="text-xs text-muted-foreground">
+      <div className="text-fine text-muted-foreground">
         <span title={`OWASP ${c.owasp} ${c.owasp_name}`}>{c.name} · OWASP {c.owasp}</span> ·{' '}
         {id ? <a href={`https://cwe.mitre.org/data/definitions/${id}.html`} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">{c.cwe}</a> : c.cwe || ''}
       </div>
@@ -197,14 +196,14 @@ function AdvisoryList({ adv }: { adv: Summary[] }) {
   const rows = (list: Summary[]) => list.map((a) => [
     <>
       <Mono>{a.package}</Mono>
-      <div className="text-xs text-muted-foreground">
+      <div className="text-fine text-muted-foreground">
         {a.ecosystem}{folders && <> · <Mono>{a.folder}</Mono></>}{a.production == null ? ' · dev not checked' : ''}
       </div>
     </>,
     <ToneBadge tone={ADVISORY_TONE[a.severity] || 'na'}>{a.severity}</ToneBadge>,
     <>
       {safeUrl(a.url)
-        ? <a href={a.url} target="_blank" rel="noopener" className="font-mono text-[12px] text-link underline-offset-4 hover:underline">{a.id}</a>
+        ? <a href={a.url} target="_blank" rel="noopener" className="font-mono text-[0.92em] text-link underline-offset-4 hover:underline">{a.id}</a>
         : <Mono>{a.id}</Mono>}
       <div>{a.title}</div>
     </>,
@@ -277,3 +276,30 @@ export const VendoredCard: CardBody = ({ r }) => (
     text={[2, 3]} wrap={[3]} empty="No copied-in libraries detected."
   />
 );
+
+// ---- results: the answer each card leads with --------------------------------
+
+SecretsCard.result = ({ r }) => {
+  if (!isNum(r.findings)) return null;
+  if (r.findings === 0) return { sentence: 'No secrets in git history', tone: 'good', allClear: true };
+  const current = isNum(r.in_current_tree) ? r.in_current_tree : 0;
+  return {
+    sentence: current
+      ? `${num(current)} ${plural(current, 'secret')} still in current code (${num(r.findings)} found in git history)`
+      : `${num(r.findings)} ${plural(r.findings, 'secret')} found in git history, all since removed from the code`,
+    tone: current ? 'bad' : 'warn',
+    allClear: false,
+    explanations: ['Secret values are redacted in the audit and never shown here. A secret removed from the code is still in git history and should be rotated.'],
+  };
+};
+
+SemgrepCard.result = ({ r }) => {
+  if (!isNum(r.findings)) return null;
+  if (r.findings === 0) return { sentence: 'No Semgrep findings', tone: 'good', allClear: true };
+  const errors = isNum(r.by_severity?.ERROR) ? r.by_severity.ERROR : 0;
+  return {
+    sentence: `${num(r.findings)} Semgrep ${plural(r.findings, 'finding')}${errors ? `, ${num(errors)} of ERROR severity` : ''}`,
+    tone: errors ? 'bad' : 'warn',
+    allClear: false,
+  };
+};

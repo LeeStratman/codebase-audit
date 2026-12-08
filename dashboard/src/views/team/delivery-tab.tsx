@@ -39,7 +39,7 @@ export function ReleaseDefects({ r }: { r: Summary }) {
       {r.defects.map((b: Summary) => (
         <div key={b.key} className="py-0.5">
           <Mono>{b.key}</Mono> {b.summary}
-          <div className="text-xs text-muted-foreground">
+          <div className="text-fine text-muted-foreground">
             reported {b.reported}{b.days_to_report != null && `, ${num(b.days_to_report)} days after release`}
             {b.people.length ? ' · ' : ''}
             {b.people.map((x: Summary) => `${x.name} ${pct(Math.round(100 * x.share))}`).join(', ')}

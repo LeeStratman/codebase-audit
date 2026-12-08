@@ -19,9 +19,9 @@ const Code = ({ lines }: { lines: (string | null | undefined)[] }) => (
   <pre className="my-1.5 overflow-x-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs">{lines.filter((x) => x != null).join('\n')}</pre>
 );
 const Row = ({ children, muted }: { children: React.ReactNode; muted?: boolean }) => (
-  <div className={cn('my-1', muted && 'text-xs text-muted-foreground')}>{children}</div>
+  <div className={cn('my-1', muted && 'text-fine text-muted-foreground')}>{children}</div>
 );
-const C = ({ children }: { children: React.ReactNode }) => <code className="font-mono text-[12px]">{children}</code>;
+const C = ({ children }: { children: React.ReactNode }) => <code className="font-mono text-[0.92em]">{children}</code>;
 
 function Evidence({ lead: l }: { lead: Summary }) {
   const e = l.evidence;
@@ -31,8 +31,8 @@ function Evidence({ lead: l }: { lead: Summary }) {
       {e.fix && (
         <Row>
           Fix <C>{e.fix.sha.slice(0, 8)}</C> on {e.fix.date}: {e.fix.subject}
-          {bugs && <span className="text-xs text-muted-foreground"> ({bugs})</span>}
-          {e.fix.squash && <span className="text-xs text-muted-foreground"> · squashed PR, weaker evidence</span>}
+          {bugs && <span className="text-fine text-muted-foreground"> ({bugs})</span>}
+          {e.fix.squash && <span className="text-fine text-muted-foreground"> · squashed PR, weaker evidence</span>}
         </Row>
       )}
       {l.kind === 'clone-divergence' ? (
@@ -61,7 +61,7 @@ function Evidence({ lead: l }: { lead: Summary }) {
         <>
           <Row>
             {e.tool} <C>{e.rule}</C>: {e.message}
-            {e.lines?.length > 1 && <span className="text-xs text-muted-foreground"> (lines {e.lines.join(', ')})</span>}
+            {e.lines?.length > 1 && <span className="text-fine text-muted-foreground"> (lines {e.lines.join(', ')})</span>}
           </Row>
           {e.code && <Code lines={[e.code]} />}
         </>
@@ -78,7 +78,7 @@ function RecordLine({ file, line, others }: { file: string; line: string; others
       <Button variant="outline" size="sm" className="mx-1.5 h-6 px-2 text-xs" onClick={() => navigator.clipboard?.writeText(line).then(() => setCopied(true))}>
         {copied ? 'Copied' : 'Copy'}
       </Button>
-      <span className="text-xs">({others})</span>
+      <span className="text-fine">({others})</span>
     </div>
   );
 }
@@ -98,7 +98,7 @@ export function LeadRow({ item: b, run }: { item: BugItem; run?: string }) {
           {b.title}
         </span>
       </CollapsibleTrigger>
-      <div className="mt-0.5 pl-6 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">
+      <div className="mt-0.5 pl-6 text-fine text-muted-foreground [overflow-wrap:anywhere]">
         {likely ? (
           <>
             <a href={format({ view: 'repo', repo: b.repo!, tab: 'summary' })} className="text-link underline-offset-4 hover:underline">{b.repo}</a>

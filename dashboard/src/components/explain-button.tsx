@@ -50,5 +50,5 @@ export function Explainer({ id, children }: { id: string; children: React.ReactE
 }
 
 const Label = ({ children }: { children: React.ReactNode }) => (
-  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{children}</div>
+  <div className="text-label font-semibold uppercase tracking-wide text-muted-foreground">{children}</div>
 );

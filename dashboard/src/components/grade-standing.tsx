@@ -59,12 +59,12 @@ export function GradeStanding({ standing: s, onOpen, evidenceHref }: Props) {
             <div className="min-w-0">
               <Link href={evidenceHref(c.id)}><b>{c.label}</b></Link>
               {c.cappedBy && <> <ToneBadge tone="warn" title={`Held down by: ${c.cappedBy}`}>capped</ToneBadge></>}
-              <div className="text-xs text-muted-foreground">{c.weakest}</div>
+              <div className="text-fine text-muted-foreground">{c.weakest}</div>
             </div>
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs">
+      <p className="mt-3 text-fine">
         <OpenDetail
           address={s.detail}
           title="Every measure behind every grade"

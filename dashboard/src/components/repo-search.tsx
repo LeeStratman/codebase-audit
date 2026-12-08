@@ -43,7 +43,7 @@ export function RepoSearch({ repos, open, onOpenChange }: { repos: RepoMatch[]; 
             >
               <GradeBadge grade={r.grade} />
               <span className="flex-1 break-all">{r.name}</span>
-              <span className="text-xs text-muted-foreground">{r.tier}</span>
+              <span className="text-fine text-muted-foreground">{r.tier}</span>
             </CommandItem>
           ))}
         </CommandGroup>

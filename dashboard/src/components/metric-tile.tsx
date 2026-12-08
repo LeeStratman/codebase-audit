@@ -24,7 +24,7 @@ type Props = {
 export function MetricTile({ label, value, band = 'na', aside, meaning, explain, href, children }: Props) {
   const card = (
     <Card className={cn('h-full gap-0 px-3.5 py-3 shadow-none', href && 'transition-colors group-hover:border-foreground/30')}>
-      <div className="flex items-center text-[12.5px] text-muted-foreground">
+      <div className="flex items-center text-fine text-muted-foreground">
         {label}
         {explain && <ExplainButton id={explain} label={label} />}
       </div>
@@ -33,7 +33,7 @@ export function MetricTile({ label, value, band = 'na', aside, meaning, explain,
         {aside}
       </div>
       {children}
-      {meaning && <div className="mt-1 text-xs leading-snug text-muted-foreground">{meaning}</div>}
+      {meaning && <div className="mt-1 text-fine leading-snug text-muted-foreground">{meaning}</div>}
     </Card>
   );
   return href ? <a href={href} className="group block rounded-xl text-inherit">{card}</a> : card;

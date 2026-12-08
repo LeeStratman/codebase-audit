@@ -75,7 +75,7 @@ export function AppSidebar({ active, data, onSearch, routeKey }: {
         </SidebarGroup>
       </SidebarContent>
       {data && (
-        <SidebarFooter className="border-t px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+        <SidebarFooter className="border-t px-4 py-3 text-fine leading-relaxed text-muted-foreground">
           <div>{data.repos.length.toLocaleString()} repositories</div>
           <div>Last audit {audited || '—'}</div>
           {missing.length > 0 && (

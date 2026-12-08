@@ -35,7 +35,7 @@ export function FindingsList({ items, limit = Infinity, empty = 'Nothing here.' 
             <div className="min-w-0">
               <div className="font-semibold">
                 {f.href ? <a href={f.href} className="text-link underline-offset-4 hover:underline">{f.title}</a> : f.title}
-                {f.where && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{f.where}</span>}
+                {f.where && <span className="ml-1.5 text-fine font-normal text-muted-foreground">{f.where}</span>}
               </div>
               {f.body && <div className="mt-0.5 text-[13px]">{f.body}</div>}
             </div>

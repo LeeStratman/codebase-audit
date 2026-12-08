@@ -78,12 +78,12 @@ function Chart({ pts }: { pts: Point[] }) {
         {LETTERS.map((l, i) => (
           <g key={l}>
             <line x1={L} x2={W - R} y1={y(i)} y2={y(i)} className="stroke-grid-line" />
-            <text x={L - 8} y={y(i) + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{l}</text>
+            <text x={L - 8} y={y(i) + 4} textAnchor="end" className="fill-muted-foreground text-axis">{l}</text>
           </g>
         ))}
         <path d={path} fill="none" strokeWidth={2} className="stroke-series-1" />
         {drawn.map((q, i) => <circle key={i} cx={x(q)} cy={y(q.code!)} r={4} strokeWidth={2} className="fill-series-1 stroke-card" />)}
-        {labels.map((i) => <text key={i} x={xs[i]} y={H - 7} textAnchor="middle" className="fill-muted-foreground text-[10px]">{shortLabel(pts[i].date)}</text>)}
+        {labels.map((i) => <text key={i} x={xs[i]} y={H - 7} textAnchor="middle" className="fill-muted-foreground text-axis">{shortLabel(pts[i].date)}</text>)}
         {hover != null && <line x1={xs[hover]} x2={xs[hover]} y1={T} y2={H - B} className="stroke-muted-foreground opacity-50" />}
         {pts.map((_, i) => {
           const a = i ? (xs[i - 1] + xs[i]) / 2 : L - 10;
@@ -93,7 +93,7 @@ function Chart({ pts }: { pts: Point[] }) {
       </svg>
       {p && (
         <div
-          className="pointer-events-none absolute top-2 min-w-[150px] rounded-md border bg-popover px-2 py-1.5 text-xs text-popover-foreground shadow-md"
+          className="pointer-events-none absolute top-2 min-w-[150px] rounded-md border bg-popover px-2 py-1.5 text-fine text-popover-foreground shadow-md"
           style={{ left: `max(0px, min(calc(${(xs[hover!] / W) * 100}% + 10px), calc(100% - 170px)))` }}
         >
           <b>{p.date}</b> <span className="font-mono text-muted-foreground">{(p.s.sha || '').slice(0, 8)}</span>
@@ -108,14 +108,14 @@ function Chart({ pts }: { pts: Point[] }) {
   );
 }
 
-const th = 'h-8 px-2 text-center text-xs font-medium whitespace-nowrap text-muted-foreground';
+const th = 'h-8 px-2 text-center text-fine font-medium whitespace-nowrap text-muted-foreground';
 const td = 'px-2 py-1.5 text-center whitespace-nowrap tabular-nums';
 const tdText = 'px-2 py-1.5 text-left';
 
 function TrendTable({ head, base, pts, children }: { head: string; base: Point; pts: Point[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full text-[12.5px]">
+      <table className="w-full text-fine">
         <thead>
           <tr className="border-b">
             <th className={cn(th, 'text-left')}>{head}</th>
@@ -134,7 +134,7 @@ function TrendSection({ t }: { t: Target }) {
   if (pts.length < 2) {
     return (
       <Section title="Trend" wide>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-fine text-muted-foreground">
           {t.history_snapshots
             ? 'No commits on the audited branch in the last two years, so every quarter-end snapshot is the same code as today\'s audit. Nothing to compare yet.'
             : <>Only one audit of this repository so far. Run <code className="font-mono">bin/trend {t.target}</code> to audit how it stood at the end of each of the last eight quarters, then refresh.</>}
@@ -232,7 +232,7 @@ export function HistoryTab({ data }: { route: RepoRoute; data: Dataset }) {
       <Section id="sec-runs" title="Audit runs" wide>
         <SimpleTable
           headers={['Run', 'Code as of', 'Audited']}
-          rows={t.runs.slice().reverse().map((r) => [<span className="font-mono text-[12px]">{r.run}</span>, r.commit_date, r.audited_on])}
+          rows={t.runs.slice().reverse().map((r) => [<span className="font-mono text-[0.92em]">{r.run}</span>, r.commit_date, r.audited_on])}
         />
         <Note>Tools: {tools}</Note>
       </Section>

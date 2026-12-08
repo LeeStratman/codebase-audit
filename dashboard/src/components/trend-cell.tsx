@@ -35,7 +35,7 @@ export function TrendCell({ target }: { target: Target }) {
     const why = target.history_snapshots
       ? 'No commits in the snapshot window: every past quarter is the same code as today.'
       : 'Only one audit. Run bin/trend to add past quarters.';
-    return <span className="text-xs text-muted-foreground" title={why}>{target.history_snapshots ? 'unchanged' : '—'}</span>;
+    return <span className="text-fine text-muted-foreground" title={why}>{target.history_snapshots ? 'unchanged' : '—'}</span>;
   }
   const dir = direction(sm.delta);
   const tip = `Code grade ${gpaLetter(sm.base.code)} (${sm.base.code.toFixed(2)}) in ${monthLabel(sm.base.date)}, `
@@ -44,7 +44,7 @@ export function TrendCell({ target }: { target: Target }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap', dir.cls)} title={tip}>
       <Sparkline pts={sm.pts} />
-      <span className="min-w-9 text-xs tabular-nums">{dir.arrow} {sm.delta > 0 ? '+' : ''}{sm.delta.toFixed(1)}</span>
+      <span className="min-w-9 text-fine tabular-nums">{dir.arrow} {sm.delta > 0 ? '+' : ''}{sm.delta.toFixed(1)}</span>
     </span>
   );
 }

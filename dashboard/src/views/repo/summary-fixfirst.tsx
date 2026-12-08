@@ -24,7 +24,7 @@ function Formatted({ text }: { text: string }) {
   return (
     <>
       {text.split(/`([^`]+)`/).map((part, i) => (i % 2
-        ? <code key={i} className="rounded border bg-muted px-1 font-mono text-[12px] [overflow-wrap:anywhere]">{part}</code>
+        ? <code key={i} className="rounded border bg-muted px-1 font-mono text-[0.92em] [overflow-wrap:anywhere]">{part}</code>
         : part))}
     </>
   );
@@ -38,13 +38,13 @@ function Item({ it }: { it: FixItem }) {
         {p.tone
           ? <ToneBadge tone={p.tone} title={p.help}>{p.label}</ToneBadge>
           : <ToneBadge tone="na" title={p.help} className="border border-border bg-background">{p.label}</ToneBadge>}
-        <span className="text-[11px] tracking-wide text-muted-foreground uppercase">{it.area}</span>
+        <span className="text-label tracking-wide text-muted-foreground uppercase">{it.area}</span>
         <b>{it.title}</b>
-        <span className="ml-auto text-xs text-muted-foreground" title={EFFORT[it.effort]}>effort {it.effort}</span>
+        <span className="ml-auto text-fine text-muted-foreground" title={EFFORT[it.effort]}>effort {it.effort}</span>
       </div>
       <p className="mt-1.5 text-[13px] leading-normal text-muted-foreground">{it.why}</p>
       {it.where.length > 0 && (
-        <ul className="mt-1.5 list-disc pl-5 text-[12.5px] leading-relaxed">
+        <ul className="mt-1.5 list-disc pl-5 text-fine leading-relaxed">
           {it.where.map((w, i) => (
             <li key={i} className="[overflow-wrap:anywhere]">
               <Path file={w.path} line={w.line} link={!w.notFile} />
@@ -58,7 +58,7 @@ function Item({ it }: { it: FixItem }) {
         <b>First step:</b> <Formatted text={it.fix} />
         {it.link && <> <a href={it.link.href} className="text-link underline-offset-4 hover:underline">{it.link.text} →</a></>}
       </p>
-      {it.unchecked && <p className="mt-1 text-xs text-muted-foreground"><b>Not checked:</b> {it.unchecked}.</p>}
+      {it.unchecked && <p className="mt-1 text-fine text-muted-foreground"><b>Not checked:</b> {it.unchecked}.</p>}
     </li>
   );
 }
@@ -72,7 +72,7 @@ export function FixFirstSection({ s }: { s: Summary }) {
   if (!list.length) {
     return (
       <Section title="Fix these first" wide>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-fine text-muted-foreground">
           Nothing stands out: no security exposures, likely bugs or delivery gaps found.
           {hidden ? ` ${hidden} lower-priority items are hidden because the repository has had no commits in a year.` : ''}
         </p>

@@ -30,9 +30,9 @@ export function SummaryTiles({ rows, data }: { rows: RepoHealth[]; data: Dataset
         label="Average grade"
         value={avgLetter}
         band={avgLetter === '—' ? 'na' : BAND[avgLetter]}
-        aside={<span className="text-xs text-muted-foreground">GPA {avg == null ? '—' : avg.toFixed(2)}</span>}
+        aside={<span className="text-fine text-muted-foreground">GPA {avg == null ? '—' : avg.toFixed(2)}</span>}
       >
-        <div role="img" aria-label={dist.map(([g, n]) => `${n} ${g}`).join(', ')} className="mt-2 flex gap-0.5 overflow-hidden rounded text-[10.5px] font-semibold">
+        <div role="img" aria-label={dist.map(([g, n]) => `${n} ${g}`).join(', ')} className="mt-2 flex gap-0.5 overflow-hidden rounded text-fine font-semibold">
           {dist.map(([g, n]) => n > 0 && (
             <span key={g} style={{ flex: n }} title={`${n} graded ${g}`} className={cn(gradeVariants({ grade: g }), 'h-auto rounded-none py-px font-semibold whitespace-nowrap')}>
               {n > 1 ? `${g} ${n}` : g}

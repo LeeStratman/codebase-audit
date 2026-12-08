@@ -7,7 +7,7 @@ import type { Summary } from '@/lib/store';
 import type { CardBody } from '../parts';
 
 const Ext = ({ href, children, mono }: { href: string; children: React.ReactNode; mono?: boolean }) => (
-  <a href={href} target="_blank" rel="noopener" className={mono ? 'font-mono text-[12px] text-link underline-offset-4 hover:underline' : 'text-link underline-offset-4 hover:underline'}>{children}</a>
+  <a href={href} target="_blank" rel="noopener" className={mono ? 'font-mono text-[0.92em] text-link underline-offset-4 hover:underline' : 'text-link underline-offset-4 hover:underline'}>{children}</a>
 );
 
 // ---- accessibility crawl ---------------------------------------------------------
@@ -39,7 +39,7 @@ export const A11yCard: CardBody = ({ r }) => (
         headers={['Issue', 'Impact', 'Element', 'Seen', 'Pages']}
         rows={((r.top_issues || []) as Summary[]).map((i) => [
           <Rule x={i} />, <Impact v={i.impact} />,
-          <><Mono className="break-all">{i.selector}</Mono>{i.label && <div className="text-xs text-muted-foreground">{i.label}</div>}{i.html && <div className="font-mono text-xs break-all text-muted-foreground">{i.html}</div>}</>,
+          <><Mono className="break-all">{i.selector}</Mono>{i.label && <div className="text-[0.92em] text-muted-foreground">{i.label}</div>}{i.html && <div className="font-mono text-[0.92em] break-all text-muted-foreground">{i.html}</div>}</>,
           <><Muted>{i.state || 'keyboard walk'}</Muted><div><Ext href={i.example_page} mono>{short(i.example_page)}</Ext></div></>,
           num(i.pages),
         ])}

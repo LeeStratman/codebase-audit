@@ -178,7 +178,7 @@ function Tile({ n, r, depth, mode, selected, onOpen }: {
   const body = (
     <>
       {r.w > 46 && r.h > 16 && (
-        <span className={cn('pointer-events-none absolute top-px right-0.5 left-1 truncate text-[11px] leading-[15px]', n.dir && 'font-semibold')}>{label}</span>
+        <span className={cn('pointer-events-none absolute top-px right-0.5 left-1 truncate text-fine leading-[15px]', n.dir && 'font-semibold')}>{label}</span>
       )}
       {inner.map((c) => <Tile key={c.n.path} n={c.n} r={c} depth={1} mode={mode} selected={selected} onOpen={onOpen} />)}
     </>
@@ -261,14 +261,14 @@ export function OwnershipMap({ target, pr }: { target: string; pr: Summary }) {
         <MetricTile label="Files with credited code" value={num(s.files)} meaning={`${num(s.total)} lines credited to people`} />
       </Tiles>
       <div className="mt-3 mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">
+        <span className="font-mono text-[0.92em] [overflow-wrap:anywhere]">
           {crumbs.map((c, i) => (i < crumbs.length - 1 ? (
             <span key={i}>
               <button type="button" className="cursor-pointer text-link hover:underline" onClick={() => { setPath(path.slice(0, i)); setSelected(null); }}>{c}</button>{' / '}
             </span>
           ) : <b key={i}>{c}</b>))}
         </span>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <label className="flex items-center gap-2 text-fine text-muted-foreground">
           Colour by
           <Select value={mode} onValueChange={(v) => setMode(v as Mode)}>
             <SelectTrigger size="sm" aria-label="Colour by" className="w-56"><SelectValue /></SelectTrigger>
@@ -291,7 +291,7 @@ export function OwnershipMap({ target, pr }: { target: string; pr: Summary }) {
           ? rects.map((r) => <Tile key={r.n.path} n={r.n} r={r} depth={0} mode={mode} selected={selected} onOpen={open} />)
           : size2.w > 0 && <p className="p-3 text-sm text-muted-foreground">No code files.</p>}
       </div>
-      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-fine text-muted-foreground">
         {[...BANDS[mode].map((b) => [b.shade, b.label] as const), ['none', 'Imported or generated only'] as const].map(([shade, label]) => (
           <span key={label} className="inline-flex items-center"><i className={cn('mr-1.5 inline-block size-[11px] rounded-[2px] border', SHADE[shade])} />{label}</span>
         ))}
@@ -308,7 +308,7 @@ export function OwnershipMap({ target, pr }: { target: string; pr: Summary }) {
       {tip && (
         <div
           ref={tipRef}
-          className="pointer-events-none fixed z-10 max-w-[340px] rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+          className="pointer-events-none fixed z-10 max-w-[340px] rounded-lg border bg-popover px-2.5 py-1.5 text-fine text-popover-foreground shadow-md"
           style={{ left: tipLeft, top: tip.y + pad }}
         >
           <b className="mb-0.5 block font-mono [overflow-wrap:anywhere]">{tip.n.dir ? `${tip.n.path}/` : tip.n.path}</b>

@@ -2,13 +2,13 @@
 // repository practices, AI steering and docs, and size.
 import { Fragment } from 'react';
 
-import { Fold, H3, Mono, Muted, Note, Tiles, Tip, ToneBadge, num, pct } from '@/components/kit';
+import { Fold, H3, Mono, Muted, Note, Tiles, Tip, ToneBadge, num, pct, plural } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { Badge } from '@/components/ui/badge';
 import type { Summary } from '@/lib/store';
 
-import { type CardBody, Path, Stat, Stats, kv } from '../parts';
+import { type CardBody, Path, Stat, Stats, kv, isNum } from '../parts';
 
 const yesNo = (v: boolean | null | undefined) => (v == null ? '—' : v ? 'yes' : 'no');
 const highBand = (good: number, warn: number) => (v: number): Band => (v >= good ? 'good' : v >= warn ? 'warn' : 'bad');
@@ -147,4 +147,17 @@ export const SizeCard: CardBody = ({ r }) => {
       ) : null}
     </>
   );
+};
+
+// ---- results: the answer each card leads with --------------------------------
+
+PhpcsCard.result = ({ r }) => {
+  if (!isNum(r.errors) || !isNum(r.warnings)) return null;
+  if (r.errors === 0 && r.warnings === 0) return { sentence: 'No coding-standard errors or warnings', tone: 'good', allClear: true };
+  const nonFormatting = isNum(r.non_formatting_errors) ? ` (${num(r.non_formatting_errors)} not formatting)` : '';
+  return {
+    sentence: `${num(r.errors)} ${plural(r.errors, 'error')}${nonFormatting}, ${num(r.warnings)} ${plural(r.warnings, 'warning')}`,
+    tone: 'warn',
+    allClear: false,
+  };
 };

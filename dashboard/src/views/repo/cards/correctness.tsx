@@ -1,10 +1,10 @@
 // Correctness step cards: PHPStan, ESLint and the TypeScript type check.
-import { H3, Mono, Note, Tiles, num } from '@/components/kit';
+import { H3, Mono, Note, Tiles, num, plural } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import type { Summary } from '@/lib/store';
 
-import { type CardBody, Path } from '../parts';
+import { type CardBody, Path, isNum } from '../parts';
 
 export const PhpstanCard: CardBody = ({ r }) => {
   const levels = Object.entries((r.by_level || {}) as Record<string, Summary>).map(([lvl, v]) => [
@@ -49,7 +49,6 @@ export const TypecheckCard: CardBody = ({ r }) => (
       <MetricTile label="Per 1,000 lines" value={r.per_kloc == null ? '—' : num(r.per_kloc, 1)} meaning="TypeScript" />
       <MetricTile label="Unresolved" value={num(r.unresolved)} band={r.unresolved ? 'warn' : 'na'} meaning="missing modules or types; not graded" />
     </Tiles>
-    <Note className="mt-0">{r.tool}{r.node_modules_linked ? '' : '. No node_modules in the checkout, so imported packages’ types were missing'}.</Note>
     {(r.config_errors || []).length > 0 && (
       <Note>tsconfig: {(r.config_errors as string[]).map((e, i) => <span key={i}>{i > 0 && <br />}{e}</span>)}</Note>
     )}
@@ -59,3 +58,31 @@ export const TypecheckCard: CardBody = ({ r }) => (
     )}
   </>
 );
+
+// ---- results: the answer each card leads with --------------------------------
+
+JsLintCard.result = ({ r }) => {
+  if (!isNum(r.findings)) return null;
+  const unparsed = isNum(r.files_not_parsed) ? r.files_not_parsed : 0;
+  const security = isNum(r.security_findings) ? r.security_findings : 0;
+  if (r.findings === 0 && !unparsed) return { sentence: 'No lint findings', tone: 'good', allClear: true };
+  if (r.findings === 0) return { sentence: `No lint findings, but ${num(unparsed)} ${plural(unparsed, 'file')} could not be parsed`, tone: 'warn', allClear: false };
+  return {
+    sentence: `${num(r.findings)} lint ${plural(r.findings, 'finding')}${security ? `, ${num(security)} security` : ''}`,
+    tone: security ? 'bad' : 'warn',
+    allClear: false,
+  };
+};
+
+TypecheckCard.result = ({ r }) => {
+  if (!isNum(r.errors)) return null;
+  const configErrors = Array.isArray(r.config_errors) ? r.config_errors.length : 0;
+  const caveat = r.node_modules_linked ? [] : ['No node_modules in the checkout, so imported packages’ types were missing.'];
+  if (r.errors === 0 && !configErrors) return { sentence: 'No type errors', tone: 'good', allClear: true };
+  return {
+    sentence: configErrors && !r.errors ? 'The tsconfig has errors' : `${num(r.errors)} type ${plural(r.errors, 'error')}`,
+    tone: 'bad',
+    allClear: false,
+    explanations: caveat,
+  };
+};

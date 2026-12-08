@@ -27,7 +27,7 @@ export function Section({ title, aside, wide, id, className, children }: {
     <Card id={id} className={cn('min-w-0 gap-0 px-5 py-4 shadow-none', wide && 'lg:col-span-2', className)}>
       <h2 className="mb-2.5 text-base font-semibold">
         {title}
-        {aside && <span className="ml-2 text-xs font-normal text-muted-foreground">{aside}</span>}
+        {aside && <span className="ml-2 text-fine font-normal text-muted-foreground">{aside}</span>}
       </h2>
       {children}
     </Card>
@@ -39,15 +39,15 @@ export const Tiles = ({ children, className }: { children: React.ReactNode; clas
 );
 
 export const Note = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-  <p className={cn('mt-2 max-w-[110ch] text-xs leading-relaxed text-muted-foreground', className)}>{children}</p>
+  <p className={cn('mt-2 max-w-[110ch] text-fine text-muted-foreground', className)}>{children}</p>
 );
-export const Lead = ({ children }: { children: React.ReactNode }) => <p className="mb-3 max-w-[85ch] text-[13px] leading-relaxed">{children}</p>;
+export const Lead = ({ children }: { children: React.ReactNode }) => <p className="mb-3 max-w-[85ch] text-body leading-relaxed">{children}</p>;
 export const Muted = ({ children }: { children: React.ReactNode }) => <span className="text-muted-foreground">{children}</span>;
-export const Mono = ({ children, className }: { children: React.ReactNode; className?: string }) => <span className={cn('font-mono text-[12px]', className)}>{children}</span>;
-export const H3 = ({ children }: { children: React.ReactNode }) => <h3 className="mt-3 mb-1.5 text-[13px] font-semibold">{children}</h3>;
+export const Mono = ({ children, className }: { children: React.ReactNode; className?: string }) => <span className={cn('font-mono text-[0.92em]', className)}>{children}</span>;
+export const H3 = ({ children }: { children: React.ReactNode }) => <h3 className="mt-4 mb-2 text-heading font-semibold">{children}</h3>;
 
 export const Callout = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-  <p className={cn('mb-5 rounded-lg border border-l-[3px] border-l-link bg-card px-3.5 py-2.5 text-sm text-muted-foreground', className)}>{children}</p>
+  <p className={cn('mb-5 rounded-lg border border-l-[3px] border-l-link bg-card px-3.5 py-2.5 text-body text-muted-foreground', className)}>{children}</p>
 );
 
 export const Link = ({ href, children }: { href: string; children: React.ReactNode }) => (
@@ -57,6 +57,8 @@ export const Link = ({ href, children }: { href: string; children: React.ReactNo
 // ---- badges and tooltips ---------------------------------------------------------
 
 export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'na';
+/** The tones a card's answer can have. */
+export type ResultTone = Extract<Tone, 'good' | 'warn' | 'bad'>;
 const TONE: Record<Tone, string> = {
   good: 'bg-good-bg text-good',
   warn: 'bg-warn-bg text-warn',
@@ -67,6 +69,19 @@ const TONE: Record<Tone, string> = {
 
 export function ToneBadge({ tone, title, className, children }: { tone: Tone; title?: string; className?: string; children: React.ReactNode }) {
   return <Badge title={title} className={cn('font-semibold tabular-nums', TONE[tone], className)}>{children}</Badge>;
+}
+
+const RESULT_TEXT: Record<ResultTone, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad' };
+const RESULT_DOT: Record<ResultTone, string> = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad' };
+
+/** The card's answer, directly under its title, coloured by tone. */
+export function ResultLine({ tone, children }: { tone: ResultTone; children: React.ReactNode }) {
+  return (
+    <p className={cn('mb-2 flex items-baseline gap-2 text-body font-semibold', RESULT_TEXT[tone])}>
+      <i className={cn('inline-block size-2 shrink-0 -translate-y-px rounded-full', RESULT_DOT[tone])} aria-hidden="true" />
+      {children}
+    </p>
+  );
 }
 
 /** A styled tooltip: a bold title over a body whose line breaks are kept. */
@@ -83,7 +98,7 @@ export function Tip({ title, body, children }: { title: string; body: string; ch
 export function Fold({ label = 'Table view', children }: { label?: React.ReactNode; children: React.ReactNode }) {
   return (
     <Collapsible className="group/fold mt-2">
-      <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+      <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-1 text-label text-muted-foreground hover:text-foreground">
         <ChevronRight className="size-3.5 transition-transform group-data-[state=open]/fold:rotate-90" aria-hidden="true" />
         {label}
       </CollapsibleTrigger>
@@ -106,7 +121,7 @@ export function Swatch({ kind }: { kind: SwatchKind }) {
 
 export function Legend({ items, className }: { items: [SwatchKind, React.ReactNode][]; className?: string }) {
   return (
-    <div className={cn('mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground', className)}>
+    <div className={cn('mb-2 flex flex-wrap gap-x-4 gap-y-1 text-label text-muted-foreground', className)}>
       {items.map(([k, label], i) => <span key={i} className="inline-flex items-center"><Swatch kind={k} />{label}</span>)}
     </div>
   );

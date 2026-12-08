@@ -130,7 +130,7 @@ function ContributorCard({ pr, data }: { pr: Summary; data: Dataset }) {
   ]);
   return (
     <Section title="Contributor report card, this repository" wide>
-      <div className="mb-2 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-muted-foreground">
+      <div className="mb-2 flex flex-wrap gap-x-3.5 gap-y-1 text-fine text-muted-foreground">
         <span><ToneBadge tone="good">value</ToneBadge> better than most</span>
         <span><ToneBadge tone="na">value</ToneBadge> within the middle half</span>
         <span><ToneBadge tone="warn">value</ToneBadge> room to grow</span>

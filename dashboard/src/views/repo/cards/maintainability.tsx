@@ -38,7 +38,7 @@ export const DuplicationCard: CardBody = ({ r }) => (
       <Stat label="Lizard rate, boilerplate included">{pct(r.duplicate_rate_pct)}</Stat>
     </Stats>
     <H3>Largest duplicated blocks</H3>
-    <p className="mb-2 max-w-[85ch] text-xs text-muted-foreground">
+    <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">
       Imports, file headers, declarations and registrations (add_action, register_rest_route, registerBlockType and
       their option arrays) repeat by design and are left out; a block needs 3+ lines that do work.
     </p>
@@ -94,8 +94,8 @@ function Smell({ title, aside, why, children, shown, count }: {
 }) {
   return (
     <div className="mt-4">
-      <H3>{title} <span className="text-xs font-normal text-muted-foreground">{aside}</span></H3>
-      <p className="mb-2 max-w-[85ch] text-xs text-muted-foreground">{why}</p>
+      <H3>{title} <span className="text-fine font-normal text-muted-foreground">{aside}</span></H3>
+      <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">{why}</p>
       {children}
       {count > shown && <Note>Showing {num(shown)} of {num(count)}.</Note>}
     </div>
@@ -129,7 +129,7 @@ export const SmellsCard: CardBody = ({ r }) => {
         {SMELLS.map((k) => (
           <Tip key={k.id} title={k.label} body={`${th[k.id] ? `Counted: ${th[k.id]}.` : ''}\n\n${k.why}`}>
             <div tabIndex={0} className="cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-              <dt className="text-[11.5px] text-muted-foreground">{k.label}</dt>
+              <dt className="text-label text-muted-foreground">{k.label}</dt>
               <dd className="font-semibold tabular-nums">{num(c[k.id])}</dd>
             </div>
           </Tip>
@@ -397,7 +397,7 @@ export const MmiCard: CardBody = ({ r }) => {
       </Tiles>
       {MMI_CATEGORIES.map(([id, label, w]) => (
         <Fragment key={id}>
-          <H3>{label} <span className="text-xs font-normal text-muted-foreground">{w}</span></H3>
+          <H3>{label} <span className="text-fine font-normal text-muted-foreground">{w}</span></H3>
           <SimpleTable
             headers={['', 'Criterion', 'Value', 'Score', 'From', 'Why']}
             rows={(r.criteria || []).filter((c: Summary) => c.id.startsWith(MMI_PREFIX[id])).map((c: Summary) => [

@@ -20,7 +20,7 @@ const niceMax = (v: number) => {
   return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= v)!;
 };
 const fmtTick = (v: number) => num(v, v < 10 && v % 1 ? 1 : 0);
-const AXIS = 'fill-muted-foreground text-[10px]';
+const AXIS = 'fill-muted-foreground text-axis';
 
 function HorizontalBars({ spec }: { spec: ChartSpec }) {
   const pts = spec.series[0].points;
@@ -35,9 +35,9 @@ function HorizontalBars({ spec }: { spec: ChartSpec }) {
         return (
           <g key={p.x}>
             <title>{`${p.x}: ${num(p.y)}${spec.unit ? ` ${spec.unit}` : ''}`}</title>
-            <text x={L - 8} y={y + rowH / 2 + 4} textAnchor="end" className="fill-foreground text-[12px]">{p.x}</text>
+            <text x={L - 8} y={y + rowH / 2 + 4} textAnchor="end" className="fill-foreground text-axis">{p.x}</text>
             <rect x={L} y={y + 6} width={Math.max(0, x(p.y || 0) - L)} height={rowH - 12} rx={3} style={{ fill: CAT(0) }} />
-            <text x={x(p.y || 0) + 6} y={y + rowH / 2 + 4} className="fill-muted-foreground text-[11px] tabular-nums">{num(p.y)}</text>
+            <text x={x(p.y || 0) + 6} y={y + rowH / 2 + 4} className="fill-muted-foreground text-axis tabular-nums">{num(p.y)}</text>
           </g>
         );
       })}
@@ -47,7 +47,7 @@ function HorizontalBars({ spec }: { spec: ChartSpec }) {
 
 function ChartSvg({ spec }: { spec: ChartSpec }) {
   const xs = [...new Set(spec.series.flatMap((s) => s.points.map((p) => String(p.x))))];
-  if (!xs.length) return <p className="text-xs text-muted-foreground">No data yet.</p>;
+  if (!xs.length) return <p className="text-fine text-muted-foreground">No data yet.</p>;
   if (spec.kind === 'bar' && spec.series.length === 1 && xs.some((x) => x.length > 8)) return <HorizontalBars spec={spec} />;
   const val = (s: ChartSpec['series'][number], x: string) => s.points.find((p) => String(p.x) === x)?.y ?? null;
   const W = 560, H = 210, L = 40, R = 10, T = 10, B = 28;
@@ -121,7 +121,7 @@ export function ChartTableCard({ title, explanation, chart, table }: {
 }
 
 export const Explain = ({ children }: { children: React.ReactNode }) => (
-  <p className="mb-2 max-w-[70ch] text-[12.5px] leading-normal">{children}</p>
+  <p className="mb-2 max-w-[70ch] text-fine leading-normal">{children}</p>
 );
 
 // ---- quarterly lines over the team's middle half ------------------------------
@@ -214,7 +214,7 @@ export function QuarterChart({ title, quarters: qs, series, band, digits = 1, la
             </g>
           );
         })}
-        {ends.map((e) => <text key={e.name} x={W - R + 8} y={e.y + 4} className="fill-foreground text-[11px]">{e.name}</text>)}
+        {ends.map((e) => <text key={e.name} x={W - R + 8} y={e.y + 4} className="fill-foreground text-axis">{e.name}</text>)}
         {qs.map((q, i) => ((qs.length - 1 - i) % Math.ceil(qs.length / 6) === 0
           ? <text key={q} x={x(i)} y={H - 8} textAnchor="middle" className={AXIS}>{q}</text> : null))}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} className="stroke-muted-foreground opacity-50" />}
@@ -224,7 +224,7 @@ export function QuarterChart({ title, quarters: qs, series, band, digits = 1, la
       </svg>
       {hover != null && (
         <div
-          className="pointer-events-none absolute top-2 min-w-[130px] rounded-md border bg-popover px-2 py-1.5 text-xs text-popover-foreground shadow-md"
+          className="pointer-events-none absolute top-2 min-w-[130px] rounded-md border bg-popover px-2 py-1.5 text-fine text-popover-foreground shadow-md"
           style={{ left: `min(calc(${(x(hover) / W) * 100}% + 10px), calc(100% - 170px))` }}
         >
           <b>{qs[hover]}</b>
@@ -249,7 +249,7 @@ export function BandChart({ title, series, band, who, digits = 1, note }: {
   const values = new Map(series.map((d) => [d.quarter, d.value]));
   const bmap = new Map(band.map((d) => [d.quarter, d]));
   const any = qs.some((q) => values.get(q) != null || bmap.get(q)?.p75 != null);
-  if (!qs.length || !any) return <Section title={title}><p className="text-xs text-muted-foreground">Not enough data yet.</p></Section>;
+  if (!qs.length || !any) return <Section title={title}><p className="text-fine text-muted-foreground">Not enough data yet.</p></Section>;
   const rows = qs.slice().reverse().map((q) => {
     const b = bmap.get(q);
     return [q, num(values.get(q) ?? null, digits), b ? num(b.median, digits) : '—', b ? `${num(b.p25, digits)}–${num(b.p75, digits)}` : '—'];
@@ -273,7 +273,7 @@ export function Strip({ label, value, band, who, hint }: {
     return (
       <div>
         <div className="mb-1.5 text-[13px]">{label}</div>
-        <div className="text-xs text-muted-foreground">Not enough code to rate.</div>
+        <div className="text-fine text-muted-foreground">Not enough code to rate.</div>
       </div>
     );
   }
@@ -287,7 +287,7 @@ export function Strip({ label, value, band, who, hint }: {
       <div tabIndex={0} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
         <div className="mb-1.5 text-[13px]">
           {label} <b className="tabular-nums">{num(value, 2)}</b>
-          {band && <span className="ml-1 text-xs text-muted-foreground">team median {num(band.median, 2)}</span>}
+          {band && <span className="ml-1 text-fine text-muted-foreground">team median {num(band.median, 2)}</span>}
         </div>
         <div className="relative h-3.5 rounded-full bg-grid-line">
           {band && (
@@ -298,7 +298,7 @@ export function Strip({ label, value, band, who, hint }: {
           )}
           <span className="absolute top-1/2 -mt-1.5 -ml-1.5 size-3 rounded-full border-2 border-card bg-series-1" style={{ left: x(value) }} />
         </div>
-        {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
+        {hint && <div className="mt-1 text-fine text-muted-foreground">{hint}</div>}
       </div>
     </Tip>
   );

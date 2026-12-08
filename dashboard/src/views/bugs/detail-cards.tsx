@@ -7,8 +7,8 @@ import type { Dataset, Summary } from '@/lib/store';
 import { DETECTORS, share } from './model';
 
 const n = (v: number | null | undefined, digits?: number) => (v == null ? '–' : v.toLocaleString(undefined, digits != null ? { maximumFractionDigits: digits } : {}));
-const Note = ({ children }: { children: React.ReactNode }) => <p className="mt-2 text-xs text-muted-foreground">{children}</p>;
-const H3 = ({ children }: { children: React.ReactNode }) => <h3 className="mt-4 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{children}</h3>;
+const Note = ({ children }: { children: React.ReactNode }) => <p className="mt-2 text-fine text-muted-foreground">{children}</p>;
+const H3 = ({ children }: { children: React.ReactNode }) => <h3 className="mt-4 mb-2 text-label font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{children}</h3>;
 
 export function ByRepoCard({ data, onPick }: { data: Dataset; onPick: (repo: string) => void }) {
   const ts = [...(data.bugrisk?.targets || [])].sort((x, y) => ((y.leads.high || 0) * 1000 + (y.leads.medium || 0)) - ((x.leads.high || 0) * 1000 + (x.leads.medium || 0)));
@@ -81,7 +81,7 @@ export function ReliabilityCard({ data }: { data: Dataset }) {
           <H3>Does the file-risk ranking predict fixes?</H3>
           {b ? (
             <>
-              <p className="mb-2 text-xs text-muted-foreground">{verdict(b)}</p>
+              <p className="mb-2 text-fine text-muted-foreground">{verdict(b)}</p>
               <SimpleTable
                 headers={['Ranking', 'AUC', 'Top 10% hold', 'Top 20% hold']}
                 rows={[['Risk model', 'model'], ['Past fixes only', 'past_fixes_only'], ['Churn only', 'churn_only'], ['Size only', 'size_only']]

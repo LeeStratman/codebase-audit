@@ -64,7 +64,7 @@ export function CodeTab({ route }: { route: RepoRoute }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
       <nav aria-label="On this page" className="flex flex-wrap gap-1.5 text-[13px] lg:sticky lg:top-5 lg:flex-col lg:gap-px">
-        <div className="hidden pl-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase lg:mb-1 lg:block">On this page</div>
+        <div className="hidden pl-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase lg:mb-1 lg:block">On this page</div>
         {CODE_GROUPS.map((g) => (
           <button
             key={g.id}
@@ -90,7 +90,7 @@ export function CodeTab({ route }: { route: RepoRoute }) {
                 {c && <GradeBadge grade={c.pts == null ? null : c.letter} label={label} explain={c.id} />}
                 <div>
                   <h2 className="text-[17px] font-semibold">{label}</h2>
-                  <p className="text-xs text-muted-foreground">{g.what || c?.what}</p>
+                  <p className="text-fine text-muted-foreground">{g.what || c?.what}</p>
                 </div>
               </div>
               <StepCards s={s} steps={g.steps} />

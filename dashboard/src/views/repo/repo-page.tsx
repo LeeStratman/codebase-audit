@@ -75,14 +75,14 @@ export function RepoPage({ route, data }: { route: RepoRoute; data: Dataset }) {
           <div className="min-w-0">
             <h1 tabIndex={-1} className="text-2xl font-semibold tracking-tight break-words outline-none">{repo.name}</h1>
             <p className="mt-0.5 text-sm [overflow-wrap:anywhere] text-muted-foreground">
-              <span className="mr-1 inline-block rounded-full border px-2 text-[11.5px] font-semibold">{repo.tier}</span>{' '}
-              <span className="font-mono text-[12.5px]">{s.ref}</span> at <span className="font-mono text-[12.5px]">{(s.sha || '').slice(0, 8)}</span>
+              <span className="mr-1 inline-block rounded-full border px-2 text-fine font-semibold">{repo.tier}</span>{' '}
+              <span className="font-mono text-[0.92em]">{s.ref}</span> at <span className="font-mono text-[0.92em]">{(s.sha || '').slice(0, 8)}</span>
               {' '}· code as of {s.commit_date} · audited {s.audited_on}
             </p>
           </div>
         </div>
         {(s.paths || []).length > 0 && (
-          <p className="mt-1.5 text-xs [overflow-wrap:anywhere] text-muted-foreground">
+          <p className="mt-1.5 text-fine [overflow-wrap:anywhere] text-muted-foreground">
             Paths audited: <span className="font-mono">{s.paths.join(', ')}</span>
           </p>
         )}

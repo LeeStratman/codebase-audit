@@ -157,7 +157,7 @@ export function ReportCard({ p }: { p: Summary }) {
   });
   const list = (xs: string[], empty: string) => (xs.length
     ? <ul className="list-disc space-y-0.5 pl-5 text-[13px]">{xs.map((x) => <li key={x}>{x}</li>)}</ul>
-    : <p className="text-xs text-muted-foreground">{empty}</p>);
+    : <p className="text-fine text-muted-foreground">{empty}</p>);
   return (
     <Section title="Report card" wide>
       <div className="mb-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -302,7 +302,7 @@ function ContributionBody({ c }: { c: Summary }) {
             />
           </>
         )}
-        {!followups && !rules && <p className="text-xs text-muted-foreground">No follow-up work by others and no findings added.</p>}
+        {!followups && !rules && <p className="text-fine text-muted-foreground">No follow-up work by others and no findings added.</p>}
       </div>
     </div>
   );
@@ -314,7 +314,7 @@ function ContributionRow({ c }: { c: Summary }) {
       <CollapsibleTrigger className="flex w-full cursor-pointer items-start gap-2 py-2.5 text-left text-[13px]">
         <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/c:rotate-90" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <Muted>{c.date}</Muted> <b>{c.repo}</b> <span className={cn(c.kind === 'branch' && 'font-mono text-[12px] break-all')}>{c.label}</span>{' '}
+          <Muted>{c.date}</Muted> <b>{c.repo}</b> <span className={cn(c.kind === 'branch' && 'font-mono text-[0.92em] break-all')}>{c.label}</span>{' '}
           <Muted>· {num(c.code_added)} code lines</Muted>
           {c.flags.length > 0 && (
             <span className="mt-1 flex flex-wrap gap-1">
@@ -350,7 +350,7 @@ export function Contributions({ p }: { p: Summary }) {
       </Tiles>
       <ToggleGroup type="single" spacing={2} aria-label="Filter contributions" className="mb-2 flex-wrap" value={f} onValueChange={(v) => v && setF(v)}>
         {FILTERS.map(([id, label]) => (
-          <ToggleGroupItem key={id} value={id} size="sm" className={chip}>{label}<span className="ml-1 text-xs opacity-70">{num(counts[id])}</span></ToggleGroupItem>
+          <ToggleGroupItem key={id} value={id} size="sm" className={chip}>{label}<span className="ml-1 font-semibold tabular-nums">{num(counts[id])}</span></ToggleGroupItem>
         ))}
       </ToggleGroup>
       <div>{shown.map((c, i) => <ContributionRow key={`${c.date}-${c.repo}-${c.label}-${i}`} c={c} />)}</div>

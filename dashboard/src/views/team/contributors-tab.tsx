@@ -100,7 +100,7 @@ export function ContributorsTab({ contrib }: { contrib: Contributors }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-xs text-muted-foreground">No active contributors.</p>}
+          ) : <p className="text-fine text-muted-foreground">No active contributors.</p>}
           {without && <Note>No profile (team figures only): {without}. Override in data/people.json.</Note>}
           <Note>Or see every current contributor <Link href={format({ view: 'team', tab: 'compare' })}>side by side</Link>.</Note>
         </Section>
@@ -129,7 +129,7 @@ export function ContributorsTab({ contrib }: { contrib: Contributors }) {
         <TeamQualityCard t={t} />
         <CodeCard cc={t.code_contribution} />
         <Section title="How these are measured" wide>
-          <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted-foreground">
+          <ul className="list-disc space-y-1 pl-5 text-fine leading-relaxed text-muted-foreground">
             {(contrib.notes as string[]).map((n, i) => <li key={i}>{n}</li>)}
           </ul>
         </Section>

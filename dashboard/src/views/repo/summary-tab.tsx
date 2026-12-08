@@ -41,7 +41,7 @@ function Delta({ id, value, previous }: { id: string; value: number | null | und
   const up = value > previous;
   const dir = betterDir(id);
   const tone = dir == null ? '' : (dir === 'high') === up ? 'text-good' : 'text-bad';
-  return <span className={cn('text-xs font-semibold tabular-nums', tone || 'text-muted-foreground')} title="Since the previous audit">{up ? '▲' : '▼'} {metricFmt(id)(Math.abs(value - previous))}</span>;
+  return <span className={cn('text-fine font-semibold tabular-nums', tone || 'text-muted-foreground')} title="Since the previous audit">{up ? '▲' : '▼'} {metricFmt(id)(Math.abs(value - previous))}</span>;
 }
 
 function Spark({ series }: { series: (number | null)[] }) {
@@ -120,7 +120,7 @@ export function SummaryTab({ route, data }: { route: RepoRoute; data: Dataset })
             {metricTile('secrets', 'Secrets in current code', 'each one should be rotated')}
             {metricTile('sloc', 'Production lines of code', 'size, for context')}
           </div>
-          <p className="text-xs"><Link href={format({ view: 'repo', repo: repo.name, tab: 'history' })}>Full history →</Link></p>
+          <p className="text-fine"><Link href={format({ view: 'repo', repo: repo.name, tab: 'history' })}>Full history →</Link></p>
         </div>
       </div>
       <Grid>

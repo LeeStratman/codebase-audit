@@ -14,7 +14,7 @@ import { type CardBody, Path } from './parts';
 
 const GROUPS: [string, string, Tone][] = [['fix_soon', 'Fix soon', 'bad'], ['worth_improving', 'Worth improving', 'warn'], ['minor', 'Minor', 'info']];
 const Label = ({ children }: { children: React.ReactNode }) => (
-  <span className="mr-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{children}</span>
+  <span className="mr-1 text-label font-semibold tracking-wide text-muted-foreground uppercase">{children}</span>
 );
 
 function Finding({ f, open }: { f: Summary; open: boolean }) {
@@ -25,7 +25,7 @@ function Finding({ f, open }: { f: Summary; open: boolean }) {
         <ChevronRight className="mt-1 size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/nv:rotate-90" aria-hidden="true" />
         <strong>{f.title}</strong>
       </CollapsibleTrigger>
-      <div className="ml-5 text-xs text-muted-foreground"><Path file={f.file} line={lines} /> · {f.principle}</div>
+      <div className="ml-5 text-fine text-muted-foreground"><Path file={f.file} line={lines} /> · {f.principle}</div>
       <CollapsibleContent className="ml-5 max-w-[80ch] space-y-1.5 pt-1.5 leading-normal">
         <p>{f.problem}</p>
         <p><Label>Why it matters</Label> {f.why_it_matters}</p>
@@ -57,7 +57,7 @@ export const NarrativeCard: CardBody = ({ r }) => {
           <ul className="max-w-[80ch] list-disc pl-5 leading-normal">{(r.strengths as string[]).map((x, i) => <li key={i}>{x}</li>)}</ul>
         </>
       )}
-      {groups.length ? groups : <p className="text-xs text-muted-foreground">No findings.</p>}
+      {groups.length ? groups : <p className="text-fine text-muted-foreground">No findings.</p>}
       <Fold label={`Reviewed ${num(reviewed.length)} files the other steps flagged most${leftOut ? `; ${num(leftOut)} left out as too large` : ''}${dropped ? `; ${num(dropped)} findings dropped` : ''}`}>
         <SimpleTable headers={['File', 'Lines', 'Flagged by']} rows={reviewed.map((p) => [<Path file={p.file} />, num(p.lines), (p.signals || []).join(', ')])} text={[2]} />
       </Fold>

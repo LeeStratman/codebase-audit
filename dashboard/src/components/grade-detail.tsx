@@ -31,7 +31,7 @@ function Row({ r }: { r: MeasureRow }) {
       </td>
       <td className="px-1 py-1 text-right whitespace-nowrap tabular-nums">
         {r.value}
-        {r.note && <div className="text-[11px] font-normal whitespace-normal text-muted-foreground">{r.note}</div>}
+        {r.note && <div className="text-fine font-normal whitespace-normal text-muted-foreground">{r.note}</div>}
       </td>
       <td className="px-1 py-1 text-right">{r.letter == null ? <Muted>n/a</Muted> : <GradeBadge grade={r.letter} size="sm" label={r.label} />}</td>
       <td className="px-1 py-1 text-right whitespace-nowrap text-muted-foreground">A: {r.target}</td>
@@ -44,11 +44,11 @@ function Category({ c, highlight }: { c: CategoryDetail; highlight: boolean }) {
     <div className={cn('min-w-0 rounded-lg border px-3 py-2.5', highlight && 'border-foreground/40 bg-muted/40')}>
       <div className="mb-1.5 flex items-start gap-2.5">
         <GradeBadge grade={c.letter} label={c.label} />
-        <div><b>{c.label}</b><div className="text-xs text-muted-foreground">{c.what}</div></div>
+        <div><b>{c.label}</b><div className="text-fine text-muted-foreground">{c.what}</div></div>
       </div>
       {c.rows.length
-        ? <table className="w-full text-[12.5px]"><tbody>{c.rows.map((r, i) => <Row key={i} r={r} />)}</tbody></table>
-        : <p className="text-xs text-muted-foreground">{c.notGraded || 'Not measured in this audit.'}</p>}
+        ? <table className="w-full text-fine"><tbody>{c.rows.map((r, i) => <Row key={i} r={r} />)}</tbody></table>
+        : <p className="text-fine text-muted-foreground">{c.notGraded || 'Not measured in this audit.'}</p>}
     </div>
   );
 }

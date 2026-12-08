@@ -17,7 +17,7 @@ function ShippedIn({ r }: { r: Summary | null | undefined }) {
 }
 
 function Epics({ features }: { features: Summary[] }) {
-  if (!features.length) return <p className="text-xs text-muted-foreground">No completed Jira issues linked to this person’s commits.</p>;
+  if (!features.length) return <p className="text-fine text-muted-foreground">No completed Jira issues linked to this person’s commits.</p>;
   return (
     <div className="divide-y">
       {features.map((g, k) => (

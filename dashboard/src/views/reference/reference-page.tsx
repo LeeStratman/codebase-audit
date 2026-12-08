@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 
 export type ReferenceRoute = Extract<Route, { view: 'reference' }>;
 
-const C = ({ children }: { children: React.ReactNode }) => <code className="font-mono text-[12px]">{children}</code>;
+const C = ({ children }: { children: React.ReactNode }) => <code className="font-mono text-[0.92em]">{children}</code>;
 
 type StepDoc = { step: string; tool: string | null; extra?: string; what: string };
 const STEPS: StepDoc[] = [
@@ -118,11 +118,11 @@ function StepsTable({ versions }: { versions: Record<string, string> }) {
 function GradesTable() {
   return (
     <div className="rounded-lg border">
-      <Table className="text-[12.5px]">
+      <Table className="text-fine">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             {['Category', 'Measure', 'A', 'B', 'C', 'D'].map((h, i) => (
-              <TableHead key={h} className={cn('h-8 text-xs text-muted-foreground', i < 2 ? 'text-left' : 'text-right')}>{h}</TableHead>
+              <TableHead key={h} className={cn('h-8 text-label text-muted-foreground', i < 2 ? 'text-left' : 'text-right')}>{h}</TableHead>
             ))}
           </TableRow>
         </TableHeader>

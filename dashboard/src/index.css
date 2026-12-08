@@ -98,6 +98,24 @@
   --cat-4: #c98500;
 }
 
+/* Text roles: every piece of text picks one of these instead of its own size.
+   Nothing is faded with opacity; muted-foreground is the only quieter colour.
+   heading: card section headings · body: table cells and prose · label: stat
+   labels, table headers, legends · fine: notes, empty messages, captions ·
+   axis: chart axes and value labels, the only text below 13px. */
+@theme {
+  --text-heading: 14px;
+  --text-heading--line-height: 1.4;
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-label: 13px;
+  --text-label--line-height: 1.4;
+  --text-fine: 13px;
+  --text-fine--line-height: 1.5;
+  --text-axis: 12px;
+  --text-axis--line-height: 1.3;
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

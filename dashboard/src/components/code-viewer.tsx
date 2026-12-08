@@ -138,10 +138,10 @@ function CodeViewer({ fileRef, open, onOpenChange, opener }: {
       >
         <header className="border-b py-3 pr-12 pl-4">
           <DialogTitle className="font-mono text-[12.5px] font-semibold [overflow-wrap:anywhere]">{fileRef.file}</DialogTitle>
-          <DialogDescription className="mt-1 text-xs">{sub}</DialogDescription>
+          <DialogDescription className="mt-1 text-fine">{sub}</DialogDescription>
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-auto">
-          {!res && <p className="m-4 text-xs text-muted-foreground">Loading…</p>}
+          {!res && <p className="m-4 text-fine text-muted-foreground">Loading…</p>}
           {res && !res.ok && <Callout className="m-4">{res.message}</Callout>}
           {html != null && (
             <pre

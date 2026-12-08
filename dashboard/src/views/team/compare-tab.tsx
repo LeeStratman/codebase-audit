@@ -70,7 +70,7 @@ function MeasureChart({ spec, people }: { spec: MeasureSpec; people: Set<string>
   return (
     <div className="min-w-0">
       <h3 className="text-[13px] font-semibold">{spec.label}</h3>
-      <p className="mt-0.5 mb-1.5 text-xs text-muted-foreground">
+      <p className="mt-0.5 mb-1.5 text-fine text-muted-foreground">
         {dir}{spec.mode === 'band' && !spec.band && ' · no team band: too few people with enough data'}
       </p>
       <ExplainFor spec={spec} />
@@ -78,7 +78,7 @@ function MeasureChart({ spec, people }: { spec: MeasureSpec; people: Set<string>
         {[0, max / 2, max].map((v) => (
           <g key={v}>
             <line x1={x(v)} x2={x(v)} y1={top} y2={bottom} className="stroke-grid-line" />
-            <text x={x(v)} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+            <text x={x(v)} y={H - 4} textAnchor="middle" className="fill-muted-foreground text-axis">
               {share || spec.format === 'percent' ? `${num(v, 0)}%` : num(v, v < 10 ? 1 : 0)}
             </text>
           </g>
@@ -91,9 +91,9 @@ function MeasureChart({ spec, people }: { spec: MeasureSpec; people: Set<string>
         )}
         {spec.rows.map((r, i) => {
           const name = nameOf(r);
-          const label = <text x={L - 10} y={y(i) + 4} textAnchor="end" className="fill-foreground text-[12px]">{name}</text>;
+          const label = <text x={L - 10} y={y(i) + 4} textAnchor="end" className="fill-foreground text-axis">{name}</text>;
           if (r.value == null) {
-            return <g key={name}>{label}<text x={L} y={y(i) + 4} className="fill-muted-foreground text-[11px] italic">not enough data</text></g>;
+            return <g key={name}>{label}<text x={L} y={y(i) + 4} className="fill-muted-foreground text-axis italic">not enough data</text></g>;
           }
           const tip = [
             share ? `${fmt(null, r.raw)} of ${fmt(null, spec.total)} · ${pct(r.value)} of the team` : fmt(spec, r.value),
@@ -111,7 +111,7 @@ function MeasureChart({ spec, people }: { spec: MeasureSpec; people: Set<string>
                 {share
                   ? <rect x={L} y={y(i) - 6} width={Math.max(2, x(r.value) - L)} height={12} rx={4} className={grey ? 'fill-band-line' : 'fill-series-1'} />
                   : <circle cx={x(r.value)} cy={y(i)} r={6} strokeWidth={2} className="fill-series-1 stroke-card" />}
-                <text x={end + 6} y={y(i) + 4} className="fill-muted-foreground text-[11px] tabular-nums">{share ? pct(r.value) : fmt(spec, r.value)}</text>
+                <text x={end + 6} y={y(i) + 4} className="fill-muted-foreground text-axis tabular-nums">{share ? pct(r.value) : fmt(spec, r.value)}</text>
               </g>
             </Tip>
           );
@@ -141,7 +141,7 @@ function TrendChart({ spec }: { spec: TrendSpec }) {
     name: s.name, style: ((k % 4) + 1) as 1 | 2 | 3 | 4, values: new Map(s.points.map((p) => [p.quarter, p.value])),
   }));
   const any = qs.some((q) => series.some((s) => s.values.get(q) != null) || bmap.get(q)?.p75 != null);
-  if (!qs.length || !any) return <Section title={spec.label}><p className="text-xs text-muted-foreground">Not enough data yet.</p></Section>;
+  if (!qs.length || !any) return <Section title={spec.label}><p className="text-fine text-muted-foreground">Not enough data yet.</p></Section>;
   const d = spec.digits;
   const legend: [SwatchKind, string][] = [
     ...series.map((s) => [s.style, s.name] as [SwatchKind, string]),
@@ -259,7 +259,7 @@ export function CompareTab({ contrib }: { contrib: Contributors }) {
         <Section title="Volume" wide>
           <ChartGrid>
             {volumeSpecs(contrib).map((s, i) => (s === 'missing'
-              ? <p key={i} className="text-xs text-muted-foreground">Re-run <code className="font-mono">bin/contributors analyze</code> to add issues resolved and bugs fixed.</p>
+              ? <p key={i} className="text-[0.92em] text-muted-foreground">Re-run <code className="font-mono">bin/contributors analyze</code> to add issues resolved and bugs fixed.</p>
               : s && <MeasureChart key={s.id} spec={s} people={people} />))}
           </ChartGrid>
           <Note>Share of the team total. Former colleagues and anyone without a profile are combined. Volume says nothing about difficulty or quality.</Note>

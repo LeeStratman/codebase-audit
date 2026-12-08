@@ -23,11 +23,11 @@ export function GradeHeatmap({ rows, data }: { rows: RepoHealth[]; data: Dataset
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className={`${sticky} pl-3 text-xs`}>Repository</TableHead>
-            <TableHead className="text-center text-xs">Overall<ExplainButton id="overall" label="Overall" /></TableHead>
-            <TableHead className="text-xs">Trend<ExplainButton id="trend" label="Trend" /></TableHead>
+            <TableHead className={`${sticky} pl-3 text-label`}>Repository</TableHead>
+            <TableHead className="text-center text-label">Overall<ExplainButton id="overall" label="Overall" /></TableHead>
+            <TableHead className="text-label">Trend<ExplainButton id="trend" label="Trend" /></TableHead>
             {CATEGORIES.map((c) => (
-              <TableHead key={c.id} className="px-1 text-center text-xs">{c.label}<ExplainButton id={c.id} label={c.label} /></TableHead>
+              <TableHead key={c.id} className="px-1 text-center text-label">{c.label}<ExplainButton id={c.id} label={c.label} /></TableHead>
             ))}
           </TableRow>
         </TableHeader>
@@ -37,7 +37,7 @@ export function GradeHeatmap({ rows, data }: { rows: RepoHealth[]; data: Dataset
             return (
               <Fragment key={tier}>
                 <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead colSpan={cols} className="h-8 pl-3 text-[11.5px] uppercase tracking-wider text-muted-foreground">
+                  <TableHead colSpan={cols} className="h-8 pl-3 text-label uppercase tracking-wider text-muted-foreground">
                     {tier} <span className="ml-1 normal-case tracking-normal">{list.length}</span>
                   </TableHead>
                 </TableRow>
