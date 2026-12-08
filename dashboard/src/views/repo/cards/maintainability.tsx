@@ -233,7 +233,7 @@ export const PhpmetricsCard: CardBody = ({ r }) => (
     <H3>Hardest-to-maintain classes</H3>
     <SimpleTable
       headers={['Class', 'File', 'MI', 'WMC', 'Lines', 'Coupling']}
-      rows={(r.lowest_mi || []).map((c: Summary) => [<Mono>{c.class}</Mono>, c.file ? <Path file={c.file} line={c.line} /> : <Muted>—</Muted>,
+      rows={(r.lowest_mi || []).map((c: Summary) => [<span title={c.class}><Mono>{String(c.class).split('\\').pop()}</Mono></span>, c.file ? <Path file={c.file} line={c.line} /> : <Muted>—</Muted>,
         num(c.mi, 1), num(c.wmc), num(c.loc), num(c.efferent)])}
       text={[1]}
     />
