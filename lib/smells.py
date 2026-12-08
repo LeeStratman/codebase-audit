@@ -10,7 +10,13 @@ reports per function (name, signature, length) and from git history:
                         React component's props, already has a parameter object)
   large_class           over 300 lines of code or over 20 methods
   data_clump            the same 3+ parameter names together in 3+ functions:
-                        a value object waiting to be named
+                        a value object waiting to be named. Hook callbacks
+                        (add_action, add_filter, addAction, addFilter) are left
+                        out, since the code firing the hook sets their
+                        parameters; a clump one of whose functions is a
+                        constructor taking all its names already has its value
+                        object; a clump a repo has accepted (config/smells.json,
+                        with the reason) is listed apart and not counted
   mysterious_name       a function or parameter named with a placeholder (tmp,
                         foo, obj, data2 ...), or with one letter (beyond loop
                         counters and comparators) in a function over 10 lines:
@@ -92,6 +98,35 @@ def params_of(long_name: str, function: str) -> list[str]:
     return out
 
 
+# add_action( 'hook', [ self::class, 'method' ] ), array( $this, 'method' ), [ Other::class, 'method' ], 'function'
+PHP_HOOK = re.compile(r"""add_(?:action|filter)\s*\(\s*['"][^'"]+['"]\s*,\s*"""
+                      r"""(?:(?:\[|array\s*\()\s*([^,\])]+?)\s*,\s*['"](\w+)['"]|['"]([\w\\:]+)['"])""")
+# wp.hooks: addAction( 'hook', 'namespace', callback )
+JS_HOOK = re.compile(r"""\badd(?:Action|Filter)\s*\(\s*['"][^'"]+['"]\s*,\s*['"][^'"]+['"]\s*,\s*([A-Za-z_$][\w$.]*)\s*[,)]""")
+SELF_REFS = {"self::class", "static::class", "__class__", "$this", "get_class($this)"}
+
+
+def hook_callbacks(text: str, file: str) -> set[tuple[str, str]]:
+    """The functions a file registers as hook callbacks: (file, method) for its own
+    methods, ('*', 'Class::method') or ('*', 'function') for ones named outright."""
+    found = set()
+    for target, method, function in PHP_HOOK.findall(text):
+        if function:
+            found.add(("*", function.rpartition("\\")[2]))
+        elif target.replace(" ", "").lower() in SELF_REFS:
+            found.add((file, method))
+        else:
+            cls = target.strip().strip("'\"").removesuffix("::class").rpartition("\\")[2]
+            found.add(("*", f"{cls}::{method}"))
+    for callback in JS_HOOK.findall(text):
+        found.add((file, callback.rpartition(".")[2]))
+    return found
+
+
+def is_hook_callback(f: dict, callbacks: set[tuple[str, str]]) -> bool:
+    return (f["file"], f["method"]) in callbacks or ("*", f["function"]) in callbacks
+
+
 def split_name(function: str) -> tuple[str | None, str]:
     """('Class', 'method') for `Class::method`; (None, name) otherwise."""
     if "::" in function:
@@ -119,11 +154,14 @@ def area(path: str) -> str:
 
 
 def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
-            duplicated_blocks: int | None = None, ignore_param_sets=(), hub_share: float = HUB_SHARE) -> dict:
+            duplicated_blocks: int | None = None, ignore_param_sets=(), hub_share: float = HUB_SHARE,
+            hook_callbacks: set[tuple[str, str]] = frozenset(), accepted_clumps=()) -> dict:
     """rows: lizard functions with file, function, long_name, nloc, line, and
     `destructured` when a JS function's parameters are one destructured object.
-    commits: the production code files each commit in the window touched."""
+    commits: the production code files each commit in the window touched.
+    hook_callbacks: from hook_callbacks(); accepted_clumps: [{params, reason}] a repo has reviewed."""
     ignore = [frozenset(norm(p) for p in s) for s in ignore_param_sets]
+    accepted_sets = [(frozenset(norm(p) for p in a["params"]), a.get("reason", "")) for a in accepted_clumps]
     fns = []
     for r in rows:
         cls, meth = split_name(r["function"])
@@ -149,6 +187,8 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
     # same functions are one clump, reported with all their names.
     combo_fns = defaultdict(set)
     for i, f in enumerate(fns):
+        if is_hook_callback(f, hook_callbacks):
+            continue  # the code firing the hook sets these parameters
         names = sorted({norm(p) for p in f["param_names"]})
         if CLUMP_SIZE <= len(names) <= CLUMP_MAX_PARAMS:
             for combo in combinations(names, CLUMP_SIZE):
@@ -157,15 +197,23 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
     for combo, idx in combo_fns.items():
         if len(idx) >= CLUMP_MIN_FUNCTIONS and not any(combo <= ig for ig in ignore):
             by_set[frozenset(idx)] |= combo
-    clumps = []
+    clumps, accepted = [], []
     for idx, names in by_set.items():
         if any(idx < other and names <= by_set[other] for other in by_set):
             continue  # the same names in a wider set of functions is reported there
         members = [fns[i] for i in sorted(idx)]
-        clumps.append({"params": sorted(names), "functions": len(members),
-                       "files": len({m["file"] for m in members}),
-                       "examples": [{"file": m["file"], "function": m["function"], "line": m["line"]} for m in members[:4]]})
-    clumps.sort(key=lambda c: (-c["functions"], -len(c["params"])))
+        if any(m["method"] in CONSTRUCTORS and names <= {norm(p) for p in m["param_names"]} for m in members):
+            continue  # the value object exists: this is its constructor and the code building it
+        clump = {"params": sorted(names), "functions": len(members),
+                 "files": len({m["file"] for m in members}),
+                 "examples": [{"file": m["file"], "function": m["function"], "line": m["line"]} for m in members[:4]]}
+        reason = next((why for allowed, why in accepted_sets if names <= allowed), None)
+        if reason is None:
+            clumps.append(clump)
+        else:
+            accepted.append({**clump, "reason": reason})
+    for found in (clumps, accepted):
+        found.sort(key=lambda c: (-c["functions"], -len(c["params"])))
 
     named = []
     for f in fns:
@@ -216,7 +264,7 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
         "functions_with_smell_pct": round(100 * len({(f["file"], f["function"], f["line"]) for f in long_fn + long_params}
                                                    | {(n["file"], n["function"], n["line"]) for n in named}) / len(fns), 1)
                                     if fns else None,
-        "also": {"lazy_class": len(lazy), "duplicated_code": duplicated_blocks, "hub_files": len(hubs),
+        "also": {"lazy_class": len(lazy), "accepted_data_clump": len(accepted), "duplicated_code": duplicated_blocks, "hub_files": len(hubs),
                  "commits_in_window": len(sized)},
         "top": {
             "long_function": [slim(f, ["nloc"]) for f in long_fn[:TOP]],
@@ -224,6 +272,7 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
                                      "names": [norm(p) for p in f["param_names"]]} for f in long_params[:TOP]],
             "large_class": large[:TOP],
             "data_clump": clumps[:TOP],
+            "accepted_data_clump": accepted,
             "mysterious_name": named[:TOP],
             "change_coupling": coupled[:TOP],
             "lazy_class": lazy[:TOP],
@@ -234,7 +283,8 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
             "long_function": f"over {LONG_FUNCTION_NLOC} lines of code",
             "long_parameter_list": f"{LONG_PARAMS}+ parameters, constructors excluded",
             "large_class": f"over {LARGE_CLASS_NLOC} lines or over {LARGE_CLASS_METHODS} methods",
-            "data_clump": f"{CLUMP_SIZE}+ parameter names shared by {CLUMP_MIN_FUNCTIONS}+ functions",
+            "data_clump": (f"{CLUMP_SIZE}+ parameter names shared by {CLUMP_MIN_FUNCTIONS}+ functions (hook callbacks "
+                           f"left out; a clump a constructor takes whole already has its value object)"),
             "mysterious_name": (f"placeholder names (tmp, foo, obj, data2 ...), or one-letter names beyond i, j, k, x, y, "
                                 f"e, a, b in functions over {SHORT_NAME_SCOPE} lines"),
             "change_coupling": (f"files in different folders changed together {COUPLING_MIN_TOGETHER}+ times, in "

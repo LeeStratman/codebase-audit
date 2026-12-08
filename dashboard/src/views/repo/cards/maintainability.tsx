@@ -102,6 +102,7 @@ export const SmellsCard: CardBody = ({ r }) => {
   const th = r.thresholds || {};
   const kinds = SMELLS.filter((k) => (r.top?.[k.id] || []).length);
   const hubs: Summary[] = r.top?.hub_files || [];
+  const accepted: Summary[] = r.top?.accepted_data_clump || [];
   const also: React.ReactNode[] = [
     r.also?.duplicated_code != null && `Duplicated code (graded under Duplication): ${num(r.also.duplicated_code)} blocks.`,
     r.also?.lazy_class ? `${num(r.also.lazy_class)} lazy class${r.also.lazy_class === 1 ? '' : 'es'} (one method of ≤5 lines), listed but not counted.` : null,
@@ -134,10 +135,22 @@ export const SmellsCard: CardBody = ({ r }) => {
           {SMELL_ROWS[k.id](r.top[k.id])}
         </Smell>
       )) : <Note>No smells found by these heuristics.</Note>}
+      {accepted.length > 0 && (
+        <Smell title="Data clumps accepted for this repo" aside={`${num(accepted.length)} · listed, not counted`}
+          why="Reviewed and kept on purpose, for the reason given. To list one as a smell again, remove it from accepted_data_clumps in config/smells.json."
+          shown={accepted.length} count={accepted.length}>
+          <SimpleTable
+            headers={['Parameters', 'Functions', 'Why it stays']}
+            rows={accepted.map((c) => [<Mono>{c.params.join(', ')}</Mono>, num(c.functions), c.reason])}
+            text={[2]} wrap={[0, 2]}
+          />
+        </Smell>
+      )}
       {also.length > 0 && <Note>{also.map((a, i) => <Fragment key={i}>{i > 0 && ' '}{a}</Fragment>)}</Note>}
       <Note>
         Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
-        Framework-imposed signatures (WordPress hooks, Slim handlers) are left out of data clumps; the list is in <code>config/smells.json</code>.
+        Hook callbacks and framework-imposed signatures (WordPress hooks, Slim handlers) are left out of data clumps, and so is a
+        value object&rsquo;s own constructor; the framework list is in <code>config/smells.json</code>.
       </Note>
     </>
   );

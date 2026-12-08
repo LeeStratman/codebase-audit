@@ -370,7 +370,16 @@ per-function output (name, signature, length) and the git history.
 - **Framework signatures are ignored in data clumps.** WordPress hooks and
   walkers, and Slim and Express handlers, have argument lists the code can't
   change. They are listed in `config/smells.json`; add one there if a
-  framework clump shows up.
+  framework clump shows up. A function the code registers as a hook
+  callback (`add_action`, `add_filter`, `addAction`, `addFilter`) is left
+  out too, since whoever fires the hook sets its parameters. A clump whose
+  functions include a constructor taking all its names isn't reported: that
+  class is the value object already.
+- **A repo can accept a data clump.** When a review decides a clump stays
+  (a project rule requires the signature, or the values are already a
+  typed shape), add it under `accepted_data_clumps.<target>` in
+  `config/smells.json` with the reason. It is listed apart, with the
+  reason, and not counted.
 - **Hub files are left out of change coupling.** A file in over a quarter
   of the window's commits (a plugin's main file carrying the version
   number) would pair with everything. Hubs are listed on the card instead.

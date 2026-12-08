@@ -1,5 +1,5 @@
 {
-  "_comment": "Settings for the smells step (lib/smells.py). ignore_param_sets: parameter lists a framework imposes (WordPress hooks and walkers, Slim and Express handlers), which a developer can't turn into a value object; a data clump made only of names in one of these sets isn't reported. Names are compared lowercased, without $.",
+  "_comment": "Settings for the smells step (lib/smells.py). ignore_param_sets: parameter lists a framework imposes (WordPress hooks and walkers, Slim and Express handlers), which a developer can't turn into a value object; a data clump made only of names in one of these sets isn't reported. Names are compared lowercased, without $. accepted_data_clumps: per target, data clumps a review decided to keep, each with its reason; a clump whose names all fall in one is listed apart and not counted.",
   "ignore_param_sets": [
     [
       "request",
@@ -183,5 +183,58 @@
       "line"
     ]
   ],
-  "hub_share": 0.25
+  "hub_share": 0.25,
+  "accepted_data_clumps": {
+    "wfaa-content-governance": [
+      {
+        "params": [
+          "actor_email",
+          "notes",
+          "post",
+          "to"
+        ],
+        "reason": "The private send_* / *_message pairs in Correction_Notifications and Proofing_Notifications carry the wfaa_cg_* hook arguments into emails with different approved copy; local repetition, not a missing concept (review 2026-12-08)."
+      },
+      {
+        "params": [
+          "change",
+          "post_id",
+          "target_state"
+        ],
+        "reason": "$change is already a named, PHPStan-checked shape (Change in class-review-decision.php) (review 2026-12-08)."
+      },
+      {
+        "params": [
+          "args",
+          "post_id",
+          "to_state"
+        ],
+        "reason": "$args is already a named, PHPStan-checked shape (Transition_Args, Entry_Args) (review 2026-12-08)."
+      },
+      {
+        "params": [
+          "email",
+          "post",
+          "today"
+        ],
+        "reason": "CONTRIBUTING.md requires $today to be passed into a rule rather than read inside it (review 2026-12-08)."
+      },
+      {
+        "params": [
+          "from",
+          "post_id",
+          "to"
+        ],
+        "reason": "Rules are pure functions of plain values, as CONTRIBUTING.md requires (review 2026-12-08)."
+      },
+      {
+        "params": [
+          "new_status",
+          "old_status",
+          "post_id"
+        ],
+        "reason": "Workflow_Moves passes transition_post_status's own arguments on; an object would only wrap and unwrap core's hook arguments (review 2026-12-08)."
+      }
+    ]
+  }
 }

@@ -429,6 +429,8 @@ def _smells(r):
         + _table(["Smell", "Count", "Counted when"],
                  [(SMELL_LABELS[k], v, sm["thresholds"].get(k, "")) for k, v in sm["counts"].items()])
         + "".join(f"\n- {k.replace('_', ' ').capitalize()}: not measured ({v})" for k, v in sm.get("not_measured", {}).items())
+        + "".join(f"\n- Accepted data clump, not counted: `{', '.join(c['params'])}` ({c['reason']})"
+                  for c in sm["top"].get("accepted_data_clump", []))
         + "\n"])
 
 

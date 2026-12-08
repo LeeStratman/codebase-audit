@@ -457,10 +457,18 @@ def s_smells(ctx):
         commits = [[f for f in c.split("\n") if f in prod] for c in log.split("@@")[1:]]
     conf_path = ROOT / "config" / "smells.json"
     conf = json.loads(conf_path.read_text()) if conf_path.exists() else {}
+    callbacks = set()
+    for f in files:
+        try:
+            callbacks |= smells.hook_callbacks(Path(f).read_text(errors="replace"), ctx.rel(f))
+        except OSError:
+            pass
     res = smells.analyze(rows, sum(nonblank_lines(f) for f in files), commits,
                          duplicated_blocks=(ctx.results.get("duplication") or {}).get("blocks"),
                          ignore_param_sets=conf.get("ignore_param_sets", []),
-                         hub_share=conf.get("hub_share", smells.HUB_SHARE))
+                         hub_share=conf.get("hub_share", smells.HUB_SHARE),
+                         hook_callbacks=callbacks,
+                         accepted_clumps=conf.get("accepted_data_clumps", {}).get(ctx.name, []))
     if not ctx.is_git:
         res["not_measured"]["change_coupling"] = "not a git repository: no history"
     return res
