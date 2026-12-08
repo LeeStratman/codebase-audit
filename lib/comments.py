@@ -39,8 +39,16 @@ LABEL_RE = re.compile(r"^[A-Z][\w ]{0,30}:\s")                 # "Public Accesso
 # A line ending in ; is a statement only with something code-like in it: prose
 # ends clauses with semicolons too.
 STATEMENT_RE = re.compile(r"[()$=\[\]]|->|::|^(break|continue|return|exit|die|echo|print|include|include_once|require|require_once)\b")
+# A type written without braces ("@param Integer delta"). Primitives read as types in any case; class
+# names only capitalized, since "event", "element" or "date" written lowercase is far likelier to be
+# the parameter's own name ("@param event The click.").
 TYPE_WORDS = {"string", "number", "boolean", "bool", "object", "array", "function", "int", "integer", "float",
-              "mixed", "any", "null", "undefined", "date", "element", "htmlelement", "promise", "event"}
+              "mixed", "any", "null", "undefined"}
+CLASS_TYPE_WORDS = {"Date", "Element", "HTMLElement", "Promise", "Event"}
+
+
+def is_type_word(word: str) -> bool:
+    return word.lower() in TYPE_WORDS or word in CLASS_TYPE_WORDS
 
 # A comment line reads as code when it matches one of these (after trimming).
 CODE_COMMON = [
@@ -295,7 +303,7 @@ def documented_params(body: str, lang: str) -> list[str] | None:
             rest = rest[k + 1:].strip()
         else:   # "@param Integer delta": a type written without braces
             words = re.match(r"([\w$.]+)\s+\[?([\w$.]+)", rest)
-            if words and words.group(1).lower() in TYPE_WORDS:
+            if words and is_type_word(words.group(1)):
                 rest = rest[words.start(2) - 1:].strip()
         v = re.match(r"\[?\s*(?:\.\.\.)?([\w$.]+)", rest)
         if not v:
