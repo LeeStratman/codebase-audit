@@ -262,7 +262,6 @@ def run_webroot(ctx):
         "by_kind": dict(Counter(x["kind"] for x in findings)),
         "detail": tag(findings[:DETAIL_ROWS]),
         "scan_errors": len(errors),
-        "note": ("Read from the repository only: the server's own config (vhost, nginx rules) can block a "
-                 "folder this lists, so check each high finding against the server or with a request to "
-                 "staging. A folder is treated as protected only when its .htaccess denies every request."),
+        "note": ("Read from the repository only, so the server's own config (vhost, nginx rules) may block "
+                 "a folder listed here. A folder counts as protected only when its .htaccess denies every request."),
     }

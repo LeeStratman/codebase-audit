@@ -77,7 +77,8 @@ function FindingWhat({ label, c }: { label: string; c?: Summary | null }) {
 }
 
 function SeverityTables({ detail, bySeverity, kinds, where, link = () => true, emptyMain = 'Nothing high or medium.' }: {
-  detail: Summary[]; bySeverity: Summary; kinds: Record<string, string>; where: string; link?: (x: Summary) => boolean; emptyMain?: string;
+  /** emptyMain null: no high/medium table at all when there is nothing to list (the card's answer already says so). */
+  detail: Summary[]; bySeverity: Summary; kinds: Record<string, string>; where: string; link?: (x: Summary) => boolean; emptyMain?: string | null;
 }) {
   const rows = (list: Summary[]) => list.map((x) => [
     <ToneBadge tone={SEVERITY_TONE[x.severity]}>{x.severity}</ToneBadge>,
@@ -90,7 +91,7 @@ function SeverityTables({ detail, bySeverity, kinds, where, link = () => true, e
   const low = detail.filter((x) => x.severity === 'low');
   return (
     <>
-      <SimpleTable headers={head} rows={rows(main)} text={[1, 2, 3]} wrap={[1, 2, 3]} empty={emptyMain} />
+      {(main.length > 0 || emptyMain != null) && <SimpleTable headers={head} rows={rows(main)} text={[1, 2, 3]} wrap={[1, 2, 3]} empty={emptyMain ?? undefined} />}
       {low.length > 0 && (
         <Fold label={`${num(bySeverity.low)} low${bySeverity.low > low.length ? ` (first ${num(low.length)} shown)` : ''}`}>
           <SimpleTable headers={head} rows={rows(low)} text={[1, 2, 3]} wrap={[1, 2, 3]} />
@@ -116,16 +117,25 @@ export const WebrootCard: CardBody = ({ r }) => {
         <Stat label="Medium">{num(sev.medium)}</Stat>
         <Stat label="Low">{num(sev.low)}</Stat>
         <Stat label="Files served">{num(r.files_served)}</Stat>
-        <Stat label="PHP running on request">{num(r.php_running_on_load)} / {num(r.php_files)}</Stat>
+        <Stat label="PHP run on request" title="PHP files that run code when requested directly, of all PHP files served">{num(r.php_running_on_load)} of {num(r.php_files)}</Stat>
       </Stats>
-      <Note>
-        Web root: {((r.web_roots || []) as string[]).map((x, i) => <span key={x}>{i > 0 && ', '}<Mono>{x}</Mono></span>)} ({r.found_by}).
-        {!!r.files_protected_by_htaccess && ` ${num(r.files_protected_by_htaccess)} files sit behind an .htaccess that denies every request.`}
-      </Note>
-      <SeverityTables detail={r.detail || []} bySeverity={sev} kinds={WEBROOT_KINDS} where="File" link={(x) => x.file.endsWith('.php')} />
+      <Note><ServedFrom r={r} /></Note>
+      <SeverityTables detail={r.detail || []} bySeverity={sev} kinds={WEBROOT_KINDS} where="File" link={(x) => x.file.endsWith('.php')} emptyMain={null} />
     </>
   );
 };
+
+/** What the scan treated as served. A WordPress plugin or theme is served whole, so its
+ *  top-level files and folders aren't listed as if they were web roots. */
+function ServedFrom({ r }: { r: Summary }) {
+  const htaccess = r.files_protected_by_htaccess
+    ? ` ${num(r.files_protected_by_htaccess)} of them sit behind an .htaccess that denies every request.` : '';
+  if (r.wordpress && String(r.found_by || '').startsWith('WordPress')) {
+    return <>Treated as served: the whole plugin or theme, since WordPress serves wp-content as is.{htaccess}</>;
+  }
+  const roots = (r.web_roots || []) as string[];
+  return <>Served from {roots.map((x, i) => <span key={x}>{i > 0 && ', '}<Mono>{x}</Mono></span>)} ({r.found_by}).{htaccess}</>;
+}
 
 const SLIM_KINDS: Record<string, string> = {
   error_details_shown: 'Error details shown', cors_origin_reflected: 'CORS origin from a variable', app_without_auth: 'App with no login check',
@@ -301,5 +311,20 @@ SemgrepCard.result = ({ r }) => {
     sentence: `${num(r.findings)} Semgrep ${plural(r.findings, 'finding')}${errors ? `, ${num(errors)} of ERROR severity` : ''}`,
     tone: errors ? 'bad' : 'warn',
     allClear: false,
+  };
+};
+
+WebrootCard.result = ({ r }) => {
+  const sev = r.by_severity;
+  if (!isNum(sev?.high) || !isNum(sev?.medium) || !isNum(sev?.low) || !isNum(r.files_served)) return null;
+  const served = `${num(r.files_served)} ${plural(r.files_served, 'file')} a server would serve`;
+  if (!sev.high && !sev.medium && !sev.low) return { sentence: `Nothing risky among the ${served}`, tone: 'good', allClear: true };
+  if (!sev.high && !sev.medium) return { sentence: `Nothing high or medium among the ${served}; ${num(sev.low)} low`, tone: 'good', allClear: false };
+  const parts = [sev.high && `${num(sev.high)} high`, sev.medium && `${num(sev.medium)} medium`].filter(Boolean).join(', ');
+  return {
+    sentence: `${parts} risk${sev.high + sev.medium === 1 ? '' : 's'} among the ${served}`,
+    tone: sev.high ? 'bad' : 'warn',
+    allClear: false,
+    explanations: sev.high ? ['Check each high finding against the server or with a request to staging before acting on it.'] : [],
   };
 };
