@@ -198,8 +198,9 @@ class ViewerApp {
   private header(): HTMLElement {
     const { data } = this.index;
     const count = (kind: string) => data.elements.filter((element) => element.kind === kind).length;
-    /** Without coverage there are no CRAP scores, and "0 change risks" would wrongly read as "all tested" */
-    const chips = ISSUE_STYLES.filter((style) => style.kind !== 'change-risk' || data.run.coverage).map((style) => {
+    /** Without coverage there are no CRAP scores, and "0 change risks" would wrongly read as "all tested";
+     *  without history, "0 hidden couplings" would wrongly read as "none" */
+    const chips = ISSUE_STYLES.filter((style) => (style.kind !== 'change-risk' || data.run.coverage) && (style.kind !== 'hidden-coupling' || data.run.history)).map((style) => {
       const total = data.issues.filter((issue) => issue.kind === style.kind).length;
       return html('span', { class: `chip badge-${style.kind}`, title: style.plural }, [`${style.icon} ${total} ${style.plural.toLowerCase()}`]);
     });

@@ -84,7 +84,18 @@ export interface UnmatchedEndpointIssue extends IssueBase {
   relationshipIds: RelationshipId[];
 }
 
-export type Issue = CycleIssue | BoundaryViolationIssue | ComplexityHotspotIssue | ChangeRiskIssue | DeadCodeIssue | UnmatchedEndpointIssue;
+/** Two classes that keep changing together with no link in code between them */
+export interface HiddenCouplingIssue extends IssueBase {
+  kind: 'hidden-coupling';
+  /** the pair, lower ID first */
+  elementIds: [ElementId, ElementId];
+  together: number;
+  /** together ÷ the less-changed one's changes, 0–1 */
+  share: number;
+}
+
+export type Issue = CycleIssue | BoundaryViolationIssue | ComplexityHotspotIssue | ChangeRiskIssue | DeadCodeIssue | UnmatchedEndpointIssue
+  | HiddenCouplingIssue;
 
 export interface IssueDetector {
   readonly kind: Issue['kind'];

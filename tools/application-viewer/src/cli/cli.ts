@@ -40,8 +40,8 @@ export async function main(args: readonly string[], output: CliOutput, dependenc
 }
 
 /** For other tools (e.g. a code quality audit): stable field names, versioned separately from the report's data */
-/** 2: adds `structure` when the config has an "mmi" section */
-export const SUMMARY_JSON_SCHEMA_VERSION = 2;
+/** 2: adds `structure` when the config has an "mmi" section. 3: adds `coupling` */
+export const SUMMARY_JSON_SCHEMA_VERSION = 3;
 
 function summaryJson(summary: RunSummary): string {
   return JSON.stringify({ schemaVersion: SUMMARY_JSON_SCHEMA_VERSION, ...summary });
@@ -55,6 +55,7 @@ function summaryText(summary: RunSummary): string {
     `  ${counts['complexity-hotspot']} complexity hotspots, ${counts['dead-code']} dead-code findings`,
     ...(summary.coverageUsed ? [`  ${counts['change-risk']} change-risk (CRAP) findings`] : []),
     ...(counts['unmatched-endpoint'] > 0 ? [`  ${counts['unmatched-endpoint']} unmatched REST endpoints`] : []),
+    ...('notMeasured' in summary.coupling ? [] : [`  ${summary.coupling.counts.hidden} hidden couplings, ${summary.coupling.counts.confirmed} confirmed, ${summary.coupling.counts.stable} stable`]),
     ...(summary.diagnosticsCount > 0 ? [`  ${summary.diagnosticsCount} warnings (see the Warnings tab in the report)`] : []),
   ].join('\n');
 }

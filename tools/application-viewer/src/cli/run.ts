@@ -7,14 +7,18 @@ import { MANIFEST_FILE_NAMES, readManifests } from '../adapters/manifests/manife
 import type { ManifestFile } from '../adapters/manifests/manifest-reader.ts';
 import type { ScopedAliases, TsModuleAliases, WorkspacePackage } from '../adapters/analyzers/ts/module-resolution.ts';
 import { readCoverage } from '../adapters/coverage/coverage-reader.ts';
+import { readChangeHistory } from '../adapters/history/history-reader.ts';
 import type { CoverageData } from '../adapters/coverage/coverage-reader.ts';
 import { createReportRenderer, GENERATOR_META } from '../adapters/renderer/html-renderer.ts';
 import type { ReportData, ViewerAssets } from '../adapters/renderer/types.ts';
 import { loadViewerAssets } from '../adapters/renderer/viewer-assets.ts';
 import { interpretAll, selectPacks } from '../core/conventions/index.ts';
 import type { CallSiteFact, ManifestFact } from '../core/conventions/index.ts';
-import { DEFAULT_THRESHOLDS, dependencyMetrics, detectIssues, unmatchedNames } from '../core/detectors/index.ts';
-import type { DependencyMetrics, Issue } from '../core/detectors/index.ts';
+import {
+  analyzeCoupling, classifyInformationSharing, compareIssues, couplingUnits, DEFAULT_COUPLING_THRESHOLDS, DEFAULT_THRESHOLDS,
+  dependencyMetrics, detectIssues, unmatchedNames,
+} from '../core/detectors/index.ts';
+import type { CouplingAnalysis, DependencyMetrics, Issue } from '../core/detectors/index.ts';
 import { createModelBuilder, strandedSiblings } from '../core/model/index.ts';
 import type { ArchitectureFacts, CodeModel, ParseDiagnostic } from '../core/model/index.ts';
 import { structureFacts } from '../core/structure/index.ts';
@@ -46,6 +50,8 @@ export interface RunSummary {
   dependencyMetrics: DependencyMetrics;
   /** Detected modules and how well each one's boundary holds, on every run */
   modules: ModulesSection;
+  /** Class pairs scored on code links and on changing together; not measured without a change history */
+  coupling: CouplingAnalysis | { notMeasured: string };
 }
 
 export interface AnalyzerOptions { tsAliases?: TsModuleAliases; }
@@ -99,12 +105,21 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   const coverage = await readCoverage(repoRoot, analysisRoot, config.coverage, sourcePaths);
   const { model, diagnostics, architecture, manifestFacts } = await analyze(discovery.files, manifests.files, analyzers, config, coverage);
   diagnostics.unshift(...discovery.diagnostics, ...manifests.diagnostics, ...aliasLookup.diagnostics, ...webpack.diagnostics, ...coverage.diagnostics);
-  const issues = detectIssues(model, {
+  const units = couplingUnits(model);
+  const history = await readChangeHistory(repoRoot, analysisRoot, config.history, units);
+  diagnostics.push(...history.diagnostics);
+  const coupled = history.status === 'read'
+    ? analyzeCoupling(history.history, classifyInformationSharing(model, units, config.compositionRoots), { ...DEFAULT_COUPLING_THRESHOLDS, ...config.coupling }, {
+      fileOf: units.fileOf,
+      describe: (unit) => model.get(unit)?.qualifiedName ?? unit,
+    })
+    : undefined;
+  const issues = [...detectIssues(model, {
     rules: config.rules,
     thresholds: { ...DEFAULT_THRESHOLDS, ...config.thresholds },
     entryPoints: config.entryPoints,
     compositionRoots: config.compositionRoots,
-  });
+  }), ...coupled?.issues ?? []].sort(compareIssues);
   const structure = config.mmi && structureFacts(model, config.mmi, config.compositionRoots);
   if (structure) diagnostics.push(...emptyStructureUnits(structure));
   const modules = modulesSection(model, manifestFacts, architecture, config, declaredEntryFiles(manifests.files, sourcePaths));
@@ -115,6 +130,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
     configFingerprint: fingerprint,
     schemaVersion: 2,
     ...(coverage.sources.length > 0 && { coverage: coverage.sources }),
+    ...(coupled && { history: { ...coupled.analysis.window, commits: coupled.analysis.commitsCounted } }),
   });
   const reportPath = path.resolve(repoRoot, config.output);
   await writeReport(reportPath, renderReport(createReportRenderer(await dependencies.loadViewerAssets()), data, discovery.files.length));
@@ -123,6 +139,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
     issues, toolVersion, configFingerprint: fingerprint, ...(structure && { structure }),
     dependencyMetrics: dependencyMetrics(model, config.compositionRoots),
     modules,
+    coupling: coupled?.analysis ?? { notMeasured: history.status === 'not-measured' ? history.reason : 'not measured' },
   };
 }
 
@@ -259,7 +276,7 @@ function reportData(model: CodeModel, issues: Issue[], diagnostics: ParseDiagnos
 }
 
 function countByKind(issues: readonly Issue[]): Record<Issue['kind'], number> {
-  const counts: Record<Issue['kind'], number> = { cycle: 0, 'boundary-violation': 0, 'complexity-hotspot': 0, 'change-risk': 0, 'dead-code': 0, 'unmatched-endpoint': 0 };
+  const counts: Record<Issue['kind'], number> = { cycle: 0, 'boundary-violation': 0, 'complexity-hotspot': 0, 'change-risk': 0, 'dead-code': 0, 'unmatched-endpoint': 0, 'hidden-coupling': 0 };
   for (const issue of issues) counts[issue.kind]++;
   return counts;
 }

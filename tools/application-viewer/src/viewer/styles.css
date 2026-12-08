@@ -149,6 +149,8 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 .legend-badge.badge-dead-code, .chip.badge-dead-code { border-style: dashed; }
 .badge-unmatched-endpoint { --issue: var(--issue-dead); }
 .legend-badge.badge-unmatched-endpoint, .chip.badge-unmatched-endpoint { border-style: dotted; }
+.badge-hidden-coupling { --issue: var(--issue-cycle); }
+.legend-badge.badge-hidden-coupling, .chip.badge-hidden-coupling { border-style: dashed; }
 
 /* Diagram: nodes */
 .node { cursor: pointer; }
@@ -181,6 +183,7 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 .node.focus-change-risk > .node-frame { stroke: var(--issue-risk); }
 .node.focus-dead-code > .node-frame { stroke: var(--issue-dead); stroke-dasharray: 6 3; }
 .node.focus-unmatched-endpoint > .node-frame { stroke: var(--issue-dead); stroke-dasharray: 2 3; }
+.node.focus-hidden-coupling > .node-frame { stroke: var(--issue-cycle); stroke-dasharray: 6 3; }
 .compartment-line { stroke: var(--line); }
 .member { font: 12px var(--mono); fill: var(--ink); }
 .member.is-focused { font-weight: 700; }
@@ -189,6 +192,7 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 .badge rect { fill: var(--surface-raised); stroke: var(--issue); stroke-width: 1.5; }
 .badge-dead-code rect { stroke-dasharray: 3 2; }
 .badge-unmatched-endpoint rect { stroke-dasharray: 1.5 2; }
+.badge-hidden-coupling rect { stroke-dasharray: 3 2; }
 .badge text { font: 600 11px var(--font); fill: var(--ink); text-anchor: middle; }
 
 /* Focus: the boxes around the focused box and its neighbours are frames, drawn lighter so the boxes inside lead */

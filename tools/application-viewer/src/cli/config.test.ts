@@ -234,4 +234,17 @@ describe('parseConfig: mmi', () => {
       '"mmi.patterns[0].match" must be an object with at least one of nameSuffix, extends, implements, include',
     ]);
   });
+
+  it('reads a change-history path and coupling settings', () => {
+    const config = parseConfig({ history: 'history.json', coupling: { minTogether: 3, minShare: 0.6 } });
+    assert.deepEqual({ history: config.history, coupling: config.coupling }, { history: 'history.json', coupling: { minTogether: 3, minShare: 0.6 } });
+  });
+
+  it('rejects a history path outside the repo, an unknown coupling setting and a share over 1', () => {
+    assert.deepEqual(issuesOf({ history: '../h.json', coupling: { together: 3, minShare: 1.5 } }), [
+      '"history" must be a relative path inside the repo',
+      'unknown coupling setting "together" (expected one of minTogether, minShare, stableMaxShare, stableMinChanges)',
+      '"coupling.minShare" must be a share from 0 to 1',
+    ]);
+  });
 });

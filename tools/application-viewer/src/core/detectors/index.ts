@@ -12,6 +12,12 @@ export * from './types.ts';
 export { dependencyMetrics } from './dependency-metrics.ts';
 export type { DependencyMetrics } from './dependency-metrics.ts';
 export { elementsNamed, MEMBER_SEPARATOR, unmatchedNames } from './named-elements.ts';
+export { analyzeCoupling, DEFAULT_COUPLING_THRESHOLDS } from './coupling.ts';
+export type { ClassChangeHistory, CouplingAnalysis, CouplingCategory, CouplingThresholds, CoupledPair, CoupledUnit, HistorySkipped, UnitNaming } from './coupling.ts';
+export { couplingUnits } from './coupling-units.ts';
+export type { CouplingUnitId, CouplingUnits } from './coupling-units.ts';
+export { classifyInformationSharing, LINK_KINDS, pairKey, pairKeyString } from './information-sharing.ts';
+export type { InformationSharing, LinkKind, PairKey } from './information-sharing.ts';
 
 const DETECTORS: readonly IssueDetector[] = [cycleDetector, boundaryDetector, complexityDetector, changeRiskDetector, deadCodeDetector, unmatchedEndpointDetector];
 
@@ -19,5 +25,10 @@ const DETECTORS: readonly IssueDetector[] = [cycleDetector, boundaryDetector, co
 export function detectIssues(model: CodeModel, settings: DetectionSettings): Issue[] {
   return DETECTORS
     .flatMap((detector) => detector.detect(model, settings))
-    .sort((a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.id, b.id));
+    .sort(compareIssues);
+}
+
+/** The report's issue order: by kind, then ID */
+export function compareIssues(a: Issue, b: Issue): number {
+  return compareStrings(a.kind, b.kind) || compareStrings(a.id, b.id);
 }

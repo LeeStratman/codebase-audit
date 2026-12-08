@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DEFAULT_THRESHOLDS, MEMBER_SEPARATOR } from '../core/detectors/index.ts';
-import type { ArchitectureRule, Thresholds } from '../core/detectors/index.ts';
+import { DEFAULT_COUPLING_THRESHOLDS, DEFAULT_THRESHOLDS, MEMBER_SEPARATOR } from '../core/detectors/index.ts';
+import type { ArchitectureRule, CouplingThresholds, Thresholds } from '../core/detectors/index.ts';
 import type { ContainerType, ModuleConfig, SystemConfig } from '../core/model/index.ts';
 import type { MmiDescription, PatternUnit, StructureUnit } from '../core/structure/index.ts';
 
@@ -23,6 +23,10 @@ export interface ViewerConfig {
   compositionRoots: string[];
   /** Clover XML or LCOV files, relative to the repo root, for CRAP scores; none means no change-risk check */
   coverage: string[];
+  /** the audit's change-history file, relative to the repo root; absent means coupling is not measured */
+  history?: string;
+  /** when two classes count as changing together, and when a linked pair counts as stable */
+  coupling: Partial<CouplingThresholds>;
   /** names and corrections for the Context and Container levels */
   system: SystemConfig;
   /** the app's intended shape, for the Modularity Maturity Index; present = structure facts in the --json summary */
@@ -59,6 +63,7 @@ export const DEFAULT_CONFIG: Readonly<ViewerConfig> = Object.freeze({
   entryPoints: [],
   compositionRoots: [],
   coverage: [],
+  coupling: {},
   system: {},
 });
 
@@ -104,7 +109,7 @@ export function parseConfig(input: unknown): ViewerConfig {
   if (!isRecord(input)) throw new ConfigError(['the top level must be a JSON object']);
 
   for (const key of Object.keys(input)) {
-    if (!Object.hasOwn(DEFAULT_CONFIG, key) && key !== 'mmi') issues.push(`unknown setting "${key}"`);
+    if (!Object.hasOwn(DEFAULT_CONFIG, key) && key !== 'mmi' && key !== 'history') issues.push(`unknown setting "${key}"`);
   }
   if ('root' in input) config.root = pathInsideRepoAt(input.root, 'root', issues) ?? config.root;
   if ('output' in input) config.output = reportPathAt(input.output, issues) ?? config.output;
@@ -116,6 +121,11 @@ export function parseConfig(input: unknown): ViewerConfig {
   if ('rules' in input) config.rules = rulesAt(input.rules, issues) ?? config.rules;
   if ('thresholds' in input) config.thresholds = thresholdsAt(input.thresholds, issues) ?? config.thresholds;
   if ('coverage' in input) config.coverage = coveragePathsAt(input.coverage, issues) ?? config.coverage;
+  if ('history' in input) {
+    const history = pathInsideRepoAt(input.history, 'history', issues);
+    if (history !== undefined) config.history = history;
+  }
+  if ('coupling' in input) config.coupling = couplingAt(input.coupling, issues) ?? config.coupling;
   if ('system' in input) config.system = systemAt(input.system, issues) ?? config.system;
   if ('mmi' in input) {
     const mmi = mmiAt(input.mmi, issues);
@@ -136,6 +146,7 @@ export function configFingerprint(config: ViewerConfig): string {
     ...config,
     modules: { ...modules, ...(depths && { depths: Object.entries(depths) }) },
     thresholds: { ...DEFAULT_THRESHOLDS, ...config.thresholds },
+    coupling: { ...DEFAULT_COUPLING_THRESHOLDS, ...config.coupling },
   };
   return createHash('sha256').update(canonicalJson(effective)).digest('hex');
 }
@@ -314,6 +325,22 @@ function thresholdsAt(value: unknown, issues: string[]): Partial<Thresholds> | u
     else thresholds[key as keyof Thresholds] = threshold;
   }
   return thresholds;
+}
+
+const COUPLING_KEYS = Object.keys(DEFAULT_COUPLING_THRESHOLDS) as (keyof CouplingThresholds)[];
+const SHARE_KEYS: ReadonlySet<keyof CouplingThresholds> = new Set(['minShare', 'stableMaxShare']);
+
+function couplingAt(value: unknown, issues: string[]): Partial<CouplingThresholds> | undefined {
+  if (!isRecord(value)) return invalid(issues, '"coupling" must be an object');
+  const coupling: Partial<CouplingThresholds> = {};
+  for (const [key, setting] of Object.entries(value)) {
+    const name = key as keyof CouplingThresholds;
+    if (!COUPLING_KEYS.includes(name)) issues.push(`unknown coupling setting "${key}" (expected one of ${COUPLING_KEYS.join(', ')})`);
+    else if (typeof setting !== 'number' || !Number.isFinite(setting) || setting < 0 || (SHARE_KEYS.has(name) && setting > 1)) {
+      issues.push(`"coupling.${key}" must be ${SHARE_KEYS.has(name) ? 'a share from 0 to 1' : 'a number of 0 or more'}`);
+    } else coupling[name] = setting;
+  }
+  return coupling;
 }
 
 function systemAt(value: unknown, issues: string[]): SystemConfig | undefined {
