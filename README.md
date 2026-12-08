@@ -53,8 +53,16 @@ machine.
 bin/audit <target>                 # audits targets.json's ref (origin/main)
 bin/audit <target> --fetch         # git fetch the target first
 bin/audit <target> --ref v2.3.0    # audit a tag, e.g. a year ago, for trend
+bin/audit <target> --ref my-branch # audit another branch, local or origin/…
 bin/audit <target> --only phpcs,phpstan
 ```
+
+Every tool that reads one branch of a repository takes `--ref` to read another
+for that run, without editing `targets.json`: `bin/audit <target> --ref REF`,
+`bin/trend <target> --ref REF`, and `bin/bugrisk --ref <target>=REF`
+(repeatable; `--ref REF` alone when `--targets` names one target). A local
+branch works, unpushed commits included. `bin/contributors` has no `--ref`: it
+reads the history of every origin branch already.
 
 Output: `reports/<target>/<date>-<sha>/summary.md` and `summary.json`. Raw tool
 output goes to `raw/` beside them. All of `reports/` is gitignored and stays on
@@ -342,6 +350,7 @@ bin/trend example-app              # end of each of the last 8 quarters
 bin/trend --all                    # every target except archived ones
 bin/trend example-site --back 36 --every 6
 bin/trend example-app --dry-run
+bin/trend example-app --ref my-branch   # snapshots along another branch
 ```
 
 Audits each target as it stood in the past, so the dashboard can show
@@ -622,11 +631,13 @@ scopes; SSH gives git access only) and the Jira quality checks.
 ```sh
 bin/bugrisk                        # every detector, every target (needs bin/contributors run first)
 bin/bugrisk --targets example-app --only clones,conventions
+bin/bugrisk --ref example-app=my-branch  # that target on a branch, the rest on production
 ```
 
 Finds code that is probably wrong *today*, in what each repository's
 production branch holds (`production_ref`, else the audited `origin/` ref,
-else `origin/main`/`master`). Output quotes source, so it goes to `data/`
+else `origin/main`/`master`), or the branch `--ref` names for one run; then
+`bugrisk.md` says which targets aren't at production. Output quotes source, so it goes to `data/`
 (gitignored): `bugrisk.md` to read, `bugrisk.json` for the dashboard's
 **Bugs** view (`#/bugs`). Results are cached per production
 commit in `data/bugrisk-cache/`; a repeat run with nothing new takes seconds.

@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit import ROOT, is_git_root, load_target, run  # noqa: E402
+from audit import REF_HELP, ROOT, is_git_root, load_target, ref_overrides, run  # noqa: E402
 
 
 def period_ends(back_months: int, every: int, today: dt.date) -> list[dt.date]:
@@ -73,12 +73,14 @@ def main():
     ap.add_argument("--fetch", action="store_true", help="git fetch each target first")
     ap.add_argument("--force", action="store_true", help="re-audit snapshots that already exist")
     ap.add_argument("--dry-run", action="store_true", help="list the snapshots, audit nothing")
+    ap.add_argument("--ref", action="append", metavar="[TARGET=]REF", help=REF_HELP)
     args = ap.parse_args()
 
     conf = json.loads((ROOT / "targets.json").read_text())
     names = args.targets or ([n for n, t in conf["targets"].items() if t.get("tier") != "archived"] if args.all else [])
     if not names:
         ap.error("name one or more targets, or pass --all")
+    refs = ref_overrides(args.ref, names)
 
     ends = period_ends(args.back, args.every, dt.date.today())
     todo = []
@@ -90,7 +92,7 @@ def main():
         if args.fetch:
             run(["git", "-C", repo, "fetch", "--quiet", "origin"])
         hist = ROOT / "reports" / name / "history"
-        for sha, date in snapshots(repo, cfg["ref"], ends):
+        for sha, date in snapshots(repo, refs.get(name, cfg["ref"]), ends):
             done = (hist / f"{date}-{sha[:8]}" / "summary.json").exists()
             print(f"· {name}: {date} {sha[:8]}{'  (have it)' if done else ''}")
             if args.force or not done:

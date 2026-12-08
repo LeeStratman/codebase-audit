@@ -87,7 +87,9 @@ def snapshot(t: Target, sha: str, label: str) -> Ctx:
     return ctx
 
 
-def targets(only=None) -> list[Target]:
+def targets(only=None, refs=None) -> list[Target]:
+    """Each target at its production commit, or at refs[name] when overridden."""
+    refs = refs or {}
     conf = json.loads((ROOT / "targets.json").read_text())
     out = []
     for name in conf["targets"]:
@@ -98,10 +100,13 @@ def targets(only=None) -> list[Target]:
         cfg, repo = load_target(name)
         if not (repo.exists() and is_git_root(repo)):
             continue
-        ref = production_ref(repo, cfg)
+        ref = refs.get(name) or production_ref(repo, cfg)
         if not ref:
             continue
-        sha = git(repo, "rev-parse", f"{ref}^{{commit}}").strip()
+        try:
+            sha = git(repo, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").strip()
+        except RuntimeError:
+            raise SystemExit(f"{name}: ref {ref!r} not found in {repo}")
         out.append(Target(name, cfg, repo, ref, sha))
     return out
 

@@ -31,7 +31,9 @@ import sys
 import time
 from collections import Counter, defaultdict
 
+from audit import REF_HELP, ref_overrides
 from contrib import db
+from contrib.releases import production_ref
 from risk import analysis, clones, conventions, hotspots
 from risk.common import CFG, DATA, cached, load_triage, targets
 
@@ -100,7 +102,7 @@ def summarize(ts, leads, risk, sources, stats) -> dict:
         conf = Counter(l["confidence"] for l in mine)
         likely = conf["high"] + conf["medium"]
         targets_out.append({
-            "target": t.name, "ref": t.ref, "sha": t.sha, "kloc": round(kloc, 1),
+            "target": t.name, "ref": t.ref, "sha": t.sha, "overridden": t.ref != production_ref(t.repo, t.cfg), "kloc": round(kloc, 1),
             "leads": dict(conf), "by_detector": dict(Counter(detector_of(l["kind"]) for l in mine)),
             "likely_per_kloc": round(likely / kloc, 2) if kloc else None,
             "analysis_source": sources.get(t.name),
@@ -136,6 +138,10 @@ def md(out: dict) -> str:
          "`data/bugrisk-triage.json` as `\"<id>\": \"bug\" | \"not_a_bug\" | \"fixed\"`.", ""]
     leads = [l for l in out["leads"] if l["triage"] not in ("not_a_bug", "fixed")]
     conf = Counter(l["confidence"] for l in leads)
+    moved = [t for t in out["targets"] if t.get("overridden")]
+    if moved:
+        L += ["Not at production: " + ", ".join(f"{t['target']} at `{t['ref']}` ({t['sha'][:8]})" for t in moved)
+              + " (`--ref`).", ""]
     L += [f"**{len(leads)} open leads**: {conf['high']} high, {conf['medium']} medium, {conf['low']} low confidence.", ""]
 
     h = out["hotspots"]
@@ -233,14 +239,17 @@ def main():
     p.add_argument("command", nargs="?", default="run", choices=["run"])
     p.add_argument("--targets", nargs="*", help="limit to these targets")
     p.add_argument("--only", help=f"comma-separated subset of: {','.join(DETECTORS)}")
+    p.add_argument("--ref", action="append", metavar="[TARGET=]REF", help=REF_HELP + "; other targets stay on production")
     args = p.parse_args()
+    refs = ref_overrides(args.ref, args.targets)
     only = args.only.split(",") if args.only else DETECTORS
     con = db.connect()
     try:
         if not con.execute("SELECT count(*) FROM commits").fetchone()[0]:
             raise SystemExit("No history yet: run bin/contributors run first.")
-        ts = targets(args.targets)
-        print(f"{len(ts)} targets at their production commit")
+        ts = targets(args.targets, refs)
+        print(f"{len(ts)} targets at their production commit"
+              + "".join(f"; {t.name} at {t.ref} ({t.sha[:8]})" for t in ts if t.name in refs))
         out = build(con, ts, only)
     finally:
         con.close()

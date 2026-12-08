@@ -2151,6 +2151,30 @@ def load_target(name):
     return cfg, repo
 
 
+REF_HELP = ("branch or commit to read instead of the target's usual one: TARGET=REF (repeatable), "
+            "or just REF when one target is named")
+
+
+def ref_overrides(values, names=None) -> dict:
+    """--ref values as {target: ref}. A bare REF needs exactly one named target."""
+    known = json.loads((ROOT / "targets.json").read_text())["targets"]
+    out = {}
+    for v in values or []:
+        target, sep, ref = v.partition("=")
+        if not sep:
+            if not names or len(names) != 1:
+                raise SystemExit(f"--ref {v}: name the target as TARGET={v}, or name exactly one target")
+            target, ref = names[0], v
+        if target not in known:
+            raise SystemExit(f"--ref {v}: unknown target {target!r}")
+        if names and target not in names:
+            raise SystemExit(f"--ref {v}: {target} isn't one of the targets named")
+        if not ref:
+            raise SystemExit(f"--ref {v}: no ref given")
+        out[target] = ref
+    return out
+
+
 def export_tree(repo, ref, dest):
     """Check out `ref` into `dest` without writing to `repo`.
 
@@ -2197,7 +2221,7 @@ def copy_worktree(repo, dest, exclude):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target")
-    ap.add_argument("--ref", help="git ref to audit (default from targets.json, usually origin/main)")
+    ap.add_argument("--ref", help="branch or commit to audit instead of the target's ref in targets.json")
     ap.add_argument("--fetch", action="store_true", help="git fetch the target's remote first")
     ap.add_argument("--only", help=f"comma-separated subset of: {','.join(STEPS)}")
     ap.add_argument("--history", action="store_true",
