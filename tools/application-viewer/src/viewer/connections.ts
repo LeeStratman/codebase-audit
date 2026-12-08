@@ -1,4 +1,5 @@
 import { compareStrings } from '../core/model/ids.ts';
+import type { Issue } from '../core/detectors/index.ts';
 import type { Element, ElementId, ElementKind, Relationship, RelationshipId, RelationshipKind } from '../core/model/index.ts';
 import { involvedElementIds } from './issue-focus.ts';
 import type { ReportIndex } from './report-index.ts';
@@ -16,8 +17,8 @@ export interface Connection {
   kinds: RelationshipKind[];
   count: number;
   relationshipIds: RelationshipId[];
-  /** issues involving the neighbour or anything in it */
-  issueCount: number;
+  /** issues involving the neighbour or anything in it, not only these relationships */
+  issues: readonly Issue[];
   /** every arrow to the neighbour is hidden by Show outside code or Show interfaces (a file reached only through an interface, say) */
   hidden: boolean;
 }
@@ -53,7 +54,7 @@ export function connectionsOf(index: ReportIndex, id: ElementId, visibility: Vis
   const peerKinds = peerKindsOf(box);
   const isInside = (other: ElementId) => index.ancestorsOrSelf(other).includes(id);
   const aroundBox = new Set(index.ancestorsOrSelf(id));
-  const issueCounts = issueCountsByElement(index);
+  const issues = issuesByElement(index);
   const groups = new Map<string, Connection>();
   for (const relationship of index.data.relationships) {
     const fromInside = isInside(relationship.from);
@@ -64,7 +65,7 @@ export function connectionsOf(index: ReportIndex, id: ElementId, visibility: Vis
     const key = `${direction} ${peer.id}`;
     let connection = groups.get(key);
     if (!connection) {
-      connection = { peer, direction, kinds: [], count: 0, relationshipIds: [], issueCount: issueCounts.get(peer.id) ?? 0, hidden: true };
+      connection = { peer, direction, kinds: [], count: 0, relationshipIds: [], issues: issues.get(peer.id) ?? [], hidden: true };
       groups.set(key, connection);
     }
     connection.hidden &&= isArrowHidden(index, relationship, visibility);
@@ -81,7 +82,7 @@ export function connectionsOf(index: ReportIndex, id: ElementId, visibility: Vis
 export function sortConnections(list: readonly Connection[], by: ConnectionSort): Connection[] {
   const primary: Record<ConnectionSort, (a: Connection, b: Connection) => number> = {
     count: (a, b) => b.count - a.count,
-    issues: (a, b) => b.issueCount - a.issueCount,
+    issues: (a, b) => b.issues.length - a.issues.length,
     size: (a, b) => b.peer.metrics.lines - a.peer.metrics.lines,
     name: (a, b) => compareStrings(a.peer.name, b.peer.name),
   };
@@ -98,12 +99,12 @@ function isArrowHidden(index: ReportIndex, relationship: Relationship, visibilit
   return (!visibility.showExternal && ends.some((id) => isExternal(index, id))) || (!visibility.showInterfaces && ends.some((id) => isInInterface(index, id)));
 }
 
-/** Per element: how many issues involve it or anything inside it (each issue counted once per element) */
-function issueCountsByElement(index: ReportIndex): Map<ElementId, number> {
-  const counts = new Map<ElementId, number>();
+/** Per element: the issues involving it or anything inside it (each issue once per element, in report order) */
+function issuesByElement(index: ReportIndex): Map<ElementId, Issue[]> {
+  const found = new Map<ElementId, Issue[]>();
   for (const issue of index.data.issues) {
     const involved = new Set(involvedElementIds(issue, index).flatMap((id) => index.ancestorsOrSelf(id)));
-    for (const id of involved) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const id of involved) found.set(id, [...(found.get(id) ?? []), issue]);
   }
-  return counts;
+  return found;
 }

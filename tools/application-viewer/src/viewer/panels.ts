@@ -29,6 +29,13 @@ export interface PanelHandlers {
   back(): void;
   leaveFocus(): void;
   sortConnections(by: ConnectionSort): void;
+  /** open or close the list of a connection's issues (key from connectionIssuesKey) */
+  toggleConnectionIssues(key: string): void;
+}
+
+/** Names one connection row's issue list, so it stays open while the panel is redrawn */
+export function connectionIssuesKey(boxId: ElementId, connection: Connection): string {
+  return `${boxId} ${connection.direction} ${connection.peer.id}`;
 }
 
 /** What the details of a selected box need besides the box itself */
@@ -38,6 +45,8 @@ export interface DetailsView {
   /** undefined for an arrow */
   connections: Connections | undefined;
   sort: ConnectionSort;
+  /** connection rows whose issue lists are open (keys from connectionIssuesKey) */
+  openIssueLists: ReadonlySet<string>;
   /** the box is the one being focused on */
   focused: boolean;
 }
@@ -66,7 +75,7 @@ function elementDetails(element: Element, index: ReportIndex, state: DetailsView
     ]),
     metricsTable(element),
     ...implementsSection(element, index, handlers),
-    ...(state.connections ? [connectionsSection(state.connections, state.sort, index, handlers)] : []),
+    ...(state.connections ? [connectionsSection(element.id, state.connections, state.sort, state.openIssueLists, index, handlers)] : []),
     ...(issues.length > 0 ? [section('Issues', issues.map((issue) => issueItem(issue, handlers)))] : []),
     ...(members.length > 0 ? [section('Members', members.map((member) => elementLink(member, handlers)))] : []),
     ...externalSection(element, index, handlers),
@@ -78,19 +87,21 @@ function elementDetails(element: Element, index: ReportIndex, state: DetailsView
  * The box's neighbours at its own depth, one row per neighbour and direction; each row steps to the neighbour,
  * and the code lines behind it open underneath. Neighbours the diagram is hiding are counted, not listed.
  */
-export function connectionsSection(connections: Connections, sort: ConnectionSort, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
+export function connectionsSection(boxId: ElementId, connections: Connections, sort: ConnectionSort, openIssueLists: ReadonlySet<string>, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
   const sorter = html('select', { 'data-focus-key': 'action:sort-connections' }, SORT_OPTIONS.map(([value, label]) =>
     html('option', { value, ...(value === sort && { selected: '' }) }, [label])));
   sorter.addEventListener('change', () => handlers.sortConnections(sorter.value as ConnectionSort));
   return html('section', { class: 'panel-section connections' }, [
     html('div', { class: 'section-header' }, [html('h3', {}, ['Connections']), html('label', { class: 'sort' }, ['Sort by ', sorter])]),
-    directionGroup('Uses', 'uses', connections.uses, sort, index, handlers),
-    directionGroup('Used by', 'used-by', connections.usedBy, sort, index, handlers),
+    directionGroup('Uses', 'uses', connections.uses, { boxId, sort, openIssueLists }, index, handlers),
+    directionGroup('Used by', 'used-by', connections.usedBy, { boxId, sort, openIssueLists }, index, handlers),
   ]);
 }
 
-function directionGroup(title: string, key: string, list: readonly Connection[], sort: ConnectionSort, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
-  const shown = sortConnections(list.filter((connection) => !connection.hidden), sort);
+interface RowOptions { boxId: ElementId; sort: ConnectionSort; openIssueLists: ReadonlySet<string>; }
+
+function directionGroup(title: string, key: string, list: readonly Connection[], options: RowOptions, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
+  const shown = sortConnections(list.filter((connection) => !connection.hidden), options.sort);
   const hidden = list.filter((connection) => connection.hidden);
   const outside = hidden.filter((connection) => isExternal(index, connection.peer.id)).length;
   const notes = [
@@ -100,26 +111,45 @@ function directionGroup(title: string, key: string, list: readonly Connection[],
   return html('div', { class: 'connection-group' }, [
     html('h4', {}, [`${title} (${shown.length})`]),
     ...(shown.length > 0
-      ? [html('ul', { class: 'plain-list connection-list' }, shown.map((connection) => connectionRow(connection, key, index, handlers)))]
+      ? [html('ul', { class: 'plain-list connection-list' }, shown.map((connection) => connectionRow(connection, key, options, index, handlers)))]
       : notes.length === 0 ? [html('span', { class: 'hint' }, ['Nothing'])] : []),
     ...notes.map((note) => html('p', { class: 'hint' }, [note])),
   ]);
 }
 
-function connectionRow(connection: Connection, key: string, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
+function connectionRow(connection: Connection, key: string, options: RowOptions, index: ReportIndex, handlers: PanelHandlers): HTMLElement {
   const { peer } = connection;
   const step = html('button', { class: 'link step', type: 'button', title: `Step to ${peer.qualifiedName}`, 'data-focus-key': `step:${key}:${peer.id}` }, [peer.name]);
   step.addEventListener('click', () => handlers.step(peer.id));
-  const issues = connection.issueCount === 0 ? [] : [` · ${connection.issueCount} ${connection.issueCount === 1 ? 'issue' : 'issues'}`];
+  const issues = connectionIssues(connection, options, handlers);
   const relationships = connection.relationshipIds.map((id) => index.relationship(id)).filter((rel): rel is Relationship => rel !== undefined);
   return html('li', { class: 'connection' }, [
     step,
-    html('span', { class: 'connection-meta' }, [`${peer.kind} · ${connection.kinds.join(', ')} ×${connection.count}`, ...issues]),
+    html('span', { class: 'connection-meta' }, [`${peer.kind} · ${connection.kinds.join(', ')} ×${connection.count}`, ...issues.toggle]),
+    ...issues.list,
     html('details', {}, [
       html('summary', {}, ['Where in the code']),
       html('ul', { class: 'plain-list' }, relationships.map((rel) => relationshipItem(rel, index, handlers))),
     ]),
   ]);
+}
+
+/**
+ * The neighbour's issues are about the neighbour as a whole, not these relationships, so the count says "inside"
+ * and opens the list; each issue highlights on the diagram as it does on the Issues tab.
+ */
+function connectionIssues(connection: Connection, options: RowOptions, handlers: PanelHandlers): { toggle: (string | HTMLElement)[]; list: HTMLElement[] } {
+  const count = connection.issues.length;
+  if (count === 0) return { toggle: [], list: [] };
+  const listKey = connectionIssuesKey(options.boxId, connection);
+  const open = options.openIssueLists.has(listKey);
+  const toggle = html('button', {
+    class: 'link issue-toggle', type: 'button', 'aria-expanded': String(open), 'data-focus-key': `issues:${listKey}`,
+    title: `Issues involving ${connection.peer.qualifiedName} or anything in it`,
+  }, [`${count} ${count === 1 ? 'issue' : 'issues'} inside`]);
+  toggle.addEventListener('click', () => handlers.toggleConnectionIssues(listKey));
+  const list = open ? [html('div', { class: 'connection-issues' }, connection.issues.map((issue) => issueItem(issue, handlers)))] : [];
+  return { toggle: [' · ', toggle], list };
 }
 
 /** The steps taken while focusing: Back, a breadcrumb per step (steps after the current one stay until a new step), Leave */

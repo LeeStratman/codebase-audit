@@ -60,6 +60,8 @@ interface ViewState {
   exploration: Exploration | undefined;
   /** kept across steps */
   connectionSort: ConnectionSort;
+  /** connection rows whose issue lists are open (keys from connectionIssuesKey) */
+  openIssueLists: Set<string>;
   /** lay out every arrow even in a dense view; a reader preference, kept across levels */
   showAllArrows: boolean;
 }
@@ -125,7 +127,7 @@ class ViewerApp {
     this.state = {
       level, expanded: expansionForLevel(index, level), showExternal: showsOutsideCode(level), showInterfaces: false,
       selection: undefined, focusedIssue: undefined, tab: index.data.issues.length > 0 ? 'issues' : 'legend',
-      exploration: undefined, connectionSort: 'count', showAllArrows: false,
+      exploration: undefined, connectionSort: 'count', openIssueLists: new Set(), showAllArrows: false,
     };
   }
 
@@ -247,6 +249,10 @@ class ViewerApp {
     back: () => this.moveAlong(stepBack),
     leaveFocus: () => this.leaveFocus(),
     sortConnections: (by) => { this.state.connectionSort = by; this.renderSidebar(); },
+    toggleConnectionIssues: (key) => {
+      if (!this.state.openIssueLists.delete(key)) this.state.openIssueLists.add(key);
+      this.renderSidebar();
+    },
   };
 
   /** True when handled; the diagram's own keys run only otherwise */
@@ -751,6 +757,7 @@ class ViewerApp {
       expanded: element !== undefined && this.state.expanded.has(element.id),
       connections: element && connectionsOf(this.index, element.id, this.visibility()),
       sort: this.state.connectionSort,
+      openIssueLists: this.state.openIssueLists,
       focused: trail !== undefined && element !== undefined && currentStep(trail) === element.id,
     }, this.panelHandlers);
   }

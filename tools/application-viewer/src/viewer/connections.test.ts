@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { containerElementId, libraryElementId, moduleElementId, rootModuleId } from '../core/model/index.ts';
+import type { Issue } from '../core/detectors/index.ts';
 import type { Element, ElementId } from '../core/model/index.ts';
 import { connectionsOf, peerKindsOf, sortConnections } from './connections.ts';
 import type { Connection } from './connections.ts';
@@ -15,9 +16,9 @@ function peersOf(list: readonly Connection[]): ElementId[] {
   return list.map((connection) => connection.peer.id);
 }
 
-function connection(name: string, values: Partial<Pick<Connection, 'count' | 'issueCount'>> & { lines?: number }): Connection {
+function connection(name: string, values: Partial<Pick<Connection, 'count'>> & { issueCount?: number; lines?: number }): Connection {
   const peer = { id: `test:${name}`, name, metrics: { lines: values.lines ?? 0 } } as unknown as Element;
-  return { peer, direction: 'uses', kinds: ['calls'], count: values.count ?? 1, relationshipIds: [], issueCount: values.issueCount ?? 0, hidden: false };
+  return { peer, direction: 'uses', kinds: ['calls'], count: values.count ?? 1, relationshipIds: [], issues: Array.from({ length: values.issueCount ?? 0 }, () => ({}) as Issue), hidden: false };
 }
 
 describe('peerKindsOf', () => {
@@ -75,10 +76,10 @@ describe('connectionsOf', () => {
     assert.deepEqual({ kinds: toPricing?.kinds, count: toPricing?.count, relationships: toPricing?.relationshipIds.length }, { kinds: ['calls'], count: 1, relationships: 1 });
   });
 
-  it('counts the issues involving each neighbour', () => {
+  it('lists the issues involving each neighbour', () => {
     const { uses } = connectionsOf(shopIndex(), SHOP.cartFile.id, SHOWING_ALL);
 
-    assert.deepEqual(uses.map((row) => row.issueCount), [0, 1]);
+    assert.deepEqual(uses.map((row) => row.issues.map((issue) => issue.id)), [[], ['cycle:file:php:pricing/price.php']]);
   });
 
   it('flags outside code as hidden when outside code is not shown, and keeps it', () => {

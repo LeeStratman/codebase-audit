@@ -103,6 +103,9 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 .connection .step { font-weight: 600; }
 .connection-meta { display: block; font-size: 12px; color: var(--ink-secondary); }
 .connection details { font-size: 12px; }
+.connection .issue-toggle { font-family: inherit; font-size: inherit; color: inherit; word-break: normal; }
+.connection-issues { margin: 4px 0; }
+.connection-issues .issue-item { font-size: 12px; }
 .connection summary { cursor: pointer; color: var(--ink-muted); }
 .trail-host:empty { display: none; }
 .trail { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-raised); }
