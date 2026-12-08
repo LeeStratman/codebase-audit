@@ -1,7 +1,7 @@
 // Security step cards: secrets, semgrep, what the web root exposes, Slim apps,
 // dependency advisories and copied-in libraries. Files that may hold a secret
 // (a key, .env, a hard-coded credential) are shown as text, never opened.
-import { Fold, H3, Mono, Muted, Note, type Tone, ToneBadge, num, plural } from '@/components/kit';
+import { Fold, H3, Mono, Muted, Note, type Tone, ToneBadge, type Urgency, num, plural } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import type { Summary } from '@/lib/store';
 
@@ -336,13 +336,13 @@ export const VendoredCard: CardBody = ({ r }) => (
 
 SecretsCard.result = ({ r }) => {
   if (!isNum(r.findings)) return null;
-  if (r.findings === 0) return { sentence: 'No secrets in git history', tone: 'good', allClear: true };
+  if (r.findings === 0) return { sentence: 'No secrets in git history', urgency: 'none', allClear: true };
   const current = isNum(r.in_current_tree) ? r.in_current_tree : 0;
   return {
     sentence: current
       ? `${num(current)} ${plural(current, 'secret')} still in current code (${num(r.findings)} found in git history)`
       : `${num(r.findings)} ${plural(r.findings, 'secret')} found in git history, all since removed from the code`,
-    tone: current ? 'bad' : 'warn',
+    urgency: current ? 'now' : 'next',
     allClear: false,
     explanations: ['Secret values are redacted in the audit and never shown here. A secret removed from the code is still in git history and should be rotated.'],
   };
@@ -350,11 +350,12 @@ SecretsCard.result = ({ r }) => {
 
 SemgrepCard.result = ({ r }) => {
   if (!isNum(r.findings)) return null;
-  if (r.findings === 0) return { sentence: 'No Semgrep findings', tone: 'good', allClear: true };
+  if (r.findings === 0) return { sentence: 'No Semgrep findings', urgency: 'none', allClear: true };
   const errors = isNum(r.by_severity?.ERROR) ? r.by_severity.ERROR : 0;
   return {
     sentence: `${num(r.findings)} Semgrep ${plural(r.findings, 'finding')}${errors ? `, ${num(errors)} of ERROR severity` : ''}`,
-    tone: errors ? 'bad' : 'warn',
+    // As the Fix-first list ranks it: ERROR findings next, the rest later.
+    urgency: errors ? 'next' : 'later',
     allClear: false,
   };
 };
@@ -363,12 +364,12 @@ WebrootCard.result = ({ r }) => {
   const sev = r.by_severity;
   if (!isNum(sev?.high) || !isNum(sev?.medium) || !isNum(sev?.low) || !isNum(r.files_served)) return null;
   const served = `${num(r.files_served)} ${plural(r.files_served, 'file')} a server would serve`;
-  if (!sev.high && !sev.medium && !sev.low) return { sentence: `Nothing risky among the ${served}`, tone: 'good', allClear: true };
-  if (!sev.high && !sev.medium) return { sentence: `Nothing high or medium among the ${served}; ${num(sev.low)} low`, tone: 'good', allClear: false };
+  if (!sev.high && !sev.medium && !sev.low) return { sentence: `Nothing risky among the ${served}`, urgency: 'none', allClear: true };
+  if (!sev.high && !sev.medium) return { sentence: `Nothing high or medium among the ${served}; ${num(sev.low)} low`, urgency: 'later', allClear: false };
   const parts = [sev.high && `${num(sev.high)} high`, sev.medium && `${num(sev.medium)} medium`].filter(Boolean).join(', ');
   return {
     sentence: `${parts} risk${sev.high + sev.medium === 1 ? '' : 's'} among the ${served}`,
-    tone: sev.high ? 'bad' : 'warn',
+    urgency: sev.high ? 'now' : 'next',
     allClear: false,
     explanations: sev.high ? ['Check each high finding against the server or with a request to staging before acting on it.'] : [],
   };
@@ -382,25 +383,31 @@ DependenciesCard.result = ({ r }) => {
   if (unsplit.length) {
     return {
       sentence: `Production packages couldn't be checked apart from dev ones for ${unsplit.map((s) => s.name).join(' and ')}; ${describe(unsplit.reduce((t, s) => add(t, s.all!), ZERO))} across all packages`,
-      tone: 'warn', allClear: false, explanations: [lockfiles],
+      urgency: 'next', allClear: false, explanations: [lockfiles],
     };
   }
   const prod = sc.reduce((t, s) => add(t, s.prod!), ZERO);
   const dev = sc.reduce((t, s) => add(t, s.dev!), ZERO);
   const major = ((r.composer_outdated_direct?.major_behind || []) as string[]).length;
-  if (!total(prod) && !total(dev) && !major) return { sentence: 'No known vulnerabilities in any package', tone: 'good', allClear: true };
-  const devPart = total(dev)
-    ? `; ${num(total(dev))} in dev-only ${sc.filter((s) => total(s.dev!)).map((s) => s.name).join(' and ')} packages` : '';
+  if (!total(prod) && !total(dev) && !major) return { sentence: 'No known vulnerabilities in any package', urgency: 'none', allClear: true };
+  const devScopes = sc.filter((s) => total(s.dev!)).map((s) => s.name).join(' and ');
+  const more: { sentence: string; urgency: Urgency }[] = [
+    ...(total(dev) ? [{ sentence: `${num(total(dev))} known vulnerabilities in dev-only ${devScopes} packages`, urgency: 'later' as const }] : []),
+    ...(major ? [{ sentence: `${num(major)} direct Composer ${plural(major, 'package')} a major version behind`, urgency: 'later' as const }] : []),
+  ];
   const prodSerious = prod.critical + prod.high;
   return {
     sentence: prodSerious
       ? `${describe({ ...prod, moderate: 0, low: 0 })} ${plural(prodSerious, 'advisory', 'advisories')} in production packages${prod.moderate ? ` (${num(prod.moderate)} moderate)` : ''}`
       : prod.moderate
-        ? `${num(prod.moderate)} moderate ${plural(prod.moderate, 'advisory', 'advisories')} in production packages${devPart}`
+        ? `${num(prod.moderate)} moderate ${plural(prod.moderate, 'advisory', 'advisories')} in production packages`
         : prod.low
-          ? `Only low-severity advisories in production packages${devPart}`
-          : `No known vulnerabilities in production packages${devPart}`,
-    tone: prodSerious ? 'bad' : prod.moderate ? 'warn' : 'good',
+          ? 'Only low-severity advisories in production packages'
+          : 'No known vulnerabilities in production packages',
+    // Production alone sets the main answer, ranked as the summary's Fix-first list does
+    // (critical: now, high: next); dev-only advisories and outdated packages get their own lines.
+    urgency: prod.critical ? 'now' : prodSerious || prod.moderate ? 'next' : prod.low ? 'later' : 'none',
+    more,
     allClear: false,
     explanations: [lockfiles],
   };

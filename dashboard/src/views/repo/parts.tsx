@@ -4,12 +4,16 @@
 import { createContext, useContext } from 'react';
 
 import { FileLink } from '@/components/file-link';
-import { ResultLine, type ResultTone, Section } from '@/components/kit';
+import { Link, ResultLine, Section, UrgencyTag, type Urgency } from '@/components/kit';
+import { format } from '@/lib/router';
 import { step } from '@/lib/grading';
 import type { RepoRecord, Summary } from '@/lib/store';
+
+import type { ActionItem, ActionList } from './action-items';
 import { cn } from '@/lib/utils';
 
-export type RepoCtx = { repo: RepoRecord; s: Summary };
+// actions: built once by RepoPage, read by the summary's action list and by every card frame.
+export type RepoCtx = { repo: RepoRecord; s: Summary; actions: ActionList };
 const Ctx = createContext<RepoCtx | null>(null);
 export const RepoProvider = Ctx.Provider;
 export const useRepo = () => useContext(Ctx)!;
@@ -32,11 +36,14 @@ export function Path({ file, line, link = true }: { file: string; line?: number 
 export interface CardResult {
   /** One plain sentence, e.g. "No secrets in git history". */
   sentence: string;
-  tone: ResultTone;
+  urgency: Urgency;
   /** True: the frame leaves the body out and drops `explanations`. */
   allClear: boolean;
   /** Notes about the findings (e.g. the rotation warning). The footer shows them only when !allClear. */
   explanations?: React.ReactNode[];
+  /** Answers about a separate part, each on its own tagged line under the main one
+   *  (e.g. dev-only packages under production), so a clean main answer stays green. */
+  more?: { sentence: string; urgency: Urgency }[];
 }
 
 /** Returns null when the record can't support an answer (fields missing or malformed);
@@ -50,8 +57,9 @@ export type CardBody = ((p: { r: Summary; s: Summary }) => React.ReactNode) & { 
  *  result definition), its body (left out when all clear), then a footer of
  *  explanations, the step's tool and its note. */
 export function StepCard({ name, title, wide, body: Body }: { name: string; title: string; wide?: boolean; body: CardBody }) {
-  const { s } = useRepo();
+  const { repo, s, actions } = useRepo();
   const r = s.results?.[name];
+  const onList = actions.items.filter((i) => i.source === name);
   let inner: React.ReactNode;
   if (!r) inner = <Skipped>Not run.</Skipped>;
   else if (r.status && r.status !== 'ok') inner = <Skipped>{r.status === 'skipped' ? 'Skipped' : 'Error'}: {r.reason || 'no reason given'}</Skipped>;
@@ -60,13 +68,39 @@ export function StepCard({ name, title, wide, body: Body }: { name: string; titl
     const footer = [...(result && !result.allClear ? result.explanations || [] : []), r.tool, r.note].filter(Boolean);
     inner = (
       <>
-        {result && <ResultLine tone={result.tone}>{result.sentence}</ResultLine>}
+        {(result || onList.length > 0) && (
+          <div className="mb-3 space-y-1.5">
+            {result && <ResultLine urgency={result.urgency}>{result.sentence}</ResultLine>}
+            {(result?.more || []).map((m, i) => <ResultLine key={i} urgency={m.urgency} secondary>{m.sentence}</ResultLine>)}
+            <CardActionMarker repo={repo.name} items={onList} />
+          </div>
+        )}
         {!result?.allClear && <Body r={r} s={s} />}
         <CardFooter items={footer} />
       </>
     );
   }
   return <Section id={`sec-${name}`} title={title} wide={wide} className="scroll-mt-4">{inner}</Section>;
+}
+
+/** The route to an action item on the summary tab: it opens there, scrolled into view. */
+export const actionRoute = (repo: string, id: string) => ({ view: 'repo' as const, repo, tab: 'summary' as const, section: `action-${id}` });
+
+/** Under a card's answers: where its findings sit on the summary's action list, each linking there.
+ *  A Fix-first item shows its title; a line taken from this card's own answers needs only its number. */
+function CardActionMarker({ repo, items }: { repo: string; items: ActionItem[] }) {
+  if (!items.length) return null;
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-fine text-muted-foreground">
+      <span>On the action list:</span>
+      {items.map((i) => (
+        <span key={i.id} className="inline-flex items-baseline gap-1.5">
+          <UrgencyTag urgency={i.tier} className="px-1 py-0 font-normal" />
+          <Link href={format(actionRoute(repo, i.id))}>#{i.number}{i.fix ? ` ${i.fix.title}` : ''}</Link>
+        </span>
+      ))}
+    </p>
+  );
 }
 
 /** The card's explanations, set apart from its data, one per line. */

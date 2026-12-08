@@ -153,11 +153,13 @@ export const SizeCard: CardBody = ({ r }) => {
 
 PhpcsCard.result = ({ r }) => {
   if (!isNum(r.errors) || !isNum(r.warnings)) return null;
-  if (r.errors === 0 && r.warnings === 0) return { sentence: 'No coding-standard errors or warnings', tone: 'good', allClear: true };
+  if (r.errors === 0 && r.warnings === 0) return { sentence: 'No coding-standard errors or warnings', urgency: 'none', allClear: true };
   const nonFormatting = isNum(r.non_formatting_errors) ? ` (${num(r.non_formatting_errors)} not formatting)` : '';
+  // More than 20 escaping, sanitising or nonce errors is next on the Fix-first list; the rest is later.
+  const security = r.by_category?.security?.errors || 0;
   return {
-    sentence: `${num(r.errors)} ${plural(r.errors, 'error')}${nonFormatting}, ${num(r.warnings)} ${plural(r.warnings, 'warning')}`,
-    tone: 'warn',
+    sentence: `${num(r.errors)} ${plural(r.errors, 'error')}${nonFormatting}, ${num(r.warnings)} ${plural(r.warnings, 'warning')}${security ? `; ${num(security)} escaping, sanitising or nonce` : ''}`,
+    urgency: security > 20 ? 'next' : 'later',
     allClear: false,
   };
 };

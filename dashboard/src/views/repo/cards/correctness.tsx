@@ -1,5 +1,5 @@
 // Correctness step cards: PHPStan, ESLint and the TypeScript type check.
-import { H3, Mono, Note, type ResultTone, Tiles, num, plural } from '@/components/kit';
+import { H3, Mono, Note, type Urgency, Tiles, num, plural } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { gpaLetter, reportCard } from '@/lib/grading';
@@ -88,11 +88,11 @@ JsLintCard.result = ({ r }) => {
   if (!isNum(r.findings)) return null;
   const unparsed = isNum(r.files_not_parsed) ? r.files_not_parsed : 0;
   const security = isNum(r.security_findings) ? r.security_findings : 0;
-  if (r.findings === 0 && !unparsed) return { sentence: 'No lint findings', tone: 'good', allClear: true };
-  if (r.findings === 0) return { sentence: `No lint findings, but ${num(unparsed)} ${plural(unparsed, 'file')} could not be parsed`, tone: 'warn', allClear: false };
+  if (r.findings === 0 && !unparsed) return { sentence: 'No lint findings', urgency: 'none', allClear: true };
+  if (r.findings === 0) return { sentence: `No lint findings, but ${num(unparsed)} ${plural(unparsed, 'file')} could not be parsed`, urgency: 'later', allClear: false };
   return {
     sentence: `${num(r.findings)} lint ${plural(r.findings, 'finding')}${security ? `, ${num(security)} security` : ''}`,
-    tone: security ? 'bad' : 'warn',
+    urgency: 'later', // the Fix-first list ranks lint findings, security rules included, as later
     allClear: false,
   };
 };
@@ -101,17 +101,18 @@ TypecheckCard.result = ({ r }) => {
   if (!isNum(r.errors)) return null;
   const configErrors = Array.isArray(r.config_errors) ? r.config_errors.length : 0;
   const caveat = r.node_modules_linked ? [] : ['No node_modules in the checkout, so imported packages’ types were missing.'];
-  if (r.errors === 0 && !configErrors) return { sentence: 'No type errors', tone: 'good', allClear: true };
+  if (r.errors === 0 && !configErrors) return { sentence: 'No type errors', urgency: 'none', allClear: true };
   return {
     sentence: configErrors && !r.errors ? 'The tsconfig has errors' : `${num(r.errors)} type ${plural(r.errors, 'error')}`,
-    tone: 'bad',
+    urgency: 'later', // as the Fix-first list ranks type errors
     allClear: false,
     explanations: caveat,
   };
 };
 
-// The grade's own points for this measure (4 = A … 0 = F), so the answer's colour matches the report card.
-const PHPSTAN_TONE: ResultTone[] = ['bad', 'bad', 'warn', 'good', 'good'];
+// By the grade's own points for this measure (4 = A … 0 = F): C and below are quality debt the
+// Fix-first list ranks later; A and B leave nothing to do.
+const PHPSTAN_URGENCY: Urgency[] = ['later', 'later', 'later', 'none', 'none'];
 
 PhpstanCard.result = ({ r, s }) => {
   const levels = phpstanLevels(r);
@@ -128,19 +129,19 @@ PhpstanCard.result = ({ r, s }) => {
   const cleanTo = r.highest_clean_level_checked;
   if (errors === 0) {
     if (!deeper.length) {
-      return { sentence: `No errors at level ${cleanTo ?? GRADED_LEVEL}${cleanTo != null && String(cleanTo) !== GRADED_LEVEL ? ', the highest level checked' : ''}`, tone: 'good', allClear: true };
+      return { sentence: `No errors at level ${cleanTo ?? GRADED_LEVEL}${cleanTo != null && String(cleanTo) !== GRADED_LEVEL ? ', the highest level checked' : ''}`, urgency: 'none', allClear: true };
     }
     const [lvl, v] = deeper[0];
     return {
       sentence: `No errors at level ${GRADED_LEVEL} (graded)${cleanTo != null ? `, clean up to level ${cleanTo}` : ''}; ${num(levelErrors(v))} at level ${lvl}`,
-      tone: 'good', allClear: false, explanations: notes,
+      urgency: 'later', allClear: false, explanations: notes,
     };
   }
   const m = reportCard(s).cats.flatMap((c) => c.measures).find((x) => x.id === 'phpstan');
   const perK = graded!.per_kloc_excl_unresolved ?? graded!.per_kloc;
   return {
     sentence: `${num(errors)} ${plural(errors, 'error')} at level ${GRADED_LEVEL}${isNum(perK) ? `, ${num(perK, 1)} per 1,000 PHP lines` : ''}${m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : ''}`,
-    tone: m?.pts != null ? PHPSTAN_TONE[m.pts] : 'warn',
+    urgency: m?.pts != null ? PHPSTAN_URGENCY[m.pts] : 'later',
     allClear: false,
     explanations: notes,
   };

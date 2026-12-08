@@ -57,8 +57,9 @@ export const Link = ({ href, children }: { href: string; children: React.ReactNo
 // ---- badges and tooltips ---------------------------------------------------------
 
 export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'na';
-/** The tones a card's answer can have. */
-export type ResultTone = Extract<Tone, 'good' | 'warn' | 'bad'>;
+/** How soon a card's answer needs acting on: it sets the answer's word and colour. The same
+ *  Now / Next / Later the summary's Fix-first list uses. */
+export type Urgency = 'now' | 'next' | 'later' | 'none';
 const TONE: Record<Tone, string> = {
   good: 'bg-good-bg text-good',
   warn: 'bg-warn-bg text-warn',
@@ -71,15 +72,28 @@ export function ToneBadge({ tone, title, className, children }: { tone: Tone; ti
   return <Badge title={title} className={cn('font-semibold tabular-nums', TONE[tone], className)}>{children}</Badge>;
 }
 
-const RESULT_TEXT: Record<ResultTone, string> = { good: 'text-good', warn: 'text-warn', bad: 'text-bad' };
-const RESULT_DOT: Record<ResultTone, string> = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad' };
+const URGENCY: Record<Urgency | 'basics', { label: string; className: string }> = {
+  now: { label: 'Fix now', className: 'bg-bad-bg text-bad' },
+  next: { label: 'Fix next', className: 'bg-warn-bg text-warn' },
+  later: { label: 'Fix later', className: 'bg-later-bg text-later' },
+  none: { label: 'Nothing to do', className: 'bg-good-bg text-good' },
+  // Fix-first's setup tier: small one-off fixes, not ranked by urgency.
+  basics: { label: 'Basics', className: 'border bg-background text-muted-foreground' },
+};
 
-/** The card's answer, directly under its title, coloured by tone. */
-export function ResultLine({ tone, children }: { tone: ResultTone; children: React.ReactNode }) {
+/** An urgency as a word in its colour: the tag on card answers and action items. */
+export function UrgencyTag({ urgency, className }: { urgency: Urgency | 'basics'; className?: string }) {
+  const u = URGENCY[urgency];
+  return <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-label font-semibold whitespace-nowrap', u.className, className)}>{u.label}</span>;
+}
+
+/** The card's answer, directly under its title: how urgent it is, in words and colour, then the
+ *  sentence. `secondary` lines answer for a separate part (dev-only packages) under the main one. */
+export function ResultLine({ urgency, secondary, children }: { urgency: Urgency; secondary?: boolean; children: React.ReactNode }) {
   return (
-    <p className={cn('mb-2 flex items-baseline gap-2 text-body font-semibold', RESULT_TEXT[tone])}>
-      <i className={cn('inline-block size-2 shrink-0 -translate-y-px rounded-full', RESULT_DOT[tone])} aria-hidden="true" />
-      {children}
+    <p className={cn('flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body', secondary ? 'font-normal' : 'font-semibold')}>
+      <UrgencyTag urgency={urgency} />
+      <span>{children}</span>
     </p>
   );
 }

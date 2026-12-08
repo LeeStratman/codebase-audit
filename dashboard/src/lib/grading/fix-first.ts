@@ -1,4 +1,4 @@
-// "Fix these first": a short, ranked list of what to improve in one
+// The Fix-first rules behind the summary's action items: a short, ranked list of what to improve in one
 // repository, written for the developer who works in it. Every item comes
 // from data the audit, the practices step and bin/bugrisk already hold; the
 // rules below only choose, rank and phrase.
@@ -13,7 +13,15 @@ export type FixItem = {
   link?: { href: string; text: string } | null;
   /** What the rule behind the item could not check, so a reader can weigh it */
   unchecked?: string;
+  /** Stable name of the rule that produced it, e.g. "webReachable". Set explicitly per rule:
+   *  minified function names can't be relied on. */
+  rule: string;
+  /** The audit step whose card holds the evidence, e.g. "webroot"; null when no single card does
+   *  (likely bugs, the WordPress entry-point check). */
+  source: string | null;
 };
+/** What a rule itself returns: named() adds its rule name and source. */
+type RuleItem = Omit<FixItem, 'rule' | 'source'>;
 /** How active each file is: changes this year, and the bug-risk model's view of it. */
 type Activity = Record<string, { changes?: number; risk?: number; fixes?: number }>;
 
@@ -60,8 +68,20 @@ const LIB_FIX: Record<string, string> = {
   default: 'Install it with Composer or npm so updates and audit alerts reach you, then delete the copied folder.',
 };
 
+/** A rule with its stable name and the step whose card holds its evidence. */
+const named = (rule: string, source: string | null, fn: (s: Summary, act: Activity) => RuleItem | null) =>
+  (s: Summary, act: Activity): FixItem | null => {
+    try {
+      const it = fn(s, act);
+      return it && { ...it, rule, source };
+    } catch (e) {
+      console.warn('fix-first rule failed', rule, e);
+      return null;
+    }
+  };
+
 const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
-  function secrets(s: Summary): FixItem | null {
+  named('secrets', 'secrets', function secrets(s: Summary): RuleItem | null {
     const r = step(s, 'secrets');
     if (!r?.in_current_tree) return null;
     const files = new Map();
@@ -75,8 +95,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Rotate each one at its provider first: it is in git history, so deleting the line does not un-leak it. Then read it from the environment or a config file outside the repository.',
       effort: 'S',
     };
-  },
-  function webReachable(s: Summary): FixItem | null {
+  }),
+  named('webReachable', 'webroot', function webReachable(s: Summary): RuleItem | null {
     const r = step(s, 'webroot');
     const high = (r?.detail || []).filter((x: Summary) => x.severity === 'high');
     if (!high.length) return null;
@@ -92,8 +112,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Move them out of the web root (cron/ at the repository root, next to src/) and update the crontab paths. Until then, start each script with `if (PHP_SAPI !== \'cli\') { http_response_code(404); exit; }`, or deny the folder in .htaccess (`Require all denied`). Confirm with a request to staging.',
       effort: 'S',
     };
-  },
-  function slimExposed(s: Summary): FixItem | null {
+  }),
+  named('slimExposed', 'slim', function slimExposed(s: Summary): RuleItem | null {
     const high = (step(s, 'slim')?.detail || []).filter((x: Summary) => x.severity === 'high');
     if (!high.length) return null;
     const n = (kind: string) => high.filter((x: Summary) => x.kind === kind).length;
@@ -115,8 +135,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: fixes.join(' '),
       effort: 'S',
     };
-  },
-  function wpEntryPoints(s: Summary): FixItem | null {
+  }),
+  named('wpEntryPoints', null, function wpEntryPoints(s: Summary): RuleItem | null {
     const high = (step(s, 'wpauth')?.detail || []).filter((x: Summary) => x.severity === 'high');
     if (!high.length) return null;
     const n = (kind: string) => high.filter((x: Summary) => x.kind === kind).length;
@@ -137,8 +157,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: fixes.join(' '),
       effort: 'S',
     };
-  },
-  function copiedLibs(s: Summary): FixItem | null {
+  }),
+  named('copiedLibs', 'vendored_libs', function copiedLibs(s: Summary): RuleItem | null {
     const libs = (step(s, 'vendored_libs')?.libraries || []).filter((l: Summary) => (l.advisories || []).length);
     if (!libs.length) return null;
     return {
@@ -149,8 +169,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: [...new Set(libs.map((l: Summary) => LIB_FIX[Object.keys(LIB_FIX).find((k) => l.library.includes(k))!] || LIB_FIX.default))].join(' '),
       effort: 'M',
     };
-  },
-  function npmProd(s: Summary): FixItem | null {
+  }),
+  named('npmProd', 'dependencies', function npmProd(s: Summary): RuleItem | null {
     const d = step(s, 'dependencies');
     const n = d?.npm_audit_prod;
     const count = n && n.status === undefined ? (n.critical || 0) + (n.high || 0) : 0;
@@ -165,8 +185,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       where, fix: 'In each folder run `npm audit --omit=dev`, then `npm audit fix` (with a pnpm-lock.yaml: `pnpm audit --prod`, then `pnpm audit --fix`). Upgrade what it can’t fix by hand, starting with critical ones.',
       effort: 'S',
     };
-  },
-  function composerAudit(s: Summary): FixItem | null {
+  }),
+  named('composerAudit', 'dependencies', function composerAudit(s: Summary): RuleItem | null {
     // Production packages when the audit has them; older reports only count all (incl. dev).
     const d = step(s, 'dependencies');
     const hasProd = d?.composer_audit_prod && d.composer_audit_prod.status === undefined;
@@ -186,8 +206,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Run `composer audit`, then `composer update <package> --with-dependencies` for each. Check the changelog for majors.',
       effort: 'S',
     };
-  },
-  function envFiles(s: Summary): FixItem | null {
+  }),
+  named('envFiles', 'practices', function envFiles(s: Summary): RuleItem | null {
     const k = (step(s, 'practices')?.checks || []).find((c: Summary) => c.id === 'env_ignored');
     if (!k || k.ok !== false) return null;
     const committed = k.evidence.startsWith('committed');
@@ -199,8 +219,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: committed ? 'Rotate every value in it, `git rm --cached` the file, and add `.env` to .gitignore.' : 'Add `.env` (and `.env.local`) to .gitignore.',
       effort: 'S',
     };
-  },
-  function likelyBugs(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('likelyBugs', null, function likelyBugs(s: Summary, act: Activity): RuleItem | null {
     const leads = (BUGRISK?.leads || []).filter((l: Summary) => l.target === s.target && ['high', 'medium'].includes(l.confidence)
       && !['not_a_bug', 'fixed'].includes(l.triage));
     if (!leads.length) return null;
@@ -215,8 +235,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Open each lead in Bugs, check it, and record bug / not_a_bug / fixed in data/bugrisk-triage.json so the list shrinks.',
       effort: leads.length > 10 ? 'M' : 'S', link: { href: `#/bugs?repo=${encodeURIComponent(s.target)}&source=likely`, text: 'Open these in Bugs' },
     };
-  },
-  function ungatedDeploy(s: Summary): FixItem | null {
+  }),
+  named('ungatedDeploy', 'practices', function ungatedDeploy(s: Summary): RuleItem | null {
     const p = step(s, 'practices');
     if (!p || p.ci?.production_deploy_gated !== false) return null;
     return {
@@ -227,8 +247,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Add a step before the deploy that runs `composer install` and phpcs + phpstan with your shared PHPCS and PHPStan ruleset, for example as a `composer check` script. Start errors-only so existing code passes, then tighten.',
       effort: 'M',
     };
-  },
-  function semgrep(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('semgrep', 'semgrep', function semgrep(s: Summary, act: Activity): RuleItem | null {
     const r = step(s, 'semgrep');
     const errs = (r?.findings_detail || []).filter((f: Summary) => f.severity === 'ERROR');
     if (!errs.length) return null;
@@ -242,8 +262,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Fix each at the line shown. The rule name says what is unsafe (curl-ssl-verifypeer-off: turn TLS verification back on; tainted-sql: use $wpdb->prepare).',
       effort: errs.length > 8 ? 'M' : 'S',
     };
-  },
-  function phpcsSecurity(s: Summary): FixItem | null {
+  }),
+  named('phpcsSecurity', 'phpcs', function phpcsSecurity(s: Summary): RuleItem | null {
     const r = step(s, 'phpcs');
     const n = r?.by_category?.security?.errors || 0;
     if (n < 5) return null;
@@ -256,8 +276,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Escape on output (esc_html, esc_attr, wp_kses_post), sanitise on input, and check a nonce on every form or AJAX handler. Run `vendor/bin/phpcs --sniffs=WordPress.Security.EscapeOutput` to list them by file.',
       effort: n > 50 ? 'L' : 'M',
     };
-  },
-  function complexHotspots(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('complexHotspots', 'complexity', function complexHotspots(s: Summary, act: Activity): RuleItem | null {
     const worst = (step(s, 'complexity')?.worst || []).filter((f: Summary) => f.ccn > 15);
     if (!worst.length) return null;
     const hot = worst.filter((f: Summary) => isActive(act, f.file));
@@ -272,8 +292,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Before the next change, pin the current behaviour with a few tests. Then pull each branch of the big conditional into a named function, one decision per function.',
       effort: 'L',
     };
-  },
-  function phpstan(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('phpstan', 'phpstan', function phpstan(s: Summary, act: Activity): RuleItem | null {
     const r = step(s, 'phpstan');
     const l = r?.by_level?.['6'];
     const per = l ? (l.per_kloc_excl_unresolved ?? l.per_kloc) : null;
@@ -294,8 +314,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
         : `Start with the most common, ${top ? `${top.identifier} (${num(top.count)})` : 'the top identifier'}, in the files above.`,
       effort: 'L',
     };
-  },
-  function duplication(s: Summary): FixItem | null {
+  }),
+  named('duplication', 'duplication', function duplication(s: Summary): RuleItem | null {
     const blocks = (step(s, 'duplication')?.largest || []).filter((b: Summary) => b.copies >= 3 || b.lines >= 40);
     if (!blocks.length) return null;
     const diverged = (BUGRISK?.leads || []).filter((l: Summary) => l.target === s.target && l.kind === 'clone-divergence' && l.triage !== 'not_a_bug').length;
@@ -307,8 +327,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Extract each block into one shared function or include, and call it from every copy. Do the block with the most copies first.',
       effort: 'M',
     };
-  },
-  function eslint(s: Summary): FixItem | null {
+  }),
+  named('eslint', 'js_lint', function eslint(s: Summary): RuleItem | null {
     const r = step(s, 'js_lint');
     // Security rules are graded under Security, so they don't count here either.
     const per = eslintCorrectnessPerK(s);
@@ -322,8 +342,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Run ESLint with the project’s config and `--fix` for what it can do. Treat no-undef and no-unreachable as bugs, the rest as clean-up.',
       effort: 'M',
     };
-  },
-  function typecheck(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('typecheck', 'typecheck', function typecheck(s: Summary, act: Activity): RuleItem | null {
     const r = step(s, 'typecheck');
     if (!r || (r.per_kloc || 0) < 5 || (r.errors || 0) < 10) return null;
     const files = (r.top_files || []).slice().sort((a: Summary, b: Summary) => isActive(act, b.file) - isActive(act, a.file) || b.errors - a.errors);
@@ -336,8 +356,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: `Run \`tsc --noEmit\`, starting with ${top ? `${top.code} (${num(top.count)})` : 'the most common error'} in the files above, then add it to CI so new errors fail the build.`,
       effort: 'M',
     };
-  },
-  function noTests(s: Summary, act: Activity): FixItem | null {
+  }),
+  named('noTests', 'tests', function noTests(s: Summary, act: Activity): RuleItem | null {
     const t = step(s, 'tests');
     const commits = step(s, 'git_health')?.window_stats?.commits || 0;
     const ratio = metric('tests')(s); // undefined when there's no production code to test
@@ -351,8 +371,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Add PHPUnit (or Jest) and write one test for the file above, covering what it does today. For WordPress, wp-env or the WordPress core test suite gives a ready test setup.',
       effort: 'M',
     };
-  },
-  function noChecks(s: Summary): FixItem | null {
+  }),
+  named('noChecks', 'practices', function noChecks(s: Summary): RuleItem | null {
     const p = step(s, 'practices');
     if (!p || p.ci?.production_deploy_gated === false || p.ci?.ci_check_count) return null;
     if (!(step(s, 'git_health')?.window_stats?.commits > 0)) return null;
@@ -364,8 +384,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Add a `pull-requests` pipeline that runs phpcs and phpstan with your shared ruleset (and ESLint if there’s JavaScript).',
       effort: 'M',
     };
-  },
-  function unreleased(s: Summary): FixItem | null {
+  }),
+  named('unreleased', 'git_health', function unreleased(s: Summary): RuleItem | null {
     const u = step(s, 'git_health')?.unreleased || {};
     const [branch, v] = Object.entries(u as Record<string, Summary>).sort((a, b) => b[1].commits_not_in_audited_ref - a[1].commits_not_in_audited_ref)[0] || [];
     if (!v || v.commits_not_in_audited_ref < 50) return null;
@@ -377,8 +397,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Release what is ready, or delete what was abandoned, so the branches agree again. Then release in smaller batches.',
       effort: 'M',
     };
-  },
-  function knowledge(s: Summary): FixItem | null {
+  }),
+  named('knowledge', 'git_health', function knowledge(s: Summary): RuleItem | null {
     const w = step(s, 'git_health')?.window_stats;
     if (!w || w.bus_factor_lines !== 1 || (w.commits || 0) < 20 || Object.keys(w.authors || {}).length < 2) return null;
     return {
@@ -389,10 +409,10 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Pair on or review the next few changes with someone else, and write the non-obvious parts into the README.',
       effort: 'S',
     };
-  },
+  }),
 
   // ---- architecture: the code map (architecture), phpmetrics and the design scan
-  function cycles(s: Summary): FixItem | null {
+  named('cycles', 'architecture', function cycles(s: Summary): RuleItem | null {
     const a = step(s, 'architecture');
     if (!a?.cycles) return null;
     const loops = (a.top_issues || []).filter((i: Summary) => i.kind === 'cycle').map((i: Summary) => {
@@ -411,8 +431,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
         + 'In each loop find the dependency that points the wrong way, usually a lower-level file (model, repository, shared component) reaching up into a service, controller or entry file, and cut it: pass the value in, or move the shared piece into a file both can use.',
       effort: 'M',
     };
-  },
-  function bigClasses(s: Summary): FixItem | null {
+  }),
+  named('bigClasses', 'phpmetrics', function bigClasses(s: Summary): RuleItem | null {
     const pm = step(s, 'phpmetrics');
     const big = (pm?.lowest_mi || []).filter((c: Summary) => (c.wmc || 0) >= 50 || (c.loc || 0) >= 500);
     if (!big.length) return null;
@@ -425,8 +445,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Group its methods by the data and collaborators they use. Each group becomes its own class and the original delegates to it. Move one group at a time, with a test around it first.',
       effort: 'L',
     };
-  },
-  function logicInTemplates(s: Summary): FixItem | null {
+  }),
+  named('logicInTemplates', 'design', function logicInTemplates(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     const list = (d?.templates_with_logic_list || []).filter((t: Summary) => t.has.includes('database queries') || t.has.includes('HTTP calls'));
     if (!d?.wordpress || !list.length) return null;
@@ -438,8 +458,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Move each query into a function in the theme’s includes/ (or a small class) that returns the data, and call that from the template. Build the query with WP_Query or $wpdb->prepare() there, never by string concatenation.',
       effort: 'M',
     };
-  },
-  function scatteredData(s: Summary): FixItem | null {
+  }),
+  named('scatteredData', 'design', function scatteredData(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d) return null;
     // Queries only matter where they sit beside request handling; runs before that was measured count every query file.
@@ -495,8 +515,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
         !placed && 'where the queries sit relative to request handling (a run made before that was measured)',
       ].filter(Boolean).join('; '),
     };
-  },
-  function bloatedBootstrap(s: Summary): FixItem | null {
+  }),
+  named('bloatedBootstrap', 'design', function bloatedBootstrap(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d) return null;
     const boot = d.bootstrap_bloat || [];
@@ -513,8 +533,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
         : 'Split each file by concern into smaller files with one job each.',
       effort: 'M',
     };
-  },
-  function unmatchedRoutes(s: Summary): FixItem | null {
+  }),
+  named('unmatchedRoutes', 'architecture', function unmatchedRoutes(s: Summary): RuleItem | null {
     const a = step(s, 'architecture');
     const missing = (a?.top_issues || []).filter((i: Summary) => i.kind === 'unmatched-endpoint' && /is called but/.test(i.message));
     if (!missing.length) return null;
@@ -526,8 +546,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'For each route, find where it’s registered. If it’s another plugin, note the dependency in the README; if nowhere, fix or remove the call.',
       effort: 'S',
     };
-  },
-  function deadCode(s: Summary): FixItem | null {
+  }),
+  named('deadCode', 'architecture', function deadCode(s: Summary): RuleItem | null {
     const a = step(s, 'architecture');
     if (!a || (a.dead_code || 0) < 20) return null;
     const untuned = /no config\/architecture/.test(a.config_source || '');
@@ -541,8 +561,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Check each isn’t called by name (a hook or REST callback string, a template, a cron job, another repository), then delete it. Commit deletions separately so they’re easy to revert.',
       effort: 'M',
     };
-  },
-  function hooksInConstructors(s: Summary): FixItem | null {
+  }),
+  named('hooksInConstructors', 'design', function hooksInConstructors(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d || d.constructors_with_hooks < 5) return null;
     return {
@@ -553,8 +573,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Move the add_action/add_filter calls into a register() method that the plugin’s bootstrap calls once; the constructor only stores what the class needs.',
       effort: 'M',
     };
-  },
-  function customGlobals(s: Summary): FixItem | null {
+  }),
+  named('customGlobals', 'design', function customGlobals(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d || d.custom_global_files < 4) return null;
     return {
@@ -565,10 +585,10 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Pass the value as a parameter, or keep it in one small class with a getter, so there’s one place that writes it.',
       effort: 'S',
     };
-  },
+  }),
 
   // The axe crawl of the live site (a11y step), when it has run.
-  function accessibility(s: Summary): FixItem | null {
+  named('accessibility', 'a11y', function accessibility(s: Summary): RuleItem | null {
     const a = step(s, 'a11y');
     if (!a || !(a.critical_serious > 0 || a.keyboard_traps > 0)) return null;
     const IMPACT: Record<string, number> = { critical: 0, serious: 1, moderate: 2, minor: 3 };
@@ -597,8 +617,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       effort: 'M',
       link: rules[0]?.help_url ? { href: rules[0].help_url, text: `How to fix “${rules[0].rule}”` } : null,
     };
-  },
-  function liveSite(s: Summary): FixItem | null {
+  }),
+  named('liveSite', 'web', function liveSite(s: Summary): RuleItem | null {
     const w = step(s, 'web');
     if (!w) return null;
     // With an axe crawl, accessibility has its own item; only performance is left here.
@@ -616,8 +636,8 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: `See the ${local ? 'Local build' : 'Live site'} card below for the failed checks and the largest savings; fix the ones that appear on every page first (they live in the theme’s templates).`,
       effort: 'M',
     };
-  },
-  function basics(s: Summary): FixItem | null {
+  }),
+  named('basics', 'practices', function basics(s: Summary): RuleItem | null {
     const p = step(s, 'practices');
     if (!p) return null;
     const FIX: Record<string, string> = {
@@ -641,7 +661,7 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
       fix: 'Do them in one small pull request; none changes how the code behaves.',
       effort: 'S',
     };
-  },
+  }),
 ];
 
 /** The items for one run, most urgent first. */
@@ -649,13 +669,11 @@ export function fixFirstItems(s: Summary): FixItem[] {
   const act = activity(s);
   const out: FixItem[] = [];
   for (const rule of RULES) {
-    try {
-      const it = rule(s, act);
-      if (it) {
-        it.where = (it.where || []).map((w) => ({ ...w, hot: activeNote(act, w.path) }));
-        out.push(it);
-      }
-    } catch (e) { console.warn('fix-first rule failed', rule.name, e); }
+    const it = rule(s, act); // a rule that throws is logged and skipped by named()
+    if (it) {
+      it.where = (it.where || []).map((w) => ({ ...w, hot: activeNote(act, w.path) }));
+      out.push(it);
+    }
   }
   return out.sort((a, b) => a.prio - b.prio || b.weight - a.weight);
 }

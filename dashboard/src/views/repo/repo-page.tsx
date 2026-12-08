@@ -1,6 +1,8 @@
 // Repository view: everything about one repository, split into tabs. Summary
 // answers "how is it and what do I do first"; the other tabs hold the tool
 // detail, the live site, the people and the history.
+import { useMemo } from 'react';
+
 import { GradeBadge } from '@/components/grade-badge';
 import { Callout } from '@/components/kit';
 import { TabNav } from '@/components/tab-nav';
@@ -11,6 +13,7 @@ import type { Dataset, RepoRecord } from '@/lib/store';
 import { CodeTab } from './code-tab';
 import { HistoryTab } from './history-tab';
 import { LiveTab } from './live-tab';
+import { actionList } from './action-items';
 import { RepoProvider, ran } from './parts';
 import { PeopleTab } from './people-tab';
 import { SubAppsTab } from './subapps-tab';
@@ -65,10 +68,11 @@ export function RepoPage({ route, data }: { route: RepoRoute; data: Dataset }) {
   const spec = specs.find((t) => t.id === route.tab) ?? specs[0];
   const active = spec.available ? spec : specs[0];
   const rc = reportCard(s);
+  const actions = useMemo(() => actionList(s), [s]);
   const tabRoute = { ...route, tab: active.id };
 
   return (
-    <RepoProvider value={{ repo, s }}>
+    <RepoProvider value={{ repo, s, actions }}>
       <header className="mb-5">
         <div className="flex items-center gap-3.5">
           <GradeBadge grade={rc.gpa == null ? null : rc.overall as Grade} gpa={rc.gpa} label="Overall" size="lg" />

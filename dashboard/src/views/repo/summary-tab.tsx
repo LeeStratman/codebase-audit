@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 
 import { StepCard, useRepo } from './parts';
 import { type RepoRoute, categoryRoute } from './repo-page';
-import { FixFirstSection } from './summary-fixfirst';
+import { ActionItemsSection } from './summary-actions';
 import { NarrativeCard } from './summary-report';
 
 const monthYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
@@ -75,7 +75,7 @@ function Tile({ id, label, value, band = 'na', previous, series, meaning, href }
 }
 
 export function SummaryTab({ route, data }: { route: RepoRoute; data: Dataset }) {
-  const { repo, s } = useRepo();
+  const { repo, s, actions } = useRepo();
   const t = data.reports.targets.find((x) => x.target === repo.name)!;
   const st = useMemo(() => standing(s), [s]);
   // The measures open at their own address, so the view can be bookmarked or handed on.
@@ -124,7 +124,7 @@ export function SummaryTab({ route, data }: { route: RepoRoute; data: Dataset })
         </div>
       </div>
       <Grid>
-        <FixFirstSection s={s} />
+        <ActionItemsSection list={actions} open={route.section?.startsWith('action-') ? route.section.slice('action-'.length) : undefined} />
         {s.results?.narrative && <StepCard name="narrative" title="Plain-language review" body={NarrativeCard} wide />}
       </Grid>
       <GradeDetailDialog shown={shown} onClose={closeDetail} />

@@ -42,6 +42,9 @@
   --warn-bg: #fbf0d6;
   --bad: #b3261e;
   --bad-bg: #fbe4e2;
+  /* "Fix later": work to do, nothing urgent. */
+  --later: #2457b8;
+  --later-bg: #e4ecfb;
   /* Charts: a person's series, the team's middle half and median, and up to
      four categorical series. */
   --series-1: #2a78d6;
@@ -88,6 +91,8 @@
   --warn-bg: #3a2e12;
   --bad: #ff9a92;
   --bad-bg: #3d1a18;
+  --later: #9ab8ff;
+  --later-bg: #1b2744;
   --series-1: #3987e5;
   --band: rgba(170, 170, 165, 0.14);
   --band-line: #8f8e88;
@@ -154,6 +159,8 @@
   --color-warn-bg: var(--warn-bg);
   --color-bad: var(--bad);
   --color-bad-bg: var(--bad-bg);
+  --color-later: var(--later);
+  --color-later-bg: var(--later-bg);
   --color-series-1: var(--series-1);
   --color-band: var(--band);
   --color-band-line: var(--band-line);
