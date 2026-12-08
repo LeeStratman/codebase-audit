@@ -756,6 +756,28 @@ def s_phpstan(ctx):
     }
 
 
+PHP_NAMESPACE_RE = re.compile(r"^\s*namespace\s+([\w\\]+)\s*[;{]", re.M)
+PHP_TYPE_RE = re.compile(r"^\s*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)", re.M)
+
+
+def php_type_files(ctx, files):
+    """{fully qualified name: (file, line)} of every class, interface, trait and
+    enum declared in `files`. phpmetrics names a class but not its file. A file
+    with several namespace blocks gives each type the namespace declared above it."""
+    found = {}
+    for f in files:
+        try:
+            text = f.read_text(errors="replace")
+        except OSError:
+            continue
+        namespaces = [(m.start(), m.group(1)) for m in PHP_NAMESPACE_RE.finditer(text)]
+        for m in PHP_TYPE_RE.finditer(text):
+            ns = next((n for at, n in reversed(namespaces) if at < m.start()), "")
+            name = f"{ns}\\{m.group(1)}" if ns else m.group(1)
+            found.setdefault(name, (ctx.rel(f), text.count("\n", 0, m.start(1)) + 1))
+    return found
+
+
 @step
 def s_phpmetrics(ctx):
     paths = ctx.php_paths()
@@ -777,6 +799,7 @@ def s_phpmetrics(ctx):
     mi = [c["mi"] for c in classes if c.get("mi") is not None]
     eff = [c.get("efferentCoupling") or 0 for c in classes]
     lowest = sorted(classes, key=lambda c: c.get("mi") or 0)[:8]
+    where = php_type_files(ctx, ctx.of(ctx.prod_files, PHP_EXT))
     return {
         "tool": "phpmetrics (maintainability index, coupling, cohesion; classes only)",
         "classes": len(classes),
@@ -790,7 +813,8 @@ def s_phpmetrics(ctx):
         "efferent_coupling_mean": round(statistics.mean(eff), 1),
         "efferent_coupling_max": max(eff),
         "lcom_mean": round(statistics.mean(c.get("lcom") or 0 for c in classes), 2),
-        "lowest_mi": [{"class": c["name"], "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
+        "lowest_mi": [{"class": c["name"], "file": (where.get(c["name"]) or (None, None))[0],
+                       "line": (where.get(c["name"]) or (None, None))[1], "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
                        "loc": c.get("loc"), "efferent": c.get("efferentCoupling")} for c in lowest],
         "note": "MI < 65 is phpmetrics' 'hard to maintain' band; 65-85 moderate; >= 85 good.",
     }

@@ -232,9 +232,12 @@ export const PhpmetricsCard: CardBody = ({ r }) => (
     </Stats>
     <H3>Hardest-to-maintain classes</H3>
     <SimpleTable
-      headers={['Class', 'MI', 'WMC', 'Lines', 'Coupling']}
-      rows={(r.lowest_mi || []).map((c: Summary) => [<Mono>{c.class}</Mono>, num(c.mi, 1), num(c.wmc), num(c.loc), num(c.efferent)])}
+      headers={['Class', 'File', 'MI', 'WMC', 'Lines', 'Coupling']}
+      rows={(r.lowest_mi || []).map((c: Summary) => [<Mono>{c.class}</Mono>, c.file ? <Path file={c.file} line={c.line} /> : <Muted>—</Muted>,
+        num(c.mi, 1), num(c.wmc), num(c.loc), num(c.efferent)])}
+      text={[1]}
     />
+    {(r.lowest_mi || []).some((c: Summary) => !c.file) && <Note>A class without a file comes from a run made before files were recorded. Audit the repo again to link it.</Note>}
   </>
 );
 
