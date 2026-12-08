@@ -52,11 +52,19 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 /** The file as one HTML string per line: highlighted when the language is known,
  *  with any span still open at a line break closed there and reopened on the next line. */
 function htmlLines(file: string, text: string) {
-  const lang = text.length <= MAX_HIGHLIGHT ? languageOf(file) : null;
+  let lang = text.length <= MAX_HIGHLIGHT ? languageOf(file) : null;
   const plain = () => text.split('\n').map(esc);
   if (!lang) return plain();
+  // php-template doesn't know // comments, so an apostrophe in one ("isn't") opens a
+  // string that never closes and nothing is highlighted. A file that never leaves PHP
+  // (no ?>) needs no template grammar; for one that does, fall back to php if the
+  // template grammar gave up.
+  if (lang === 'php-template' && !text.includes('?>')) lang = 'php';
   let html: string;
-  try { html = hljs()!.highlight(text, { language: lang, ignoreIllegals: true }).value; } catch { return plain(); }
+  try {
+    html = hljs()!.highlight(text, { language: lang, ignoreIllegals: true }).value;
+    if (lang === 'php-template' && !html.includes('<span')) html = hljs()!.highlight(text, { language: 'php', ignoreIllegals: true }).value;
+  } catch { return plain(); }
   const lines: string[] = [];
   const open: string[] = [];
   let cur = '';
