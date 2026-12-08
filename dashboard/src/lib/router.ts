@@ -5,7 +5,7 @@
 import type { Dataset } from './store';
 
 export type ViewName = 'portfolio' | 'repo' | 'bugs' | 'team' | 'reference';
-export type RepoTab = 'summary' | 'code' | 'live' | 'people' | 'history';
+export type RepoTab = 'summary' | 'code' | 'apps' | 'live' | 'people' | 'history';
 export type TeamTab = 'delivery' | 'contributors' | 'compare' | 'knowledge';
 export type PortfolioFilters = { tiers?: string[]; query?: string; layout?: 'heatmap' | 'table' };
 export type BugFilters = {
@@ -28,7 +28,7 @@ export type RouteError =
   | { error: 'unknown-repo'; repo: string }
   | { error: 'unknown-person'; person: string };
 
-const REPO_TABS: RepoTab[] = ['summary', 'code', 'live', 'people', 'history'];
+const REPO_TABS: RepoTab[] = ['summary', 'code', 'apps', 'live', 'people', 'history'];
 const TEAM_TABS: TeamTab[] = ['delivery', 'contributors', 'compare', 'knowledge'];
 export const BUG_DEFAULTS = { confidence: ['high', 'medium'], status: ['open'] };
 

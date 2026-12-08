@@ -271,6 +271,33 @@ the scorecard and the trend, never graded.
 
 `bin/audit <target> --only architecture,mmi_review,mmi` refreshes it.
 
+**Report card by sub-app** (`subapps` step). For a repository that is several
+apps in one (an admin site whose tools each have their own folder, routes and
+client bundle), the report card again for each sub-app, on the dashboard's
+**Sub-apps** tab.
+- **Which sub-apps:** the `mmi.domainModules` of `config/architecture/<target>.json`,
+  or its own `subapps` section. Targets with neither skip the step and get no tab.
+  ```json
+  "subapps": {
+    "apps": [{"name": "Billing", "include": ["src/Billing/**"], "tests": ["tests/Billing/**"]}],
+    "tests": {"Billing": ["client/e2e/billing/**"]},
+    "rest": "Shared platform"
+  }
+  ```
+  `apps` is optional (default: the domain modules); `tests` adds test globs to
+  apps taken from the domain modules; code no app claims goes to `rest`. Globs
+  are matched in order and the first app to match a file wins.
+- **How:** the findings the report card grades (secrets, Semgrep, PHPCS, PHPStan,
+  ESLint, tsc, complexity, duplication, test lines) are credited to the sub-app
+  whose paths each file is under, as the contributor report card credits them to
+  whoever wrote each line, and graded on the same scales with the same minimums
+  (500 lines for a rate, 10 functions for complexity). Code smells are found again
+  within each sub-app.
+- **Not split:** dependency and copied-in library advisories, the maintainability
+  index, Delivery, Team, Performance and Accessibility belong to the whole repository.
+
+`bin/audit <target> --only subapps` refreshes it from that report's tool output.
+
 **Plain-language review** (`narrative` step, runs last). The other steps count
 problems; this one explains them, at the top of `summary.md`: a short overview,
 what the code does well, and up to 12 findings grouped as *Fix soon*, *Worth

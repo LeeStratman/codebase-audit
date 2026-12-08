@@ -53,7 +53,7 @@ STEPS = [
     "size", "complexity", "duplication", "smells", "comments", "phpcs", "phpstan", "phpmetrics", "architecture", "design",
     "semgrep", "logging", "secrets", "webroot", "slim", "wpauth", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
     "web", "a11y",
-    "practices", "guidance", "modules", "mmi_review", "mmi", "narrative",
+    "practices", "guidance", "modules", "mmi_review", "mmi", "subapps", "narrative",
 ]
 
 WINDOW_DAYS = 365
@@ -938,6 +938,7 @@ def viewer_config(ctx):
             include.append(f"{p}/**/*.{VIEWER_EXTS}")
     if own.exists():
         cfg = json.loads(own.read_text())
+        cfg.pop("subapps", None)  # the audit's own (lib/subapps.py), not a viewer setting
         cfg.setdefault("include", include)
         source = str(own.relative_to(ROOT))
     else:
@@ -2070,6 +2071,14 @@ def skipped_in_history(name, ctx):
 
 
 @step
+def s_subapps(ctx):
+    from subapps import run_subapps, window_commits  # local module
+    conf_path = ROOT / "config" / "smells.json"
+    return run_subapps(ctx, smells_conf=json.loads(conf_path.read_text()) if conf_path.exists() else {},
+                       commits=window_commits(ctx, git, WINDOW_DAYS))
+
+
+@step
 def s_narrative(ctx):
     from narrative import run_narrative  # local module
     return run_narrative(ctx)
@@ -2085,6 +2094,7 @@ STEP_FUNCS = {
     "guidance": s_guidance,
     "modules": s_modules,
     "mmi_review": s_mmi_review,
+    "subapps": s_subapps,
     "mmi": s_mmi,
     "narrative": s_narrative,
 }

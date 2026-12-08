@@ -25,6 +25,8 @@ type MeasureDef = {
   cap?: boolean; capOnly?: boolean;
   weight?: (lines: Lines, graded: Set<string | undefined>) => number;
   person?: { base: (c: Counts) => number; get: (c: Counts) => number | undefined; any?: (c: Counts) => boolean; unit?: string; min?: string };
+  /** Graded on a part of the repository (a sub-app) but not per person: whole-class or history measures. */
+  part?: NonNullable<MeasureDef['person']>;
 };
 export type CategoryDef = { id: string; label: string; what: string; weighted?: boolean; active?: boolean; measures: MeasureDef[] };
 export type Measure = MeasureDef & { value: number | null | undefined; pts: number | null };
@@ -230,7 +232,7 @@ export const CATEGORIES: CategoryDef[] = [
     { label: 'Functions with complexity over 10', get: metric('ccn10'), person: { base: (c: Counts) => c.functions || 0, unit: 'functions', min: 'min_functions', get: (c: Counts) => (100 * (c.ccn10 || 0)) / c.functions }, scale: low(3, 6, 10, 15), fmt: pct },
     { label: 'Duplicated code', get: metric('dup'), person: { base: codeLines, get: (c: Counts) => (100 * (c.dup_lines || 0)) / codeLines(c) }, scale: low(3, 5, 10, 15), fmt: pct },
     { label: 'Maintainability index of PHP classes', get: metric('mi'), scale: high(85, 75, 65, 55), fmt: (v: number) => num(v, 1) },
-    { label: 'Code smells per 1,000 lines', get: (s: Summary) => step(s, 'smells')?.per_kloc, scale: low(0.75, 1.25, 2, 3), fmt: (v: number) => num(v, 2) },
+    { label: 'Code smells per 1,000 lines', get: (s: Summary) => step(s, 'smells')?.per_kloc, part: { base: codeLines, get: (c: Counts) => c.smells_per_kloc ?? undefined }, scale: low(0.75, 1.25, 2, 3), fmt: (v: number) => num(v, 2) },
   ] },
   { id: 'standards', label: 'Standards', what: 'WordPress/PHP coding-standard errors, formatting excluded.', measures: [
     { label: 'PHPCS errors per 1,000 PHP lines (no formatting)', get: metric('phpcs'), person: { base: phpLines, get: (c: Counts) => perK(c.phpcs || 0, c.php_lines) }, scale: low(25, 75, 150, 250), fmt: (v: number) => num(v, 1) },
@@ -317,11 +319,12 @@ export const COLUMN_TIPS: Record<'target' | 'tier' | 'overall' | 'trend' | 'asof
 
 // ---- report card by contributor: the repository's grades, rated on the code each person owns
 
-export function personReportCard(counts: Counts, s: Summary): { cats: PersonCategory[]; gpa: number | null; overall: Grade | '—' } {
+export function personReportCard(counts: Counts, s: Summary, opts: { parts?: boolean } = {}): { cats: PersonCategory[]; gpa: number | null; overall: Grade | '—' } {
   const G: Record<string, number> = CONTRIB?.grades || {};
-  const cats = CATEGORIES.filter((c) => c.measures.some((m) => m.person)).map((c) => {
-    const ms: PersonMeasure[] = c.measures.filter((m) => m.person).map((m) => {
-      const p = m.person!;
+  const rated = (m: MeasureDef) => m.person ?? (opts.parts ? m.part : undefined);
+  const cats = CATEGORIES.filter((c) => c.measures.some(rated)).map((c) => {
+    const ms: PersonMeasure[] = c.measures.filter(rated).map((m) => {
+      const p = rated(m)!;
       const base = p.base(counts);
       const enough = base >= (G[p.min || 'min_lines'] ?? (p.min ? 10 : 500));
       const v = m.get(s) != null && (enough || p.any?.(counts)) ? p.get(counts) : undefined;
@@ -333,3 +336,11 @@ export function personReportCard(counts: Counts, s: Summary): { cats: PersonCate
   const gpa = scored.length ? scored.reduce((a, c) => a + c.pts!, 0) / scored.length : null;
   return { cats, gpa, overall: gpaLetter(gpa) };
 }
+
+// ---- report card by sub-app: the repository's grades, rated on the code under each sub-app's paths (lib/subapps.py)
+
+/** A sub-app's counts from the subapps step, in the shape personReportCard reads. */
+export const subAppCounts = (app: Summary): Counts => ({ ...app.counts, smells_per_kloc: app.smells?.per_kloc ?? undefined });
+
+/** A sub-app graded as a contributor is, plus code smells (run again on its own functions and history). */
+export const subAppReportCard = (app: Summary, s: Summary) => personReportCard(subAppCounts(app), s, { parts: true });

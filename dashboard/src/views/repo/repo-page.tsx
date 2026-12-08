@@ -13,6 +13,7 @@ import { HistoryTab } from './history-tab';
 import { LiveTab } from './live-tab';
 import { RepoProvider, ran } from './parts';
 import { PeopleTab } from './people-tab';
+import { SubAppsTab } from './subapps-tab';
 import { SummaryTab } from './summary-tab';
 
 export type RepoRoute = Extract<Route, { view: 'repo' }>;
@@ -25,6 +26,11 @@ export function repoTabs(repo: RepoRecord, data: Dataset): TabSpec[] {
   return [
     { id: 'summary', label: 'Summary', available: true },
     { id: 'code', label: 'Code', available: true },
+    // Only for repositories made of several apps (lib/subapps.py); the others don't get the tab at all.
+    ...(s.results?.subapps && s.results.subapps.status !== 'skipped' ? [{
+      id: 'apps' as const, label: 'Sub-apps', available: s.results.subapps.status === 'ok' && !!s.results.subapps.apps?.length,
+      unavailable: s.results.subapps.reason || 'No sub-app code was found.',
+    }] : []),
     {
       id: 'live', label: 'Live site', available: LIVE_STEPS.some((n) => ran(s, n)),
       unavailable: s.results?.web?.reason || 'No live-site URLs are set for this repository in targets.json.',
@@ -56,7 +62,7 @@ export function RepoPage({ route, data }: { route: RepoRoute; data: Dataset }) {
   const repo = data.repos.find((r) => r.name === route.repo)!;
   const s = repo.latest;
   const specs = repoTabs(repo, data);
-  const spec = specs.find((t) => t.id === route.tab)!;
+  const spec = specs.find((t) => t.id === route.tab) ?? specs[0];
   const active = spec.available ? spec : specs[0];
   const rc = reportCard(s);
   const tabRoute = { ...route, tab: active.id };
@@ -89,6 +95,7 @@ export function RepoPage({ route, data }: { route: RepoRoute; data: Dataset }) {
       {!spec.available && <Callout>{spec.label} isn’t available: {spec.unavailable}</Callout>}
       {active.id === 'summary' && <SummaryTab route={tabRoute} data={data} />}
       {active.id === 'code' && <CodeTab route={tabRoute} />}
+      {active.id === 'apps' && <SubAppsTab data={data} />}
       {active.id === 'live' && <LiveTab />}
       {active.id === 'people' && <PeopleTab route={tabRoute} data={data} />}
       {active.id === 'history' && <HistoryTab route={tabRoute} data={data} />}
