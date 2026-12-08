@@ -123,7 +123,6 @@ export const GuidanceCard: CardBody = ({ r }) => {
         text={[0, 1, 2, 3]} wrap={[3]} empty="No CLAUDE.md, AGENTS.md, .claude/ configuration or editor rules found."
       />
       <Checklist checks={r.checks} heading="Check" ungraded="not counted" />
-      {r.note && <Note>{r.note}</Note>}
     </>
   );
 };

@@ -43,11 +43,24 @@ def pct(part: float, whole: float) -> float:
 
 
 def share(part: int, crossing: int, limits: dict) -> tuple[float, str]:
-    """A share of references, taken of at least the minimum so a small graph isn't all-or-nothing."""
+    """A share of references, taken of at least the minimum so a small graph isn't all-or-nothing.
+    The note gives the plain share too, so small modules read the same as large ones."""
     floor = limits.get("min_boundary_references", 0)
     value = pct(part, max(crossing, floor))
-    note = f", counted against the minimum of {floor}" if crossing < floor else ""
+    note = (f" ({pct(part, crossing):.0f}%; graded as {value:.0f}%, as {part:,} of the minimum {floor}, since "
+            f"fewer references than that would make one stray read as all of them)") if 0 < part and crossing < floor else ""
     return value, note
+
+
+# Surface reasons a module chooses (an export, a declared interface), as against ones its language gives every unit
+# (a public class at the module's root in PHP, which has no package-private visibility).
+CHOSEN_SURFACE = {"declared-interface", "export"}
+
+
+def nothing_internal(fact: dict) -> bool:
+    """Every unit is reachable and nothing chose that: a flat PHP folder with no declared interface."""
+    surface = fact["surface"]
+    return surface["units"] == fact["units"] and not CHOSEN_SURFACE & set(surface["reasons"])
 
 
 def surface_summary(reasons: dict) -> str:
@@ -72,6 +85,11 @@ def module_rules(fact: dict, limits: dict) -> dict[str, tuple[float | None, str]
     if surface["units"] == 0:
         out["interface"] = (None, "nothing in it is callable from outside: no type at its root, nothing exported "
                                   "and no declared interface")
+    elif nothing_internal(fact):
+        out["interface"] = (None, f"all {units} units are public by default and nothing marks any of them internal, so "
+                                  "this can't tell a narrow interface from none: put internals in a namespace below "
+                                  "the module's root, or declare its interface (interface globs in "
+                                  "config/architecture/<target>.json), to measure it")
     elif fact["contractsOnly"]:
         # A module of nothing but published contracts is all interface by construction. Measuring how much of it is
         # public would score a types package 0 for having nothing to hide, which is the opposite of the finding.
@@ -88,7 +106,10 @@ def module_rules(fact: dict, limits: dict) -> dict[str, tuple[float | None, str]
                                    f"({surface_summary(surface['reasons'])})")
 
     inbound = fact["inbound"]["onSurface"] + fact["inbound"]["onInternals"]
-    if inbound == 0:
+    if nothing_internal(fact) and inbound:
+        out["hidden"] = (None, f"{inbound:,} references in from outside, all to public units, since nothing in it is "
+                               "internal: there is no implementation to hide yet")
+    elif inbound == 0:
         out["hidden"] = (None, "nothing outside references it: no boundary to hold")
     else:
         value, note = share(fact["inbound"]["onInternals"], inbound, limits)

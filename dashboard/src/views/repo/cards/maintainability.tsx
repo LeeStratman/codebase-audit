@@ -376,7 +376,6 @@ export const ModulesCard: CardBody = ({ r }) => {
           <SimpleTable headers={['Finding']} rows={(r.disagreements as Summary[]).map((d: Summary) => [d.note])} text={[0]} wrap={[0]} />
         </>
       )}
-      <Note>{r.note}</Note>
     </>
   );
 };

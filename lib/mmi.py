@@ -81,7 +81,9 @@ def raw_values(structure: dict, functions: list[dict], limits: dict, description
         # Few crossing references make the share jumpy (1 of 2 is 50%), so it is taken of at least the minimum.
         floor = limits.get("min_boundary_references", 0)
         share = pct(fact["violating"], max(fact["crossing"], floor))
-        small = f", counted against the minimum of {floor}" if fact["crossing"] < floor else ""
+        small = (f" ({pct(fact['violating'], fact['crossing']):.0f}%; graded as {share:.0f}%, of the minimum {floor}, "
+                 f"since fewer references than that would make one stray read as all of them)") \
+            if 0 < fact["violating"] and fact["crossing"] < floor else ""
         return share, f"{fact['violating']:,} of {fact['crossing']:,} references across {what} break the rules{small}"
 
     out["1.1.1"] = allocation(modules, structure["domainModules"], "domain modules")
