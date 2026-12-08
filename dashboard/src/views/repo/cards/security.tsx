@@ -181,95 +181,140 @@ export const SlimCard: CardBody = ({ r }) => {
 
 // ---- dependencies --------------------------------------------------------------
 
-function auditRow(label: string, a: Summary | null | undefined): React.ReactNode[] | null {
-  if (!a) return null;
-  if (a.status) return [label, <span className="text-muted-foreground italic">{a.reason || a.status}</span>, '', '', ''];
-  return [label, num(a.critical), num(a.high), num(a.moderate), num(a.total)];
+// Known-vulnerability counts by severity. Composer's "medium" is npm's "moderate".
+type SevCounts = { critical: number; high: number; moderate: number; low: number };
+const SEVERITIES = ['critical', 'high', 'moderate', 'low'] as const;
+const ZERO: SevCounts = { critical: 0, high: 0, moderate: 0, low: 0 };
+const ECOSYSTEMS = [
+  { name: 'Composer', all: 'composer_audit', prod: 'composer_audit_prod' },
+  { name: 'npm', all: 'npm_audit_all', prod: 'npm_audit_prod' },
+] as const;
+
+/** An audit's counts, or null when it didn't run (it has a status instead). */
+function sevCounts(a: Summary | null | undefined): SevCounts | null {
+  if (!a || a.status) return null;
+  const s = a.by_severity || a; // Composer nests them; npm doesn't.
+  return { critical: s.critical || 0, high: s.high || 0, moderate: s.moderate || s.medium || 0, low: s.low || 0 };
+}
+const add = (a: SevCounts, b: SevCounts): SevCounts => ({ critical: a.critical + b.critical, high: a.high + b.high, moderate: a.moderate + b.moderate, low: a.low + b.low });
+const minus = (a: SevCounts, b: SevCounts): SevCounts => ({
+  critical: Math.max(0, a.critical - b.critical), high: Math.max(0, a.high - b.high),
+  moderate: Math.max(0, a.moderate - b.moderate), low: Math.max(0, a.low - b.low),
+});
+const total = (c: SevCounts) => c.critical + c.high + c.moderate + c.low;
+/** "1 critical, 25 high, 53 moderate", or "none". */
+const describe = (c: SevCounts) => SEVERITIES.filter((k) => c[k]).map((k) => `${num(c[k])} ${k}`).join(', ') || 'none';
+
+type Scope = { name: string; prod: SevCounts | null; dev: SevCounts | null; all: SevCounts | null; reason?: string };
+
+/** One entry per ecosystem the repository has a lockfile for: production and dev-only counts. */
+function scopes(r: Summary): Scope[] {
+  return ECOSYSTEMS.flatMap(({ name, all, prod }) => {
+    const a = r[all] as Summary | undefined;
+    if (!a || (a.status === 'skipped' && /^no /.test(a.reason || ''))) return [];
+    const allC = sevCounts(a);
+    const prodC = sevCounts(r[prod]);
+    return [{
+      name, all: allC, prod: prodC, dev: allC && prodC ? minus(allC, prodC) : null,
+      reason: a.status ? a.reason || a.status : r[prod]?.status ? r[prod].reason || r[prod].status : undefined,
+    }];
+  });
 }
 
-// Composer's audit shape as an auditRow: its "medium" goes in the Moderate column.
-const composerRow = (label: string, c: Summary | null | undefined) => auditRow(label, c && (c.status ? c
-  : { critical: c.by_severity?.critical || 0, high: c.by_severity?.high || 0, moderate: c.by_severity?.medium || 0, total: c.advisories }));
-
 const ADVISORY_TONE: Record<string, Tone> = { critical: 'bad', high: 'bad', moderate: 'warn', medium: 'warn' };
+const SEVERITY_RANK: Record<string, number> = { critical: 4, high: 3, moderate: 2, medium: 2, low: 1 };
 const safeUrl = (u: string | undefined) => (/^https?:\/\//.test(u || '') ? u : null);
 
-// Each advisory: production ones shown, dev-only ones folded away. production is null when the
-// production-only audit failed, so it can't be told apart; those count as production here.
-function AdvisoryList({ adv }: { adv: Summary[] }) {
-  if (!adv.length) return null;
-  const folders = new Set(adv.map((a) => a.folder)).size > 1;
-  // Version ranges break after commas and pipes (">=8.0.0,<8.0.1|<7.15.2"), not mid-version.
-  const range = (v: string | undefined) => (v || '').split(/(?<=[,|])/).map((p, i) => (
+// One advisory: its id (linked when the audit gave a URL), title and affected versions.
+// Version ranges break after commas and pipes (">=8.0.0,<8.0.1|<7.15.2"), not mid-version.
+function Advisory({ a }: { a: Summary }) {
+  const range = (a.affected || '').split(/(?<=[,|])/).map((p: string, i: number) => (
     <span key={i}>{i > 0 && <wbr />}<Mono className="whitespace-nowrap">{p}</Mono></span>
   ));
-  const rows = (list: Summary[]) => list.map((a) => [
-    <>
-      <Mono>{a.package}</Mono>
-      <div className="text-fine text-muted-foreground">
-        {a.ecosystem}{folders && <> · <Mono>{a.folder}</Mono></>}{a.production == null ? ' · dev not checked' : ''}
-      </div>
-    </>,
-    <ToneBadge tone={ADVISORY_TONE[a.severity] || 'na'}>{a.severity}</ToneBadge>,
-    <>
+  return (
+    <div>
       {safeUrl(a.url)
         ? <a href={a.url} target="_blank" rel="noopener" className="font-mono text-[0.92em] text-link underline-offset-4 hover:underline">{a.id}</a>
-        : <Mono>{a.id}</Mono>}
-      <div>{a.title}</div>
-    </>,
-    range(a.affected),
-  ]);
-  const head = ['Package', 'Severity', 'Advisory', 'Affected'];
-  const prod = adv.filter((a) => a.production !== false);
-  const dev = adv.filter((a) => a.production === false);
-  return (
-    <>
-      <H3>Advisories in production packages</H3>
-      <SimpleTable headers={head} rows={rows(prod)} text={[2, 3]} wrap={[2]} empty="None in production packages." />
-      {dev.length > 0 && (
-        <Fold label={`${num(dev.length)} more in dev-only packages`}>
-          <SimpleTable headers={head} rows={rows(dev)} text={[2, 3]} wrap={[2]} />
-        </Fold>
-      )}
-    </>
+        : <Mono>{a.id}</Mono>}{' '}
+      {a.title}
+      {a.affected && <div className="text-fine text-muted-foreground">Affects {range}</div>}
+    </div>
   );
 }
 
-const AUDIT_HEAD = ['Scope', 'Critical', 'High', 'Moderate', 'Total'];
+// Advisories grouped by package: one row each, with its worst severity. A package
+// with several advisories lists them behind a disclosure, so the table stays short.
+function PackageTable({ adv, folders }: { adv: Summary[]; folders: boolean }) {
+  const groups = new Map<string, Summary[]>();
+  for (const a of adv) {
+    const key = `${a.ecosystem}\u0000${a.folder}\u0000${a.package}`;
+    groups.set(key, [...(groups.get(key) || []), a]);
+  }
+  const rows = [...groups.values()]
+    .map((list) => list.slice().sort((x, y) => (SEVERITY_RANK[y.severity] || 0) - (SEVERITY_RANK[x.severity] || 0)))
+    .sort((x, y) => (SEVERITY_RANK[y[0].severity] || 0) - (SEVERITY_RANK[x[0].severity] || 0) || y.length - x.length)
+    .map((list) => {
+      const a = list[0];
+      return [
+        <>
+          <Mono>{a.package}</Mono>
+          <div className="text-fine text-muted-foreground">
+            {a.ecosystem}{folders && <> · <Mono>{a.folder}</Mono></>}{a.production == null ? ' · dev not checked' : ''}
+          </div>
+        </>,
+        <ToneBadge tone={ADVISORY_TONE[a.severity] || 'na'}>{a.severity === 'medium' ? 'moderate' : a.severity}</ToneBadge>,
+        list.length === 1 ? <Advisory a={a} /> : (
+          <details className="group">
+            <summary className="cursor-pointer marker:text-muted-foreground">{num(list.length)} advisories</summary>
+            <div className="mt-1.5 space-y-2">{list.map((x, i) => <Advisory key={i} a={x} />)}</div>
+          </details>
+        ),
+      ];
+    });
+  return <SimpleTable headers={['Package', 'Worst', 'Advisories']} rows={rows} text={[2]} wrap={[2]} className="[&_td]:align-top [&_td:nth-child(3)]:w-full" />;
+}
+
+const packageCount = (adv: Summary[]) => new Set(adv.map((a) => `${a.ecosystem}\u0000${a.folder}\u0000${a.package}`)).size;
 
 export const DependenciesCard: CardBody = ({ r }) => {
-  const comp = r.composer_audit;
+  const sc = scopes(r);
+  const adv = (r.advisories || []) as Summary[];
+  const folders = new Set(adv.map((a) => a.folder)).size > 1;
+  // production is null when the production-only audit failed, so it can't be told apart; those count as production.
+  const prodAdv = adv.filter((a) => a.production !== false);
+  const devAdv = adv.filter((a) => a.production === false);
   const outdated = r.composer_outdated_direct;
-  const npmRows = [auditRow('npm production', r.npm_audit_prod), auditRow('npm all (incl. dev)', r.npm_audit_all)].filter((x): x is React.ReactNode[] => !!x);
-  const compRows = comp?.status ? [] : [composerRow('Composer production', r.composer_audit_prod), composerRow('Composer all (incl. dev)', comp)]
-    .filter((x): x is React.ReactNode[] => !!x);
+  const major = (outdated?.major_behind || []) as string[];
+  const cell = (c: SevCounts | null, s: Scope) => (c ? describe(c) : <span className="italic text-muted-foreground">{s.reason || 'not checked'}</span>);
   return (
     <>
-      {compRows.length > 0 && (
+      {sc.length > 0 && (
+        <SimpleTable
+          headers={['Packages', 'Production', 'Dev only']}
+          rows={sc.map((s) => [s.name, cell(s.prod, s), s.dev ? describe(s.dev) : s.all ? `all packages: ${describe(s.all)}` : cell(null, s)])}
+          text={[1, 2]}
+        />
+      )}
+      {prodAdv.length > 0 && (
         <>
-          <H3>Composer advisories</H3>
-          <SimpleTable headers={AUDIT_HEAD} rows={compRows} />
-          {comp.packages?.length > 0 && <Note>Packages (all): <Mono>{comp.packages.join(', ')}</Mono></Note>}
+          <H3>Production packages with advisories</H3>
+          <PackageTable adv={prodAdv} folders={folders} />
         </>
+      )}
+      {devAdv.length > 0 && (
+        <Fold label={`${num(packageCount(devAdv))} dev-only ${plural(packageCount(devAdv), 'package')} with advisories`}>
+          <PackageTable adv={devAdv} folders={folders} />
+        </Fold>
       )}
       {outdated && (
         <>
-          <H3>Outdated direct Composer packages</H3>
-          <Stats>
-            <Stat label="Behind">{num(outdated.direct_packages_behind)}</Stat>
-            <Stat label="Major versions behind">{num(outdated.major_behind?.length)}</Stat>
-          </Stats>
-          {outdated.major_behind?.length > 0 && <Note>Major behind: <Mono>{outdated.major_behind.join(', ')}</Mono></Note>}
+          <H3>Outdated</H3>
+          <p className="text-body">
+            {num(outdated.direct_packages_behind)} direct Composer {plural(outdated.direct_packages_behind || 0, 'package')} behind
+            {major.length > 0 ? <>, {num(major.length)} by a major version: {major.map((m, i) => <span key={m}>{i > 0 && ', '}<Mono>{m}</Mono></span>)}</> : ''}.
+          </p>
         </>
       )}
-      {npmRows.length > 0 && (
-        <>
-          <H3>npm advisories</H3>
-          <SimpleTable headers={AUDIT_HEAD} rows={npmRows} />
-        </>
-      )}
-      <AdvisoryList adv={r.advisories || []} />
-      <Note>Lockfiles audited in: <Mono>{(r.lockfile_dirs || []).join(', ') || 'none'}</Mono></Note>
     </>
   );
 };
@@ -326,5 +371,37 @@ WebrootCard.result = ({ r }) => {
     tone: sev.high ? 'bad' : 'warn',
     allClear: false,
     explanations: sev.high ? ['Check each high finding against the server or with a request to staging before acting on it.'] : [],
+  };
+};
+
+DependenciesCard.result = ({ r }) => {
+  const sc = scopes(r);
+  if (!sc.length || sc.some((s) => !s.all)) return null;
+  const lockfiles = `Lockfiles audited in: ${((r.lockfile_dirs || []) as string[]).join(', ') || 'none'}.`;
+  const unsplit = sc.filter((s) => !s.prod);
+  if (unsplit.length) {
+    return {
+      sentence: `Production packages couldn't be checked apart from dev ones for ${unsplit.map((s) => s.name).join(' and ')}; ${describe(unsplit.reduce((t, s) => add(t, s.all!), ZERO))} across all packages`,
+      tone: 'warn', allClear: false, explanations: [lockfiles],
+    };
+  }
+  const prod = sc.reduce((t, s) => add(t, s.prod!), ZERO);
+  const dev = sc.reduce((t, s) => add(t, s.dev!), ZERO);
+  const major = ((r.composer_outdated_direct?.major_behind || []) as string[]).length;
+  if (!total(prod) && !total(dev) && !major) return { sentence: 'No known vulnerabilities in any package', tone: 'good', allClear: true };
+  const devPart = total(dev)
+    ? `; ${num(total(dev))} in dev-only ${sc.filter((s) => total(s.dev!)).map((s) => s.name).join(' and ')} packages` : '';
+  const prodSerious = prod.critical + prod.high;
+  return {
+    sentence: prodSerious
+      ? `${describe({ ...prod, moderate: 0, low: 0 })} ${plural(prodSerious, 'advisory', 'advisories')} in production packages${prod.moderate ? ` (${num(prod.moderate)} moderate)` : ''}`
+      : prod.moderate
+        ? `${num(prod.moderate)} moderate ${plural(prod.moderate, 'advisory', 'advisories')} in production packages${devPart}`
+        : prod.low
+          ? `Only low-severity advisories in production packages${devPart}`
+          : `No known vulnerabilities in production packages${devPart}`,
+    tone: prodSerious ? 'bad' : prod.moderate ? 'warn' : 'good',
+    allClear: false,
+    explanations: [lockfiles],
   };
 };

@@ -22,7 +22,7 @@ type StepSpec = [name: string, title: string, body: CardBody, wide?: boolean];
 type Group = { id: string; label?: string; what?: string; steps: StepSpec[] };
 
 export const CODE_GROUPS: Group[] = [
-  { id: 'security', steps: [['secrets', 'Secrets in git history', SecretsCard, true], ['semgrep', 'Semgrep findings', SemgrepCard, true], ['webroot', 'Reachable from the web', WebrootCard, true], ['slim', 'Slim', SlimCard, true], ['dependencies', 'Dependencies', DependenciesCard], ['vendored_libs', 'Copied-in libraries', VendoredCard]] },
+  { id: 'security', steps: [['secrets', 'Secrets in git history', SecretsCard, true], ['semgrep', 'Semgrep findings', SemgrepCard, true], ['webroot', 'Reachable from the web', WebrootCard, true], ['slim', 'Slim', SlimCard, true], ['dependencies', 'Dependencies', DependenciesCard, true], ['vendored_libs', 'Copied-in libraries', VendoredCard]] },
   { id: 'correctness', steps: [['phpstan', 'PHP static analysis (PHPStan)', PhpstanCard], ['js_lint', 'JavaScript lint', JsLintCard], ['typecheck', 'TypeScript type check (tsc)', TypecheckCard]] },
   { id: 'maintainability', steps: [['complexity', 'Complexity', ComplexityCard, true], ['duplication', 'Duplication', DuplicationCard, true], ['smells', 'Code smells', SmellsCard, true], ['comments', 'Comments', CommentsCard, true], ['phpmetrics', 'Maintainability (phpmetrics)', PhpmetricsCard, true], ['architecture', 'Architecture', ArchitectureCard, true], ['modules', 'Modules and encapsulation', ModulesCard, true], ['mmi', 'Modularity Maturity Index', MmiCard, true], ['design', 'Code organisation', DesignCard, true]] },
   { id: 'standards', steps: [['phpcs', 'PHP coding standards (PHPCS)', PhpcsCard, true]] },
