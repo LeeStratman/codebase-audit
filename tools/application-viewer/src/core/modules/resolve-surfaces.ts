@@ -14,10 +14,12 @@ const BARREL = /^index\.(?:[cm]?[jt]sx?)$/;
  * another module is meant to call.
  *
  * A language says this outright where it can — a TS `export`, a name a barrel re-exports — and PHP cannot, so the
- * convention stands in: a type at the module's root is its face, an `interface` is a published contract wherever it
- * sits, and the subfolders beneath are the implementation. A repository that declares its own interface globs is
- * taken at its word. Entry points the framework calls in (a hook callback, a route handler, a bundler entry) are on
- * the surface too: outside code reaches them whether or not the module meant to publish them.
+ * convention stands in: a type at the module's root is its face, and the subfolders beneath are the implementation.
+ * Where the language has no file-level privacy an `interface` is a published contract wherever it sits, which is
+ * read of PHP and not of TS, whose unexported `interface Props` no other file can name. A repository that declares
+ * its own interface globs is taken at its word. Entry points the framework calls in (a hook callback, a route
+ * handler, a bundler entry) are on the surface too: outside code reaches them whether or not the module meant to
+ * publish them.
  */
 export function resolveSurfaces(
   model: CodeModel,
@@ -122,9 +124,20 @@ function unitReason(
   // model holds no element for (a `const` bound to a call) is reached as the barrel file itself. A barrel deeper
   // down is that folder's face, not the module's, and reaches the surface only if the root barrel republishes it.
   if (BARREL.test(basename(path)) && atRoot(path, candidate)) return 'export';
-  if (element.kind === 'interface') return 'public-type';
+  // An interface is a published contract wherever it sits only where the language cannot say otherwise: PHP has no
+  // file-level privacy, so every interface in a namespace is reachable by its qualified name and hiding one means
+  // moving it. TS and JS mark what leaves a file, and the export rules above have already read that mark, so
+  // inferring it a second time here would put a file-private `interface Props` on the surface — a prop type no
+  // other file can name, let alone another module. Placement is still a signal in both: a type at the module's
+  // root was put there to be its face.
+  if (element.kind === 'interface' && !marksItsExports(element)) return 'public-type';
   if (TYPE_KINDS.has(element.kind) && atRoot(path, candidate)) return 'public-type';
   return undefined;
+}
+
+/** Whether the language marks what leaves a file, so what is public is read rather than inferred from convention. */
+function marksItsExports(element: Element): boolean {
+  return element.language === 'ts';
 }
 
 /** Whether a barrel republishes this element, or anything it declares. */

@@ -100,6 +100,40 @@ describe('resolveSurfaces', () => {
     assert.deepEqual(found.names, ['Button:export', 'Card:export', 'Modal:public-type']);
   });
 
+  it('leaves an unexported TS interface behind: no other file can name it', () => {
+    const inner = 'src/ui/internal/Tooltip.tsx';
+    const found = surfaceOf([
+      fileInput('src/ui/Button.ts'),
+      { ...symbolInput('src/ui/Button.ts', 'Button', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Button.ts') }), exportedAs: 'Button' },
+      fileInput('src/ui/Card.ts'),
+      { ...symbolInput('src/ui/Card.ts', 'Card', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Card.ts') }), exportedAs: 'Card' },
+      fileInput('src/ui/Modal.ts'),
+      { ...symbolInput('src/ui/Modal.ts', 'Modal', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Modal.ts') }), exportedAs: 'Modal' },
+      fileInput(inner),
+      symbolInput(inner, 'TooltipProps', { kind: 'interface', parentId: fileElementId('ts', inner) }),
+    ]);
+
+    assert.ok(!found.names.some((name) => name.startsWith('TooltipProps')),
+      'a prop type the file keeps to itself is implementation, not the module\u2019s contract');
+  });
+
+  it('keeps an exported TS interface a barrel republishes on the surface', () => {
+    const inner = 'src/ui/internal/Tooltip.tsx';
+    const found = surfaceOf([
+      fileInput('src/ui/Button.ts'),
+      { ...symbolInput('src/ui/Button.ts', 'Button', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Button.ts') }), exportedAs: 'Button' },
+      fileInput('src/ui/Card.ts'),
+      { ...symbolInput('src/ui/Card.ts', 'Card', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Card.ts') }), exportedAs: 'Card' },
+      fileInput('src/ui/Modal.ts'),
+      { ...symbolInput('src/ui/Modal.ts', 'Modal', { kind: 'class', parentId: fileElementId('ts', 'src/ui/Modal.ts') }), exportedAs: 'Modal' },
+      fileInput(inner),
+      { ...symbolInput(inner, 'TooltipProps', { kind: 'interface', parentId: fileElementId('ts', inner) }),
+        exportedAs: 'TooltipProps', published: true },
+    ]);
+
+    assert.ok(found.names.includes('TooltipProps:export'), 'a contract the module republishes is part of what it offers');
+  });
+
   it('keeps a subfolder export off the surface when no barrel republishes it', () => {
     const barrelled = 'src/ui/internal/Tooltip.ts';
     const found = surfaceOf([
