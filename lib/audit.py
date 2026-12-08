@@ -345,6 +345,12 @@ def s_complexity(ctx):
 # route the same way, so a hook added in one line and everything inside a
 # register_rest_route( ... ) call (register_post_type, registerBlockType ...)
 # is declaration, except a closure written inline, whose body is code.
+# So is a settings line anywhere (`key: value,` in an object literal): a list of
+# DataViews fields or table columns repeats the same keys entry after entry, and
+# lizard, ignoring names and strings, matches one entry against the next. A line
+# whose value is a function (`getValue: ( { item } ) => item.status,`) is code.
+# Settings copied word for word are code again: the same fetch options or lookup
+# table pasted into several places is what extraction removes.
 HEADER_LINE_RE = re.compile(r"^(use |import |namespace |declare\(|\*|/\*|//|\}|\{|if \( ! defined|exit;|\);?$|export \{)")
 DECLARATION_LINE_RE = re.compile(
     r"^((abstract|final|readonly) )*(class|interface|trait|enum) \w+.*[{;]?$"
@@ -357,14 +363,21 @@ REGISTRATION_CALL_RE = re.compile(
     r"|register_setting|register_block_type|register_post_status|registerBlockType|registerBlockVariation"
     r"|registerFormatType|registerPlugin)\s*\(")
 INLINE_CODE_RE = re.compile(r"\bfunction\b|\bfn\s*\(|=>\s*\{|;\s*$")
+SETTING_LINE_RE = re.compile(r"""^(?:[\w$]+|'[^']*'|"[^"]*"|\[[^\]]+\])\s*:\s*\S.*?,?$""")
 MIN_SUBSTANTIVE_LINES = 3
+
+
+def is_setting(line):
+    """`key: value,` with no function in the value."""
+    l = line.strip()
+    return bool(SETTING_LINE_RE.match(l)) and "=>" not in l and not INLINE_CODE_RE.search(l)
 
 
 def does_work(line, declared=False):
     """A non-blank line that is no header, declaration or hook registration. Inside a
     registration call (`declared`) only a closure's lines count."""
     l = line.strip()
-    if not l or HEADER_LINE_RE.match(l) or DECLARATION_LINE_RE.match(l) or HOOK_LINE_RE.match(l):
+    if not l or HEADER_LINE_RE.match(l) or DECLARATION_LINE_RE.match(l) or HOOK_LINE_RE.match(l) or is_setting(l):
         return False
     return not declared or bool(INLINE_CODE_RE.search(l))
 
@@ -400,14 +413,29 @@ def boilerplate(src, block):
     """True when the block's first copy holds too little code that does work to
     be worth extracting. An unreadable copy counts as boilerplate: a finding
     nobody can open is no help."""
-    loc = block[0]
-    try:
-        whole = (src / loc["file"]).read_text(errors="replace").splitlines()
-    except OSError:
-        return True
-    first = loc["start"] - 1
-    declared = {i - first for i in registration_lines(whole)}
-    return substantive_lines(whole[first:loc["end"]], declared) < MIN_SUBSTANTIVE_LINES
+    copies = []
+    for loc in block:
+        try:
+            whole = (src / loc["file"]).read_text(errors="replace").splitlines()
+        except OSError:
+            if not copies:
+                return True
+            continue
+        first = loc["start"] - 1
+        copies.append((whole[first:loc["end"]], {i - first for i in registration_lines(whole)}))
+    return substantive_count(copies) < MIN_SUBSTANTIVE_LINES
+
+
+def substantive_count(copies):
+    """Lines doing work in the first of `copies` ((lines, declared) pairs), its
+    settings lines included when most of them appear word for word in every other copy."""
+    lines, declared = copies[0]
+    work = substantive_lines(lines, declared)
+    settings = [l.strip() for i, l in enumerate(lines) if i not in declared and is_setting(l)]
+    others = [{l.strip() for l in c[0]} for c in copies[1:]]
+    if settings and others and 2 * sum(all(s in o for o in others) for s in settings) > len(settings):
+        work += len(settings)
+    return work
 
 
 @step
