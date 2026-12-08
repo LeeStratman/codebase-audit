@@ -338,6 +338,37 @@ def s_complexity(ctx):
     }
 
 
+# Lizard renames every identifier before comparing, so any two files that open
+# with the same header and a class holding a static method match token for
+# token. Those lines repeat by design; a block is reported only when some of it
+# does work.
+HEADER_LINE_RE = re.compile(r"^(use |import |namespace |declare\(|\*|/\*|//|\}|\{|if \( ! defined|exit;|\);?$|export \{)")
+DECLARATION_LINE_RE = re.compile(
+    r"^((abstract|final|readonly) )*(class|interface|trait|enum) \w+.*[{;]?$"
+    r"|^((public|protected|private|static|abstract|final) )*function \w*\s*\(.*[{;]$"
+    r"|^((public|protected|private|final) )*const \w+ = [^;(]*;$"
+    r"|^export (default )?(abstract )?(class|interface|type|enum) \w+.*[{=;]?$")
+MIN_SUBSTANTIVE_LINES = 3
+
+
+def substantive_lines(lines):
+    """How many non-blank lines are neither header nor declaration lines."""
+    stripped = (l.strip() for l in lines)
+    return sum(1 for l in stripped if l and not HEADER_LINE_RE.match(l) and not DECLARATION_LINE_RE.match(l))
+
+
+def boilerplate(src, block):
+    """True when the block's first copy holds too little code that does work to
+    be worth extracting. An unreadable copy counts as boilerplate: a finding
+    nobody can open is no help."""
+    loc = block[0]
+    try:
+        lines = (src / loc["file"]).read_text(errors="replace").splitlines()[loc["start"] - 1:loc["end"]]
+    except OSError:
+        return True
+    return substantive_lines(lines) < MIN_SUBSTANTIVE_LINES
+
+
 @step
 def s_duplication(ctx):
     # Generated files repeat whatever the generator emits; counting them grades
@@ -363,22 +394,11 @@ def s_duplication(ctx):
         elif line.startswith("^^^"):
             current = None
 
-    def boilerplate(block):
-        """Import lists and file headers repeat by design; don't report them."""
-        loc = block[0]
-        try:
-            lines = (ctx.src / loc["file"]).read_text(errors="replace").splitlines()[loc["start"] - 1:loc["end"]]
-        except OSError:
-            return False
-        meaningful = [l.strip() for l in lines if l.strip()]
-        trivial = re.compile(r"^(use |import |namespace |declare\(|\*|/\*|//|\}|\{|if \( ! defined|exit;|\);?$|export \{)")
-        return all(trivial.match(l) for l in meaningful)
-
     # Lizard reports overlapping windows of the same clone as separate blocks.
     seen, substantive = set(), []
     for b in blocks:
         key = tuple((loc["file"], loc["start"]) for loc in b)
-        if b and key not in seen and not boilerplate(b):
+        if b and key not in seen and not boilerplate(ctx.src, b):
             seen.add(key)
             substantive.append(b)
     substantive.sort(key=lambda b: -(len(b) * (b[0]["end"] - b[0]["start"] + 1)))
