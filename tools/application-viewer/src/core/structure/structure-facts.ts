@@ -142,20 +142,26 @@ function soleTypeIn(model: CodeModel, unitById: ReadonlyMap<ElementId, UnitFact>
   return types.length === 1 ? unitById.get(types[0]!.id) : undefined;
 }
 
-/** A reference into a domain module or layer from outside it must land on that unit's declared interface. */
+/**
+ * A reference into a domain module from outside it must land on that module's declared interface;
+ * a module that declares none has none, so every such reference misses it. A layer is held to this
+ * only when it declares an interface: layers are usually entered anywhere from above, and which
+ * direction they may be entered from is the layering check's question, not this one.
+ */
 function interfaceBoundary(references: readonly Reference[], description: MmiDescription): BoundaryFact {
   const tally = new Tally();
-  const checks: [readonly StructureUnit[], (unit: UnitFact) => string | undefined][] = [
-    [description.domainModules, (unit) => unit.domainModule],
-    [description.layers, (unit) => unit.layer],
+  const checks: [readonly StructureUnit[], (unit: UnitFact) => string | undefined, boolean][] = [
+    [description.domainModules, (unit) => unit.domainModule, false],
+    [description.layers, (unit) => unit.layer, true],
   ];
-  for (const [declared, groupOf] of checks) {
+  for (const [declared, groupOf, onlyWithInterface] of checks) {
     const interfaces = new Map(declared.map((unit) => [unit.name, unit.interface]));
     for (const reference of references) {
       const target = groupOf(reference.to);
       const source = groupOf(reference.from);
       if (target === undefined || target === source) continue;
       const globs = interfaces.get(target);
+      if (onlyWithInterface && globs === undefined) continue;
       const onInterface = globs !== undefined && globs.some((glob) => matchesGlob(reference.to.path, glob));
       tally.add(source ?? OUTSIDE, target, onInterface ? undefined : reference.relationship);
     }

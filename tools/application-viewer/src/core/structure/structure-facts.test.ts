@@ -59,6 +59,22 @@ describe('structure facts', () => {
     assert.deepEqual([facts.boundaries.interface.crossing, facts.boundaries.interface.violating], [3, 2]);
   });
 
+  it('checks a layer against its interface only when it declares one', () => {
+    const classes = { page: classIn('ui/Page.php'), api: classIn('svc/OrdersApi.php'), orders: classIn('svc/Orders.php'), table: classIn('db/Table.php') };
+    const links: [string, string][] = [['page', 'api'], ['page', 'orders'], ['orders', 'table']];
+    const facts = structureFacts(model(classes, links), {
+      ...NONE,
+      layers: [
+        { name: 'UI', include: ['ui/**'] },
+        { name: 'Service', include: ['svc/**'], interface: ['svc/OrdersApi.php'] },
+        { name: 'Data', include: ['db/**'] },
+      ],
+    }, []);
+
+    assert.deepEqual([facts.boundaries.interface.crossing, facts.boundaries.interface.violating], [2, 1]);
+    assert.deepEqual(facts.boundaries.interface.worst.map((pair) => [pair.from, pair.to]), [['UI', 'Service']]);
+  });
+
   it('flags references that go up the layers, and with strict layering ones that skip a layer', () => {
     const classes = { ui: classIn('ui/Page.php'), svc: classIn('svc/Orders.php'), db: classIn('db/Table.php') };
     const layers = [{ name: 'UI', include: ['ui/**'] }, { name: 'Service', include: ['svc/**'] }, { name: 'Data', include: ['db/**'] }];

@@ -243,9 +243,10 @@ the scorecard and the trend, never graded.
   only on those below it (`"strict"`: only the next one down). For domain
   modules that should not depend on each other at all, such as the separate
   tools in an admin app, set `"domainLayering": "peers"`: any reference between
-  two of them then breaks the domain layering (2.1.2). A module without
-  `interface` has none, so every reference into it from outside counts as a
-  violation. Patterns match by class name suffix, parent class (`extends`),
+  two of them then breaks the domain layering (2.1.2). A domain module
+  without `interface` has none, so every reference into it from outside counts
+  as a violation (1.2.1). A layer is checked against its `interface` only when
+  it declares one; otherwise only the layer order (2.1.1) applies. Patterns match by class name suffix, parent class (`extends`),
   interface (`implements`) or path (`include`). All three lists are required:
   write `[]` when the app has none.
 - **Missing structure scores low.** An empty list is a finding: no domain modules

@@ -51,7 +51,7 @@ def pct(part: float, whole: float) -> float:
     return 100.0 * part / whole if whole else 0.0
 
 
-def raw_values(structure: dict, functions: list[dict], limits: dict) -> dict[str, tuple[float | None, str]]:
+def raw_values(structure: dict, functions: list[dict], limits: dict, description: dict) -> dict[str, tuple[float | None, str]]:
     """Each measured criterion's raw value and a plain reason. A None value scores 0 (missing structure)."""
     units = structure["units"]
     total = structure["totalLines"]
@@ -88,7 +88,12 @@ def raw_values(structure: dict, functions: list[dict], limits: dict) -> dict[str
     out["1.1.2"] = allocation(layers, structure["layers"], "layers")
     out["1.1.3"] = balance(modules, structure["domainModules"], "domain modules")
     out["1.1.4"] = balance(layers, structure["layers"], "layers")
-    out["1.2.1"] = violations(b["interface"], bool(structure["domainModules"] or structure["layers"]), "domain modules or layers", False)
+    # Every domain module has an interface to respect (none declared means none to use);
+    # a layer only when it declares one, since the layer order (2.1.1) covers the rest.
+    checked_layers = [u for u in description.get("layers", []) if u.get("interface")]
+    checked = " and ".join(w for w, on in (("domain modules", structure["domainModules"]),
+                                            ("layers with an interface", checked_layers)) if on)
+    out["1.2.1"] = violations(b["interface"], bool(checked), checked or "domain modules or layers with an interface", False)
 
     large = [u for u in units if u["kind"] in TYPE_KINDS and u["lines"] > limits["large_class_lines"]]
     share = pct(sum(u["lines"] for u in large), total)
@@ -187,7 +192,7 @@ def run_mmi(ctx) -> dict:
     else:
         measured_paths = {u["path"] for u in structure["units"]}
         functions = [f for f in lizard_rows(ctx) if f["file"] in measured_paths]
-        measured = raw_values(structure, functions, limits)
+        measured = raw_values(structure, functions, limits, description)
 
     review = ctx.results.get("mmi_review") or {}
     verdicts = {v["criterion"]: v for v in review.get("verdicts", [])} if review.get("status") == "ok" else {}

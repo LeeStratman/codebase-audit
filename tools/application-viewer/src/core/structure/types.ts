@@ -26,7 +26,8 @@ export interface StructureUnit {
   include: string[];
   /**
    * Path globs of its public interface: other units may reference only these.
-   * Omitted means no interface, so every reference in from outside is a violation.
+   * Omitted on a domain module means no interface, so every reference in from outside is a violation.
+   * Omitted on a layer means its interface isn't checked (the layering check covers layers).
    */
   interface?: string[];
 }
@@ -49,7 +50,7 @@ export interface StructureFacts {
   layers: GroupFact[];
   patterns: GroupFact[];
   boundaries: {
-    /** References into a domain module or layer from outside it, and those that miss its interface. */
+    /** References into a domain module, or a layer that declares an interface, from outside it, and those that miss its interface. */
     interface: BoundaryFact;
     /** References between layers, and those that go up (or skip a layer, when strict). */
     layering: BoundaryFact;
