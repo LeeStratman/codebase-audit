@@ -1,27 +1,50 @@
 // Correctness step cards: PHPStan, ESLint and the TypeScript type check.
-import { H3, Mono, Note, Tiles, num, plural } from '@/components/kit';
+import { H3, Mono, Note, type ResultTone, Tiles, num, plural } from '@/components/kit';
 import { MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
+import { gpaLetter, reportCard } from '@/lib/grading';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, isNum } from '../parts';
 
+// PHPStan's levels, lowest first. The grade reads level 6, counting errors without
+// the ones about symbols the audit can't see (code from outside the repository).
+const GRADED_LEVEL = '6';
+const phpstanLevels = (r: Summary) => Object.entries((r.by_level || {}) as Record<string, Summary>)
+  .sort(([a], [b]) => Number(a) - Number(b));
+const levelErrors = (v: Summary): number | undefined => (isNum(v.errors_excl_unresolved) ? v.errors_excl_unresolved : isNum(v.errors) ? v.errors : undefined);
+
 export const PhpstanCard: CardBody = ({ r }) => {
-  const levels = Object.entries((r.by_level || {}) as Record<string, Summary>).map(([lvl, v]) => [
-    lvl, num(v.errors), num(v.errors_excl_unresolved), num(v.per_kloc_excl_unresolved ?? v.per_kloc, 1), num(v.unresolved_symbols),
-  ]);
+  const levels = phpstanLevels(r);
   const d = r.baseline_level_detail || {};
+  const ids = ((d.top_identifiers || []) as Summary[]).map((x) => [<Mono>{x.identifier}</Mono>, num(x.count)]);
+  const files = ((d.top_files || []) as Summary[]).map((x) => [<Path file={x.file} />, num(x.errors)]);
   return (
     <>
-      <SimpleTable headers={['Level', 'Errors', 'Excl. unresolved', 'Per KLOC', 'Unresolved symbols']} rows={levels} />
-      <Note>
-        Analysed as PHP {r.php_version_analysed || '—'}
-        {r.highest_clean_level_checked != null && ` · clean up to level ${r.highest_clean_level_checked}`}
-      </Note>
-      <H3>Top error types</H3>
-      <SimpleTable headers={['Identifier', 'Count']} rows={((d.top_identifiers || []) as Summary[]).map((x) => [<Mono>{x.identifier}</Mono>, num(x.count)])} />
-      <H3>Files with most errors</H3>
-      <SimpleTable headers={['File', 'Errors']} rows={((d.top_files || []) as Summary[]).map((x) => [<Path file={x.file} />, num(x.errors)])} />
+      {levels.length > 1 && (
+        <>
+          <H3>By level</H3>
+          <SimpleTable
+            headers={['Level', 'Errors', 'Per 1,000 lines', 'Unresolved symbols (not counted)']}
+            rows={levels.map(([lvl, v]) => [
+              lvl === GRADED_LEVEL ? <>{lvl} <span className="text-muted-foreground">(graded)</span></> : lvl,
+              num(levelErrors(v)), num(v.per_kloc_excl_unresolved ?? v.per_kloc, 1), num(v.unresolved_symbols),
+            ])}
+          />
+        </>
+      )}
+      {(ids.length > 0 || files.length > 0) && (
+        <div className="grid gap-x-6 lg:grid-cols-2">
+          <div>
+            <H3>Most common errors{d.level != null && ` at level ${d.level}`}</H3>
+            <SimpleTable headers={['Identifier', 'Count']} rows={ids} />
+          </div>
+          <div>
+            <H3>Files with the most errors</H3>
+            <SimpleTable headers={['File', 'Errors']} rows={files} text={[0]} />
+          </div>
+        </div>
+      )}
     </>
   );
 };
@@ -84,5 +107,41 @@ TypecheckCard.result = ({ r }) => {
     tone: 'bad',
     allClear: false,
     explanations: caveat,
+  };
+};
+
+// The grade's own points for this measure (4 = A … 0 = F), so the answer's colour matches the report card.
+const PHPSTAN_TONE: ResultTone[] = ['bad', 'bad', 'warn', 'good', 'good'];
+
+PhpstanCard.result = ({ r, s }) => {
+  const levels = phpstanLevels(r);
+  const graded = (r.by_level || {})[GRADED_LEVEL] as Summary | undefined;
+  const errors = graded && levelErrors(graded);
+  if (!isNum(errors)) return null;
+  const notes = [
+    // "8.3-" is PHPCompatibility's "8.3 and later".
+    r.php_version_analysed && `Analysed as PHP ${String(r.php_version_analysed).replace(/-$/, ' or later')}.`,
+    isNum(graded!.unresolved_symbols) && graded!.unresolved_symbols > 0
+      && `${num(graded!.unresolved_symbols)} errors about missing classes, functions or constants are left out at level ${GRADED_LEVEL}.`,
+  ].filter(Boolean) as string[];
+  const deeper = levels.filter(([lvl, v]) => Number(lvl) > Number(GRADED_LEVEL) && levelErrors(v));
+  const cleanTo = r.highest_clean_level_checked;
+  if (errors === 0) {
+    if (!deeper.length) {
+      return { sentence: `No errors at level ${cleanTo ?? GRADED_LEVEL}${cleanTo != null && String(cleanTo) !== GRADED_LEVEL ? ', the highest level checked' : ''}`, tone: 'good', allClear: true };
+    }
+    const [lvl, v] = deeper[0];
+    return {
+      sentence: `No errors at level ${GRADED_LEVEL} (graded)${cleanTo != null ? `, clean up to level ${cleanTo}` : ''}; ${num(levelErrors(v))} at level ${lvl}`,
+      tone: 'good', allClear: false, explanations: notes,
+    };
+  }
+  const m = reportCard(s).cats.flatMap((c) => c.measures).find((x) => x.id === 'phpstan');
+  const perK = graded!.per_kloc_excl_unresolved ?? graded!.per_kloc;
+  return {
+    sentence: `${num(errors)} ${plural(errors, 'error')} at level ${GRADED_LEVEL}${isNum(perK) ? `, ${num(perK, 1)} per 1,000 PHP lines` : ''}${m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : ''}`,
+    tone: m?.pts != null ? PHPSTAN_TONE[m.pts] : 'warn',
+    allClear: false,
+    explanations: notes,
   };
 };

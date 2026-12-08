@@ -844,8 +844,8 @@ def s_phpstan(ctx):
         "by_level": by_level,
         "highest_clean_level_checked": max(clean) if clean else None,
         "php_version_analysed": phpstan_php,
-        "note": "unresolved_symbols counts class/function/constant-not-found errors: usually a dependency "
-                "or generated file the audit can't see, not a defect. Compare repos on per_kloc_excl_unresolved.",
+        "note": ("Errors about a class, function or constant PHPStan can't find usually point at a dependency or "
+                 "generated file the audit can't see, not a defect, so the error counts and the grade leave them out."),
         "baseline_level_detail": detail,
     }
 
