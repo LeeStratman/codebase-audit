@@ -39,6 +39,20 @@ describe('detectModules', () => {
     ]);
   });
 
+  it('roots a declared module at the folder its include globs share', () => {
+    const model = modelOf([...classesIn('src/Billing', ['Invoice']), ...classesIn('src/Billing/Tax', ['Rate'])]);
+
+    const found = detectModules(model, [], [
+      { name: 'Billing', include: ['src/Billing/**'] },
+      { name: 'Split', include: ['src/Billing/*.php', 'src/Billing/Tax/**'] },
+      { name: 'Everything', include: ['**/*.php'] },
+    ], OPTIONS);
+
+    assert.deepEqual(found.map((module) => [module.name, module.root]), [
+      ['Billing', 'src/Billing'], ['Split', 'src/Billing'], ['Everything', '.'],
+    ], 'the root is a folder, never the module\'s name');
+  });
+
   it('makes a module of each folder one level below a composer autoload path', () => {
     const model = modelOf([
       ...classesIn('src/Billing', ['Invoice', 'Money', 'Ledger']),

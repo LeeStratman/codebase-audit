@@ -30,7 +30,7 @@ export interface CandidateModule {
   id: string;
   name: string;
   evidence: ModuleEvidence;
-  /** the folder path the candidate covers, or the declared module's name */
+  /** the folder path the candidate covers; for a declared module, the folder its include globs share */
   root: string;
   memberIds: readonly ElementId[];
   units: number;

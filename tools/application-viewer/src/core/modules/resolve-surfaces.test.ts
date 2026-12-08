@@ -259,6 +259,17 @@ describe('resolveSurfaces', () => {
     assert.ok(found.names.includes('Listener:hook-callback'), 'the framework reaches it, so it is reachable');
   });
 
+  it('puts a type at a declared module\'s root on the surface', () => {
+    const declared: StructureUnit[] = [{ name: 'Billing', include: ['src/Billing/**'] }];
+    const found = surfaceOf([
+      ...phpClass('src/Billing/Invoice.php', 'Invoice'),
+      ...phpClass('src/Billing/Money.php', 'Money'),
+      ...phpClass('src/Billing/Internal/Db.php', 'Db'),
+    ], architectureFacts(), declared);
+
+    assert.deepEqual(found.names, ['Invoice:public-type', 'Money:public-type'], 'a declared module keeps the placement convention');
+  });
+
   it('takes a declared interface glob at its word', () => {
     const declared: StructureUnit[] = [{ name: 'Billing', include: ['src/Billing/**'], interface: ['src/Billing/Api/**'] }];
     const found = surfaceOf([

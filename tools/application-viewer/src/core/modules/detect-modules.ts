@@ -72,10 +72,29 @@ function declaredModules(units: readonly ModuleUnit[], declared: readonly Struct
     const members = units.filter((member) => unit.include.some((glob) => matchesGlob(member.path, glob)));
     return {
       id: `mod:${unit.name}`, name: unit.name, evidence: { from: 'declaration', name: unit.name },
-      root: unit.name, memberIds: members.map((member) => member.id),
+      root: declaredRoot(unit.include), memberIds: members.map((member) => member.id),
       units: members.length, lines: sum(members.map((member) => member.lines)),
     };
   });
+}
+
+/**
+ * The folder a declared module's include globs share: the segments before the first wildcard, cut back to where every
+ * glob agrees. A type sitting directly in it is the module's face, as one directly in a detected module's folder is.
+ */
+function declaredRoot(include: readonly string[]): string {
+  const folders = include.map((glob) => {
+    const segments = glob.split('/');
+    const wild = segments.findIndex((segment) => /[*?[{]/.test(segment));
+    return wild === -1 ? segments.slice(0, -1) : segments.slice(0, wild);
+  });
+  const shared: string[] = [];
+  for (let depth = 0; depth < (folders[0]?.length ?? 0); depth++) {
+    const segment = folders[0]![depth]!;
+    if (!folders.every((folder) => folder[depth] === segment)) break;
+    shared.push(segment);
+  }
+  return shared.length > 0 ? shared.join('/') : ROOT;
 }
 
 function unitsByFolder(units: readonly ModuleUnit[]): Map<string, ModuleUnit[]> {

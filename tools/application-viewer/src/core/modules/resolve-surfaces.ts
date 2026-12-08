@@ -116,6 +116,9 @@ function unitReason(
 ): SurfaceReason | undefined {
   if (interfaceGlobs.some((glob) => matchesGlob(path, glob))) return 'declared-interface';
   if (entries.has(element.id)) return entries.get(element.id);
+  // A module that declares its interface has said what its face is, so where a type sits no longer stands in for it.
+  // The framework's entry points above still count: outside code reaches them whatever the declaration says.
+  if (interfaceGlobs.length > 0) return undefined;
   if (element.exportedAs !== undefined && (atRoot(path, candidate) || BARREL.test(basename(path)))) return 'export';
   // A file is the unit when it declares no type of its own, so a barrel publishing what it declares — a module
   // whose interface is exported functions — puts the file itself on the surface.
