@@ -122,4 +122,19 @@ describe('moduleFacts', () => {
     assert.deepEqual(billing.surface.reasons, { 'public-type': 3 });
     assert.equal(billing.internal.lines, 10);
   });
+
+  it('says what kinds the units on the surface are, which the module\u2019s own kinds do not', () => {
+    const contract = 'src/Billing/Internal/Contract.php';
+    const { byName } = factsOf([
+      ...moduleFiles('Billing'),
+      fileInput(contract),
+      symbolInput(contract, 'BillingContract', { kind: 'interface', parentId: fileElementId('php', contract) }),
+    ]);
+    const billing = byName.get('Billing')!;
+
+    assert.deepEqual(billing.unitKinds, { class: 4, interface: 1 });
+    assert.equal(billing.surface.units, 4, 'the three at its root, and the interface wherever it sits');
+    assert.deepEqual(billing.surface.unitKinds, { class: 3, interface: 1 },
+      'a published contract offers no implementation, so the split says how much of the surface can be called');
+  });
 });

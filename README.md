@@ -201,7 +201,10 @@ so every target gets it.
   module where everything is public has no interface; one with no surface at all scores 0).
   A module that declares no implementation — a types package, nothing but interfaces and
   type aliases — is all interface by construction, so that rule is left off it rather than
-  scoring it 0 for having nothing to hide.
+  scoring it 0 for having nothing to hide. A published type counts towards the rule like
+  any other unit, since it is as reachable by name and a consumer binds to the shape it
+  declares, but the finding also says how many of the surface's units are types: a wide
+  surface made of contracts is narrowed somewhere different from one made of classes.
   *hidden* is the share of references in from outside that reach past the surface.
   *contained* is the share of references out of it that land on another module's internals
   or on a module it sits in a dependency cycle with. Each break is reported with the

@@ -53,11 +53,14 @@ def share(part: int, crossing: int, limits: dict) -> tuple[float, str]:
 def surface_summary(reasons: dict) -> str:
     """Why the surface is the surface, in the reader's words rather than the tool's."""
     words = {
-        "declared-interface": "declared as its interface", "public-type": "types at its root",
-        "public-member": "public members", "export": "exported", "hook-callback": "hook callbacks",
-        "route-handler": "route handlers", "entry-file": "entry files",
+        "declared-interface": ("declared as its interface", "declared as its interface"),
+        "public-type": ("type at its root", "types at its root"),
+        "public-member": ("public member", "public members"), "export": ("exported", "exported"),
+        "hook-callback": ("hook callback", "hook callbacks"), "route-handler": ("route handler", "route handlers"),
+        "entry-file": ("entry file", "entry files"),
     }
-    named = [f"{count} {words.get(reason, reason)}" for reason, count in sorted(reasons.items())]
+    named = [f"{count} {words.get(reason, (reason, reason))[0 if count == 1 else 1]}"
+             for reason, count in sorted(reasons.items())]
     return ", ".join(named) if named else "nothing"
 
 
@@ -77,7 +80,12 @@ def module_rules(fact: dict, limits: dict) -> dict[str, tuple[float | None, str]
                                   "with no implementation to hide")
     else:
         value = pct(surface["units"], units)
-        out["interface"] = (value, f"{surface['units']} of {units} units are on its surface ({surface_summary(surface['reasons'])})")
+        # A published type is as reachable as a published class, so it counts the same towards the grade; what it is
+        # not is implementation anyone can call. Saying how much of a wide surface is types points at what to narrow.
+        types = surface.get("unitKinds", {}).get("interface", 0)
+        kinds = f", {types} of them types that publish no implementation" if types else ""
+        out["interface"] = (value, f"{surface['units']} of {units} units are on its surface{kinds} "
+                                   f"({surface_summary(surface['reasons'])})")
 
     inbound = fact["inbound"]["onSurface"] + fact["inbound"]["onInternals"]
     if inbound == 0:

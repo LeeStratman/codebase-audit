@@ -83,16 +83,19 @@ function fact(
 ): ModuleFact {
   const surface = surfaces.find((found) => found.moduleId === candidate.id)!;
   const members = new Set(candidate.memberIds);
-  const surfaceUnits = [...surfaceOf.get(candidate.id)!].filter((id) => members.has(id)).length;
+  const surfaceUnits = [...surfaceOf.get(candidate.id)!].filter((id) => members.has(id));
   return {
     moduleId: candidate.id,
     name: candidate.name,
     evidence: candidate.evidence,
     units: candidate.units,
     lines: candidate.lines,
-    unitKinds: countKinds(model, candidate),
+    unitKinds: countKinds(model, candidate.memberIds),
     contractsOnly: isContractsOnly(model, candidate),
-    surface: { entries: surface.entries.length, units: surfaceUnits, lines: surface.surfaceLines, reasons: countReasons(surface) },
+    surface: {
+      entries: surface.entries.length, units: surfaceUnits.length, lines: surface.surfaceLines,
+      unitKinds: countKinds(model, surfaceUnits), reasons: countReasons(surface),
+    },
     internal: { lines: surface.internalLines, references: tally.internal },
     inbound: { onSurface: tally.inboundOnSurface, onInternals: tally.inboundOnInternals },
     outbound: {
@@ -103,9 +106,9 @@ function fact(
   };
 }
 
-function countKinds(model: CodeModel, candidate: CandidateModule): ModuleFact['unitKinds'] {
+function countKinds(model: CodeModel, ids: Iterable<ElementId>): ModuleFact['unitKinds'] {
   const counts: Record<string, number> = {};
-  for (const id of candidate.memberIds) {
+  for (const id of ids) {
     const kind = model.get(id)?.kind;
     if (kind) counts[kind] = (counts[kind] ?? 0) + 1;
   }

@@ -95,7 +95,16 @@ export interface ModuleFact {
   unitKinds: Readonly<Partial<Record<'class' | 'interface' | 'trait' | 'file', number>>>;
   /** it declares no implementation, only interfaces and type aliases: all interface, with nothing to hide */
   contractsOnly: boolean;
-  surface: { entries: number; units: number; lines: number; reasons: Readonly<Partial<Record<SurfaceReason, number>>> };
+  surface: {
+    entries: number; units: number; lines: number;
+    /**
+     * How many of the units on the surface are each kind. A published interface or type alias offers no
+     * implementation to call, so a module whose surface is mostly types is wide in a different way from one
+     * publishing as many classes: the grade counts both, and this says which it is.
+     */
+    unitKinds: Readonly<Partial<Record<'class' | 'interface' | 'trait' | 'file', number>>>;
+    reasons: Readonly<Partial<Record<SurfaceReason, number>>>;
+  };
   internal: { lines: number; references: number };
   inbound: { onSurface: number; onInternals: number };
   outbound: {
