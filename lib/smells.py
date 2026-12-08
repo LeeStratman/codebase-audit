@@ -153,6 +153,27 @@ def area(path: str) -> str:
     return "/".join(parts[:2]) or "."
 
 
+def filter_commits(commits: list[list[str]], hub_share: float = HUB_SHARE) -> dict:
+    """The commits change coupling counts, shared by the change-coupling smell and the
+    application viewer's class-level coupling (lib/audit.py change_history), so both use one rule.
+
+    Commits over COUPLING_MAX_FILES files are sweeps (a rename, a reformat), not one change, and are
+    skipped. Hub files, in over `hub_share` of the remaining commits (10 or more of them), would pair
+    with everything, so they are taken out of every commit and listed apart.
+
+    Returns commits (sorted files, hubs removed), hubs, sweeps (how many commits were skipped),
+    sized (the kept commits with hubs still in) and changes (commits per file, hubs included)."""
+    sets = [sorted(set(f)) for f in commits]
+    sized = [files for files in sets if 1 <= len(files) <= COUPLING_MAX_FILES]
+    changes = Counter()
+    for files in sized:
+        changes.update(files)
+    hubs = {f for f, n in changes.items() if len(sized) >= 10 and n / len(sized) > hub_share}
+    return {"commits": [[f for f in files if f not in hubs] for files in sized], "hubs": hubs,
+            "sweeps": sum(1 for files in sets if len(files) > COUPLING_MAX_FILES),
+            "sized": sized, "changes": changes}
+
+
 def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
             duplicated_blocks: int | None = None, ignore_param_sets=(), hub_share: float = HUB_SHARE,
             hook_callbacks: set[tuple[str, str]] = frozenset(), accepted_clumps=()) -> dict:
@@ -224,13 +245,11 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
             named.append({"file": f["file"], "function": f["function"], "line": f["line"], "names": bad})
 
     # Change coupling across folders.
-    sized = [sorted(set(f)) for f in commits if 1 <= len(set(f)) <= COUPLING_MAX_FILES]
-    changes, together = Counter(), Counter()
-    for files in sized:
-        changes.update(files)
-    hubs = {f for f, n in changes.items() if len(sized) >= 10 and n / len(sized) > hub_share}
-    for files in sized:
-        for a, b in combinations([f for f in files if f not in hubs], 2):
+    filtered = filter_commits(commits, hub_share)
+    sized, hubs, changes = filtered["sized"], filtered["hubs"], filtered["changes"]
+    together = Counter()
+    for files in filtered["commits"]:
+        for a, b in combinations(files, 2):
             if area(a) != area(b):
                 together[(a, b)] += 1
     coupled = []

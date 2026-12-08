@@ -9,6 +9,7 @@ import { SimpleTable } from '@/components/simple-table';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats } from '../parts';
+import { CouplingSection } from './coupling';
 
 const Fn = ({ f }: { f: Summary }) => <Mono>{f.function}</Mono>;
 
@@ -286,6 +287,7 @@ export const ArchitectureCard: CardBody = ({ r, s }) => (
       rows={(r.top_issues || []).map((i: Summary) => [ARCH_KINDS[i.kind] || i.kind, i.message])}
       text={[1]} wrap={[1]} empty="No findings."
     />
+    <CouplingSection c={r.coupling} />
     <Note>Config: {r.config_source}</Note>
   </>
 );

@@ -7,7 +7,8 @@ export type IssueKind = Issue['kind'];
 
 export function involvedElementIds(issue: Issue, index: ReportIndex): ElementId[] {
   switch (issue.kind) {
-    case 'cycle': return issue.elementIds;
+    case 'cycle':
+    case 'hidden-coupling': return issue.elementIds;
     case 'boundary-violation': {
       const relationship = index.relationship(issue.relationshipId);
       return relationship ? [relationship.from, relationship.to] : [];

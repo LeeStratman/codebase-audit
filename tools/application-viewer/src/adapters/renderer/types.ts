@@ -10,6 +10,8 @@ export interface RunInfo {
   schemaVersion: 2;
   /** the coverage files behind the CRAP scores; absent when none were configured or readable */
   coverage?: CoverageSource[];
+  /** the change-history window behind the hidden-coupling issues; absent when there was no history */
+  history?: { since: string; until: string; commits: number };
 }
 
 /** Embedded JSON; the renderer ↔ bundled viewer contract */

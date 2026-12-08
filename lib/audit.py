@@ -933,6 +933,10 @@ VIEWER_EXTS = "{php,js,jsx,ts,tsx,mjs,cjs}"
 VIEWER_THRESHOLDS = {"cyclomaticComplexity": 10, "functionLines": 60, "classLines": 500, "fanOut": 20, "crap": 30}
 # Most actionable first; complexity is lizard's job in this audit, so last.
 VIEWER_KIND_ORDER = ["cycle", "boundary-violation", "unmatched-endpoint", "dead-code", "change-risk", "complexity-hotspot"]
+# Class-level coupling, written out like the thresholds; the first two match the change-coupling smell.
+VIEWER_COUPLING = {"minTogether": 4, "minShare": 0.75, "stableMaxShare": 0.25, "stableMinChanges": 4}
+VIEWER_HISTORY_NAME = "application-viewer-history.json"
+TOP_COUPLING = 15
 
 
 def node_major():
@@ -973,8 +977,57 @@ def viewer_config(ctx):
         cfg = {"include": include}
         source = "targets.json paths (no config/architecture file: module grouping and dead code are untuned)"
     cfg["exclude"] = list(dict.fromkeys([*cfg.get("exclude", []), *excludes]))
-    cfg.update(output=VIEWER_REPORT_NAME, thresholds=VIEWER_THRESHOLDS, coverage=[])
+    cfg.update(output=VIEWER_REPORT_NAME, thresholds=VIEWER_THRESHOLDS, coverage=[], coupling=VIEWER_COUPLING)
     return cfg, source
+
+
+def change_history(ctx) -> dict | None:
+    """The commit history the viewer's class-level coupling counts: the smells step's window and files, filtered by
+    the same rule (smells.filter_commits), with every path as it is today so a renamed file keeps its history.
+    None when the target isn't in git.
+
+    git log lists newest first, so a rename is seen before the older commits that used the old name: from then on
+    the old name maps to today's. A file deleted since maps to nothing today and drops out with the other files
+    outside the production set."""
+    import smells  # local module
+    if not ctx.is_git:
+        return None
+    prod = {ctx.rel(f) for f in ctx.of(ctx.prod_files, LIZARD_EXT)}
+    since = (ctx.as_of - dt.timedelta(days=WINDOW_DAYS)).isoformat()
+    until = ctx.as_of.isoformat()
+    log = git(ctx, "log", ctx.sha, "--no-merges", f"--since={since}", f"--until={until}T23:59:59",
+              "-M", "--name-status", "--format=format:@@%H")
+    today_of: dict[str, str] = {}
+    shas, commits = [], []
+    for chunk in log.split("@@")[1:]:
+        lines = chunk.split("\n")
+        files = set()
+        for line in lines[1:]:
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            path = parts[-1]
+            today = today_of.get(path, path)
+            if parts[0].startswith("R") and len(parts) == 3:
+                today_of[parts[1]] = today
+            if today in prod:
+                files.add(today)
+        shas.append(lines[0].strip())
+        commits.append(sorted(files))
+    conf_path = ROOT / "config" / "smells.json"
+    hub_share = (json.loads(conf_path.read_text()) if conf_path.exists() else {}).get("hub_share", smells.HUB_SHARE)
+    filtered = smells.filter_commits(commits, hub_share)
+    hubs = filtered["hubs"]
+    kept = [{"sha": sha, "files": [f for f in files if f not in hubs]}
+            for sha, files in zip(shas, commits)
+            if len(files) <= smells.COUPLING_MAX_FILES and any(f not in hubs for f in files)]
+    return {
+        "schemaVersion": 1,
+        "window": {"since": since, "until": until},
+        "commits": kept,
+        "skipped": {"sweeps": filtered["sweeps"], "hubFiles": sorted(hubs),
+                    "maxFilesPerCommit": smells.COUPLING_MAX_FILES, "hubShare": hub_share},
+    }
 
 
 def acd_facts(data: dict) -> dict:
@@ -992,6 +1045,44 @@ def acd_facts(data: dict) -> dict:
     return {"acd": round(m["acd"], 2), "acd_relative_pct": round(100 * m["relativeAcd"], 1), "acd_files": m["fileCount"]}
 
 
+def coupling_facts(data: dict) -> dict:
+    """The coupling keys for summary.json's architecture section, from architecture.json's `coupling`.
+
+    Each class pair is scored on its links in code and on how often it changed with the other in the history window:
+    hidden (changes together, no link: an unwritten rule they share), confirmed (changes together, linked) and stable
+    (linked, rarely changes together). Names are the classes' qualified names, or the file for code in no class."""
+    c = data.get("coupling")
+    if c is None:
+        return {"not_measured": {"coupling": "application-viewer too old: no coupling"}}
+    if "notMeasured" in c:
+        return {"not_measured": {"coupling": c["notMeasured"]}}
+    named = c["unitNames"]
+
+    def name(unit_id: str) -> str:
+        return named.get(unit_id, {}).get("name", unit_id)
+
+    def file(unit_id: str) -> str:
+        return named.get(unit_id, {}).get("file", "")
+
+    pairs = c["pairs"]
+    top = [p for k in ("hidden", "confirmed") for p in pairs if p["category"] == k][:TOP_COUPLING]
+    stable = [p for p in pairs if p["category"] == "stable"][:TOP_COUPLING]
+    return {
+        "hidden": c["counts"]["hidden"], "confirmed": c["counts"]["confirmed"], "stable": c["counts"]["stable"],
+        "commits": c["commitsCounted"], "units": c["unitsCounted"], "window": c["window"],
+        "top_pairs": [{"a": name(p["pair"]["a"]), "b": name(p["pair"]["b"]),
+                       "a_file": file(p["pair"]["a"]), "b_file": file(p["pair"]["b"]),
+                       "category": p["category"], "together": p["together"], "share_pct": round(100 * p["share"], 1),
+                       "tightest": p["tightest"], "links": p["links"]} for p in top + stable],
+        "top_units": [{"unit": name(u["unitId"]), "file": file(u["unitId"]), "changes": u["changes"],
+                       "change_partners": u["changePartners"], "code_partners": u["codePartners"]}
+                      for u in c["units"][:TOP_COUPLING]],
+        "shared_files": len(c["sharedFiles"]),
+        "hub_files": c["skipped"]["hubFiles"],
+        "thresholds": c["thresholds"],
+    }
+
+
 @step
 def s_architecture(ctx):
     if not VIEWER_CLI.exists():
@@ -1002,6 +1093,12 @@ def s_architecture(ctx):
         return skipped(f"application-viewer needs Node 24 or newer (found {major or 'no node'})")
     cfg, source = viewer_config(ctx)
     # The export in work/ is the audit's own copy, so writing here never touches the target.
+    history = change_history(ctx)
+    (ctx.src / VIEWER_HISTORY_NAME).unlink(missing_ok=True)
+    if history is not None:
+        (ctx.src / VIEWER_HISTORY_NAME).write_text(json.dumps(history))
+        (ctx.raw / "change-history.json").write_text(json.dumps(history))
+        cfg["history"] = VIEWER_HISTORY_NAME
     (ctx.src / VIEWER_CONFIG_NAME).write_text(json.dumps(cfg, indent=1))
     report = ctx.src / VIEWER_REPORT_NAME
     report.unlink(missing_ok=True)
@@ -1019,7 +1116,9 @@ def s_architecture(ctx):
     counts, issues = data["issueCounts"], data["issues"]
     cycles = [i for i in issues if i["kind"] == "cycle"]
     rank = {k: n for n, k in enumerate(VIEWER_KIND_ORDER)}
-    ordered = sorted(issues, key=lambda i: rank.get(i["kind"], len(rank)))  # stable: keeps the viewer's order within a kind
+    # Hidden coupling has its own table under "coupling"; listing it here too would push other findings off the list.
+    ordered = sorted((i for i in issues if i["kind"] != "hidden-coupling"),
+                     key=lambda i: rank.get(i["kind"], len(rank)))  # stable: keeps the viewer's order within a kind
     return {
         "tool": "application-viewer (tree-sitter code map: dependency cycles, layer rules, dead code, REST calls vs routes)",
         "config_source": source,
@@ -1039,6 +1138,7 @@ def s_architecture(ctx):
         **({"structure": {"units": len(data["structure"]["units"]), "lines": data["structure"]["totalLines"]}}
            if data.get("structure") else {}),
         **acd_facts(data),
+        "coupling": coupling_facts(data),
         "note": ("Boundary violations check only the layer rules in the target's own config, so they compare over time, "
                  "not across repos. Complexity hotspots are listed for the map; the audit's complexity numbers are lizard's. "
                  "No coverage, so no change-risk (CRAP) findings."),

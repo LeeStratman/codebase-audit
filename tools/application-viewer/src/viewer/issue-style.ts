@@ -5,7 +5,8 @@ export interface IssueStyle { kind: IssueKind; icon: string; label: string; plur
 /**
  * Fixed order = fixed color slot (see styles.css): cycle, boundary, hotspot and change risk take categorical
  * slots 1–4, which stay distinguishable for colorblind readers in any combination; dead code (dashed) and unmatched
- * endpoints (dotted) are drawn muted instead of taking more hues. Every badge also carries its icon and a text label, so color is never alone.
+ * endpoints (dotted) are drawn muted instead of taking more hues; hidden coupling reuses the cycle hue, dashed,
+ * since both are about classes bound to each other. Every badge also carries its icon and a text label, so color is never alone.
  */
 export const ISSUE_STYLES: readonly IssueStyle[] = [
   { kind: 'cycle', icon: '↻', label: 'Circular dependency', plural: 'Circular dependencies' },
@@ -14,6 +15,7 @@ export const ISSUE_STYLES: readonly IssueStyle[] = [
   { kind: 'change-risk', icon: '◆', label: 'Change risk (complex and untested)', plural: 'Change risks' },
   { kind: 'dead-code', icon: '†', label: 'Dead code', plural: 'Dead code' },
   { kind: 'unmatched-endpoint', icon: '?', label: 'Unmatched REST endpoint', plural: 'Unmatched REST endpoints' },
+  { kind: 'hidden-coupling', icon: '⇋', label: 'Hidden coupling (change together, no link in code)', plural: 'Hidden couplings' },
 ];
 
 /** Unknown kinds (a newer report schema) still render, with a neutral icon */

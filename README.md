@@ -157,6 +157,22 @@ code, and REST routes with no caller (or calls to no route). The counts go in
   overcounts (hooks and entry points it isn't told about). Either way the audit
   sets the thresholds (the same for every repo) and leaves out the same
   directories and third-party files as the other steps.
+- **Class coupling:** every pair of classes is scored two ways. *Information
+  sharing* is how they're linked in code, loosest to tightest: names the other's
+  type, an event one fires and the other hears, calls, calls a REST route the
+  other serves, creates, reads or writes the same database table, inherits.
+  *Lifecycle* is how often they changed in the same commit over the history
+  window (the change-coupling smell's window, sweep and hub-file rules, with
+  renames followed). Pairs that changed together 4+ times, in 75%+ of the
+  less-changed one's commits, are **hidden** with no link in code (an unwritten
+  rule they share: a format, a name, an order) or **linked** with one; a linked
+  pair whose classes both changed 4+ times but together under 25% of the time
+  is **stable**. Hidden pairs are issues on the map. History only shows which
+  files changed, so a file declaring one class is that class, and a file
+  declaring none or several is one unit. A REST route links only the code that
+  calls it to the class serving it: a script type mirroring the response stays
+  hidden from that class, since nothing checks the two agree. Not measured
+  without git.
 - **Monorepos:** an import of a workspace package by name (`@acme/db`) resolves to
   that package's own source, read from each `package.json` in the repo, so references
   between packages are in the graph like any other. A package whose files the run
