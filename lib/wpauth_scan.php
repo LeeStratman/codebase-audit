@@ -19,6 +19,12 @@
  * check (is_user_logged_in). A body that delegates the check to another function
  * reads here as unchecked, which is why the step calls every finding a lead.
  *
+ * For each handler and REST callback it also lists the writes it can see, in the body
+ * or one helper deep: WordPress calls that change posts, options, meta, users, terms,
+ * comments or files, sending mail or posting elsewhere, and any $obj->insert/update/
+ * delete/replace/query. `writes` is null when the callback can't be resolved, so
+ * "no writes found" is never confused with "not read".
+ *
  * Prints one JSON object: {"hooks": [...], "rest": [...], "errors": {...}}.
  */
 
@@ -29,6 +35,22 @@ const NAME_TOKENS = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_
 const NONCE_CALLS = ['check_ajax_referer', 'check_admin_referer', 'wp_verify_nonce'];
 const CAPABILITY_CALLS = ['current_user_can', 'current_user_can_for_blog', 'user_can', 'author_can', 'is_super_admin'];
 const LOGIN_CALLS = ['is_user_logged_in'];
+// Calls that change something, so an endpoint making one is not read-only.
+const WRITE_CALLS = [
+    'wp_insert_post', 'wp_update_post', 'wp_delete_post', 'wp_trash_post', 'wp_untrash_post', 'wp_publish_post',
+    'add_option', 'update_option', 'delete_option', 'add_site_option', 'update_site_option', 'delete_site_option',
+    'add_post_meta', 'update_post_meta', 'delete_post_meta', 'add_user_meta', 'update_user_meta', 'delete_user_meta',
+    'add_term_meta', 'update_term_meta', 'delete_term_meta', 'add_comment_meta', 'update_comment_meta',
+    'delete_comment_meta', 'update_metadata', 'add_metadata', 'delete_metadata',
+    'wp_insert_user', 'wp_update_user', 'wp_delete_user', 'wp_create_user', 'wp_set_password', 'wp_set_current_user',
+    'wp_set_auth_cookie', 'wp_insert_term', 'wp_update_term', 'wp_delete_term', 'wp_set_object_terms',
+    'wp_set_post_terms', 'wp_remove_object_terms', 'wp_insert_comment', 'wp_new_comment', 'wp_update_comment',
+    'wp_delete_comment', 'wp_insert_attachment', 'wp_handle_upload', 'media_handle_upload', 'media_handle_sideload',
+    'move_uploaded_file', 'file_put_contents', 'unlink', 'rename', 'copy', 'mkdir', 'fwrite',
+    'wp_mail', 'mail', 'wp_remote_post', 'wp_safe_remote_post', 'wp_schedule_event', 'wp_schedule_single_event',
+    'update_field', 'delete_field', 'add_row', 'update_row', 'delete_row',
+    '::insert', '::update', '::delete', '::replace', '::query', '::save',
+];
 // 'wp_ajax_foo' / 'wp_ajax_nopriv_foo' / 'admin_post_foo' / 'admin_post_nopriv_foo'
 const HOOK_RE = '/^(wp_ajax|admin_post)(_nopriv)?_(.*)$/';
 
@@ -397,6 +419,8 @@ function scan_file(string $file): array
             $argspan = $parts[2] ?? null;
             $perm = $argspan ? array_value($s, $argspan, 'permission_callback') : null;
             $methods = $argspan ? array_value($s, $argspan, 'methods') : null;
+            $cbspan = $argspan ? array_value($s, $argspan, 'callback') : null;
+            [$cbkind, $cbtarget] = $cbspan ? callback_target($s, $cbspan) : ['unknown', null];
             $resolved = $argspan !== null
                 && ($s[$argspan[0]]['id'] === '[' || is($s[$argspan[0]], T_ARRAY));
             $rest[] = [
@@ -406,6 +430,9 @@ function scan_file(string $file): array
                 'permission_callback' => $perm ? describe_value($s, $perm) : null,
                 'args_resolved' => $resolved,
                 'configs' => $argspan ? max(1, count_key($s, $argspan, 'methods')) : 1,
+                'callback' => $cbkind === 'closure' ? 'closure' : $cbtarget,
+                'callback_kind' => $cbkind,
+                'inline_calls' => $cbkind === 'closure' ? calls($s, $cbtarget) : null,
                 'line' => $s[$i]['line'],
             ];
         }
@@ -500,6 +527,37 @@ function effective_checks(array $body, array $by_name, array $by_method): array
     return [$checks, $via];
 }
 
+/**
+ * The writes a body makes, itself or in a helper it calls (one hop), by call name.
+ * A method called on an object whose class isn't known matches on the method name.
+ */
+function writes_of(array $calls, array $by_name, array $by_method): array
+{
+    $is_write = fn(string $c) => in_array(strtolower(str_contains($c, '::') ? '::' . explode('::', $c, 2)[1] : $c),
+        WRITE_CALLS, true);
+    $found = array_filter($calls, $is_write);
+    foreach ($calls as $callee) {
+        $helper = body_of($callee, $by_name, $by_method);
+        if ($helper !== null) {
+            $found = array_merge($found, array_filter($helper['calls'] ?? [], $is_write));
+        }
+    }
+    return array_values(array_unique(array_map(fn($c) => ltrim($c, ':'), $found)));
+}
+
+/** A callback's calls, resolved through the index, or null when it can't be followed. */
+function callback_calls(string $kind, $callback, ?array $inline, array $by_name, array $by_method): ?array
+{
+    if ($kind === 'closure') {
+        return $inline ?? [];
+    }
+    if ($kind === 'name' && is_string($callback)) {
+        $body = body_of($callback, $by_name, $by_method);
+        return $body === null ? null : ($body['calls'] ?? []);
+    }
+    return null;
+}
+
 $hooks_out = [];
 foreach ($files as $file => $f) {
     foreach ($f['hooks'] as $h) {
@@ -514,16 +572,21 @@ foreach ($files as $file => $f) {
                 [$resolved, $via] = effective_checks($body, $by_name, $by_method);
             }
         }
+        $calls = callback_calls($h['callback_kind'], $h['callback'], $h['inline_calls'], $by_name, $by_method);
         unset($h['inline_checks'], $h['inline_calls']);
         $hooks_out[] = $h + ['file' => $rel($file), 'checks' => $resolved,
-            'via' => $via ? implode(', ', $via) : null];
+            'via' => $via ? implode(', ', $via) : null,
+            'writes' => $calls === null ? null : writes_of($calls, $by_name, $by_method)];
     }
 }
 
 $rest_out = [];
 foreach ($files as $file => $f) {
     foreach ($f['rest'] as $r) {
-        $rest_out[] = $r + ['file' => $rel($file)];
+        $calls = callback_calls($r['callback_kind'], $r['callback'], $r['inline_calls'], $by_name, $by_method);
+        unset($r['inline_calls']);
+        $rest_out[] = $r + ['file' => $rel($file),
+            'writes' => $calls === null ? null : writes_of($calls, $by_name, $by_method)];
     }
 }
 

@@ -37,11 +37,13 @@ unchecked one.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
 
 from concerns import tag
+from design import reason_near
 
 SCANNER = Path(__file__).resolve().parent / "wpauth_scan.php"
 
@@ -122,6 +124,25 @@ def classify_route(r):
     return None
 
 
+READ_METHODS = {"GET", "HEAD", "READABLE"}
+# The findings whose claim is "anyone can read or change data": whether the handler writes decides it.
+OPEN_KINDS = {"rest_route_public", "rest_route_no_permission_callback", "ajax_nopriv_unchecked"}
+
+
+def open_claim(methods, writes, route):
+    """Whether "anyone can change data" holds: confirmed when the callback writes, weakened when a
+    read-only route or handler makes no write this scanner can see, unchecked when it can't tell."""
+    if writes is None:
+        return {"state": "unchecked", "note": "the callback could not be followed to a body"}
+    if writes:
+        return {"state": "confirmed", "note": "writes: " + ", ".join(writes[:4])}
+    # 'GET', ['GET', 'HEAD'], WP_REST_Server::READABLE: the method names, without a class prefix.
+    words = set(re.findall(r"[A-Z]+", re.sub(r"[\w\\]+::", "", methods or "GET").upper()))
+    if route and not words <= READ_METHODS:
+        return {"state": "unchecked", "note": f"accepts {methods}, though no write was found one helper deep"}
+    return {"state": "weakened", "note": ("GET only; " if route else "") + "no write in the callback or one helper deep"}
+
+
 def run_wpauth(ctx):
     php = [ctx.rel(f) for f in ctx.prod_files if f.suffix == ".php"]
     if not php:
@@ -138,19 +159,29 @@ def run_wpauth(ctx):
         if what:
             kind, sev = what
             findings.append({"kind": kind, "severity": sev, "file": h["file"], "line": h["line"],
-                             "entry": hook_label(h), "why": WHY[kind]})
+                             "entry": hook_label(h), "why": WHY[kind],
+                             **({"claim": open_claim(None, h.get("writes"), False)} if kind in OPEN_KINDS else {})})
     for r in routes:
         what = classify_route(r)
         if what:
             kind, sev = what
             findings.append({"kind": kind, "severity": sev, "file": r["file"], "line": r["line"],
-                             "entry": f"{r['methods'] or 'any'} {r['namespace']}{r['route']}", "why": WHY[kind]})
+                             "entry": f"{r['methods'] or 'any'} {r['namespace']}{r['route']}", "why": WHY[kind],
+                             **({"claim": open_claim(r["methods"], r.get("writes"), True)} if kind in OPEN_KINDS else {})})
         if r["configs"] > 1:
             findings.append({"kind": "rest_route_multi_config", "severity": "low", "file": r["file"], "line": r["line"],
                              "entry": f"{r['namespace']}{r['route']} ({r['configs']} configurations)",
                              "why": WHY["rest_route_multi_config"]})
 
     findings.sort(key=lambda x: (SEVERITY[x["severity"]], x["kind"], x["file"], x.get("line") or 0))
+    texts = {}
+    for x in findings:
+        if x["file"] not in texts:
+            try:
+                texts[x["file"]] = (ctx.src / x["file"]).read_text(errors="replace")
+            except OSError:
+                texts[x["file"]] = ""
+        x["reason"] = reason_near(texts[x["file"]], x["line"]) if x.get("line") else ""
     sev = Counter(x["severity"] for x in findings)
     unresolved = [h for h in hooks if h.get("checks") is None]
     via_helper = [h for h in hooks if h.get("via")]
