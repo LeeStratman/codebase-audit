@@ -392,6 +392,28 @@ const age = (days: number | null | undefined) => (days == null ? 'unknown'
   : days < 60 ? `${num(days)} days` : days < 730 ? `${num(days / 30.4, 0)} months` : `${num(days / 365.25, 1)} years`);
 const Params = ({ names }: { names: string[] }) => (names.length ? <Mono>{names.map((n) => (n === '*' ? '{…}' : n)).join(', ')}</Mono> : <Muted>none</Muted>);
 
+const paramList = (names: string[]) => (names.length ? names.map((n) => (n === '*' ? '{…}' : n)).join(', ') : 'none');
+
+/** Why each kind of comment finding is listed, written for the code viewer opened from its row. */
+const COMMENT_NOTE = {
+  commented_out: (b: Summary) => [
+    `${b.lines === 1 ? 'This line is' : `These ${b.lines} lines are`} code kept in a comment.`,
+    'Version control already keeps old code (git log -S finds it again), so the copy here only makes readers work out whether it still matters.',
+    'Delete it.',
+    `The highlighted ${b.lines === 1 ? 'line is' : 'lines are'} the commented-out code.`,
+  ],
+  marker: (m: Summary) => [
+    `A ${m.kind} marker${m.date ? `, written ${m.date} (${age(m.age_days)} ago)` : ''}, on the highlighted line.`,
+    'A marker is a promise to come back, and old ones have usually been forgotten.',
+    'Do the work, open a ticket for it, or delete the note.',
+  ],
+  doc_mismatch: (d: Summary) => [
+    `The doc comment for ${d.function} documents ${paramList(d.documented)}, but the function takes ${paramList(d.actual)}: ${listed((d.problems as string[]).map((p) => PROBLEMS[p] || p))}.`,
+    'Every reader, and every editor tooltip, is told the wrong thing. Update its @param lines to match.',
+    isNum(d.doc_line) && d.doc_line < d.line ? 'The highlighted lines are the doc comment and the signature.' : 'The highlighted line is the signature.',
+  ],
+};
+
 export const CommentsCard: CardBody = ({ r }) => {
   const co = r.commented_out || {};
   const dm = r.doc_mismatches || {};
@@ -401,19 +423,24 @@ export const CommentsCard: CardBody = ({ r }) => {
   const dated = !ages.status;
   const kinds = Object.entries((mk.by_kind || {}) as Record<string, number>).filter(([, n]) => n);
   const kindNote = kinds.length > 1 ? kinds.map(([k, n]) => `${num(n)} ${k}`).join(', ') : '';
+  const ageNote = dated && mk.total
+    ? `under a year ${num(ages.under_1_year)} · 1–3 years ${num(ages.years_1_to_3)} · over 3 years ${num(ages.over_3_years)}` : '';
   const sections = [
     top.commented_out?.length > 0 && (
       <Smell key="co" title="Commented-out code" aside={num(co.blocks)} shown={top.commented_out.length} count={co.blocks}
         why={'Old code kept in comments "just in case". Version control already keeps it; delete it so readers don\'t have to work out whether it still matters.'}>
-        <SimpleTable headers={['Location', 'Lines']} rows={(top.commented_out as Summary[]).map((b) => [<Path file={b.file} line={b.end_line > b.line ? `${b.line}–${b.end_line}` : b.line} />, num(b.lines)])} />
+        <SimpleTable headers={['Location', 'Lines']}
+          rows={(top.commented_out as Summary[]).map((b) => [
+            <Path file={b.file} line={rangeOf({ line: b.line, end: b.end_line })} note={note(COMMENT_NOTE.commented_out(b))} />, num(b.lines)])} />
       </Smell>
     ),
     top.markers?.length > 0 && (
-      <Smell key="mk" title="Oldest TODO, FIXME and HACK markers" aside={num(mk.total)} shown={top.markers.length} count={mk.total}
+      <Smell key="mk" title="Oldest TODO, FIXME and HACK markers" aside={[num(mk.total), ageNote].filter(Boolean).join(' · ')} shown={top.markers.length} count={mk.total}
         why="A marker is a promise to come back. Old ones have usually been forgotten: do the work, open a ticket for it, or delete the note.">
         <SimpleTable
           headers={['Location', 'Kind', 'Written', 'Age']}
-          rows={(top.markers as Summary[]).map((m) => [<Path file={m.file} line={m.line} />, m.kind, m.date ? m.date : <Muted>unknown</Muted>, age(m.age_days)])}
+          rows={(top.markers as Summary[]).map((m) => [<Path file={m.file} line={m.line} note={note(COMMENT_NOTE.marker(m))} />, m.kind,
+            m.date ? m.date : <Muted>unknown</Muted>, age(m.age_days)])}
         />
       </Smell>
     ),
@@ -421,42 +448,59 @@ export const CommentsCard: CardBody = ({ r }) => {
       <Smell key="dm" title="Doc comments that don't match their function" aside={num(dm.functions)} shown={top.doc_mismatches.length} count={dm.functions}
         why="A doc comment that names the wrong parameters misleads every reader and editor tooltip. Update it to match the function.">
         <SimpleTable
-          headers={['Function', 'File', 'Documented', 'Actual', 'Problem']}
-          rows={(top.doc_mismatches as Summary[]).map((d) => [<Mono>{d.function}</Mono>, <Path file={d.file} line={d.line} />,
-            <Params names={d.documented} />, <Params names={d.actual} />, (d.problems as string[]).map((p) => PROBLEMS[p] || p).join('; ')])}
-          text={[1, 2, 3, 4]} wrap={[4]}
+          headers={['Function', 'Documented → actual']}
+          rows={(top.doc_mismatches as Summary[]).map((d) => [
+            <Located name={d.function} file={d.file} at={{ line: isNum(d.doc_line) ? d.doc_line : d.line, end: d.line }} note={note(COMMENT_NOTE.doc_mismatch(d))} />,
+            <div><Params names={d.documented} /> → <Params names={d.actual} />
+              <div className="text-fine text-muted-foreground">{(d.problems as string[]).map((p) => PROBLEMS[p] || p).join('; ')}</div></div>])}
+          text={[1]} wrap={[0, 1]}
         />
       </Smell>
     ),
   ].filter(Boolean);
   return (
     <>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        Comments that cost readers time: old code kept in comments, TODO markers left behind, and doc comments that describe the wrong
+        parameters. Shown for context; none of this is graded. Open a file to see the comment and why it is listed.
+      </p>
       <Stats>
         <Stat label="Commented-out lines">{num(co.lines)}</Stat>
-        <Stat label="Per 1,000 lines">{co.per_kloc == null ? '—' : num(co.per_kloc, 2)}</Stat>
-        <Stat label="Mismatched doc comments">{num(dm.functions)}</Stat>
         <Stat label="Markers">{num(mk.total)}{kindNote && <> <Muted>{kindNote}</Muted></>}</Stat>
-      </Stats>
-      <Stats className="mt-2">
-        {!dated ? <Stat label="Marker ages">—</Stat> : (
-          <>
-            <Stat label="Median marker age">{mk.total ? age(ages.median_days) : '—'}</Stat>
-            <Stat label="Under a year">{num(ages.under_1_year)}</Stat>
-            <Stat label="1–3 years">{num(ages.years_1_to_3)}</Stat>
-            <Stat label="Over 3 years">{num(ages.over_3_years)}</Stat>
-          </>
-        )}
+        {dated && mk.total > 0 && <Stat label="Median marker age">{age(ages.median_days)}</Stat>}
+        <Stat label="Mismatched doc comments">{num(dm.functions)}</Stat>
       </Stats>
       {sections.length ? sections : <Note>No commented-out code, markers or mismatched doc comments found.</Note>}
       {!dated ? <Note>Marker ages not measured: {ages.reason || ''}.</Note>
         : ages.unknown ? <Note>{num(ages.unknown)} marker{ages.unknown === 1 ? '' : 's'} couldn't be dated from git.</Note> : null}
       <Note>
-        Shown for context; none of this is graded. Heuristics: a comment line counts as code when it reads like a statement, and examples ("e.g.",
-        "Usage:") and doc comments are left out. Marker ages are measured from the audited commit's date. The comments' wording isn't stored in the
-        report: follow the file and line to read them.
+        Heuristics: a comment line counts as code when it reads like a statement, and examples ("e.g.", "Usage:") and doc comments are
+        left out. Marker ages are measured from the audited commit's date. The comments' wording isn't stored in the report: open the
+        file to read them.
       </Note>
     </>
   );
+};
+
+/** "TODO " when every marker is one kind, else nothing: "3 markers". */
+const markerKind = (byKind: Record<string, number> | undefined) => {
+  const present = Object.entries(byKind || {}).filter(([, n]) => n);
+  return present.length === 1 ? `${present[0][0]} ` : '';
+};
+
+/** The answer: what was found. Not graded, so only mismatched doc comments, which tell readers the wrong thing, ask for a fix. */
+CommentsCard.result = ({ r }) => {
+  const lines = r.commented_out?.lines, markers = r.markers?.total, docs = r.doc_mismatches?.functions;
+  if (!isNum(lines) || !isNum(markers) || !isNum(docs)) return null;
+  if (!lines && !markers && !docs) return { sentence: 'No commented-out code, markers or mismatched doc comments', urgency: 'none', allClear: true };
+  const found = [
+    lines > 0 && `${num(lines)} commented-out ${plural(lines, 'line')}`,
+    markers > 0 && `${num(markers)} ${markerKind(r.markers?.by_kind)}${plural(markers, 'marker')}`,
+    docs > 0 && `${num(docs)} mismatched doc ${plural(docs, 'comment')}`,
+  ].filter(Boolean) as string[];
+  const missing = [!lines && 'commented-out code', !markers && 'TODO markers', !docs && 'mismatched doc comments'].filter(Boolean) as string[];
+  const tail = missing.length ? `; no ${missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} or ${missing[missing.length - 1]}`}` : '';
+  return { sentence: `${found.join(', ')}${tail}`, urgency: docs > 0 ? 'later' : 'none', allClear: false };
 };
 
 // ---- phpmetrics and the architecture map -------------------------------------------

@@ -11,7 +11,7 @@ Three findings, each a heuristic read from the file's text alone:
                    examples, not dead code.
   markers          TODO, FIXME and HACK notes (and PHPDoc's @todo). The audit
                    step dates each one from git; the age is the finding.
-  doc_mismatches   a doc comment whose @param names don't match the function
+  doc_mismatches   a doc comment whose @param names don't match the function (doc_line: where the comment starts)
                    below it: a parameter documented that the function doesn't
                    have, one the function has that isn't documented, or a
                    different name in the same position. A doc comment with no
@@ -421,8 +421,8 @@ def doc_mismatches(comments: list[dict], text: str, path: str, lang: str) -> lis
         name, line, actual = sig
         problems = compare(documented, actual)
         if problems:
-            found.append({"file": path, "line": line, "function": name, "documented": documented,
-                          "actual": actual, "problems": problems})
+            found.append({"file": path, "line": line, "doc_line": line_of(text, c["start"]), "function": name,
+                          "documented": documented, "actual": actual, "problems": problems})
     return found
 
 
