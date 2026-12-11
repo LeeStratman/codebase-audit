@@ -21,7 +21,7 @@ const rangeOf = (at: Span) => (hasEnd(at) ? `${at.line}–${at.end}` : at.line);
 
 /** A name over its file link; the link opens the viewer on its lines with `note` above them. */
 const Located = ({ name, file, at, note }: { name?: string; file: string; at: Span; note: string }) => (
-  <div className="min-w-0">{name && <Mono className="font-semibold">{name}</Mono>}<div className="text-fine"><Path file={file} line={rangeOf(at)} note={note} /></div></div>
+  <div className="min-w-0">{name && <Mono className="font-semibold [overflow-wrap:anywhere]">{name}</Mono>}<div className="text-fine"><Path file={file} line={rangeOf(at)} note={note} /></div></div>
 );
 
 // ---- complexity ----------------------------------------------------------------------
@@ -155,8 +155,8 @@ export const DuplicationCard: CardBody = ({ r }) => (
       headers={['Block', 'Copies']}
       rows={(r.largest || []).map((b: Summary) => [
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">{num(b.lines)} lines × {num(b.copies)} copies</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold whitespace-nowrap">{num(b.lines)} lines × {num(b.copies)} copies</span>
             <ToneBadge tone={worthExtracting(b) ? 'warn' : 'na'} title={worthExtracting(b) ? 'On the action list: 3 or more copies, or 40 or more lines' : 'Under the action list’s bar of 3 copies or 40 lines'}>
               {worthExtracting(b) ? 'Worth extracting' : 'Small'}
             </ToneBadge>
@@ -169,7 +169,7 @@ export const DuplicationCard: CardBody = ({ r }) => (
           {b.copies > b.locations.length && <Muted>and {num(b.copies - b.locations.length)} more</Muted>}
         </div>,
       ])}
-      text={[1]} wrap={[0, 1]}
+      text={[1]} wrap={[0, 1]} className="[&_td:first-child]:w-[11rem]"
     />
   </>
 );
