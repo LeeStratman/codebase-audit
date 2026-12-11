@@ -22,6 +22,8 @@ import type { CouplingAnalysis, DependencyMetrics, Issue, UnmatchedName } from '
 import { createModelBuilder, strandedSiblings } from '../core/model/index.ts';
 import type { ArchitectureFacts, CodeModel, ElementId, ModelBuilder, ParseDiagnostic } from '../core/model/index.ts';
 import { createTestUseFilter } from '../core/model/test-use-filter.ts';
+import { withLocations } from './issue-locations.ts';
+import type { LocatedIssue } from './issue-locations.ts';
 import { structureFacts } from '../core/structure/index.ts';
 import type { StructureFacts } from '../core/structure/index.ts';
 import { DEFAULT_MIN_UNITS, codeUnits, compareClusters, detectModules, moduleFacts, resolveSurfaces } from '../core/modules/index.ts';
@@ -41,8 +43,8 @@ export interface RunSummary {
   diagnosticsCount: number;
   /** coverage data was read, so CRAP scores and change-risk findings exist */
   coverageUsed: boolean;
-  /** every issue in the report, in the report's order */
-  issues: readonly Issue[];
+  /** every issue in the report, in the report's order, with where its code (or each of its links) is written */
+  issues: readonly LocatedIssue[];
   toolVersion: string;
   configFingerprint: string;
   /** set when the config has an "mmi" section: the code measured against the app's intended shape */
@@ -140,7 +142,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   await writeReport(reportPath, renderReport(createReportRenderer(await dependencies.loadViewerAssets()), data, discovery.files.length));
   return {
     reportPath, issueCounts: countByKind(issues), diagnosticsCount: diagnostics.length, coverageUsed: coverage.sources.length > 0,
-    issues, toolVersion, configFingerprint: fingerprint, ...(structure && { structure }),
+    issues: withLocations(model, issues), toolVersion, configFingerprint: fingerprint, ...(structure && { structure }),
     dependencyMetrics: dependencyMetrics(model, config.compositionRoots),
     modules,
     coupling: coupled?.analysis ?? { notMeasured: history.status === 'not-measured' ? history.reason : 'not measured' },

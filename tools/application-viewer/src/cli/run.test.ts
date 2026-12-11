@@ -129,6 +129,22 @@ describe('run on a WordPress plugin', () => {
     assert.deepEqual(moduleCycles.map((issue) => issue.message), ['Circular dependency between modules: inc → inc/pricing → inc']);
   });
 
+  it('locates each link of a cycle on the line that writes it, naming the file it reaches', () => {
+    const cycle = summary.issues.find((issue) => issue.kind === 'cycle' && issue.level === 'module');
+
+    assert.ok(cycle && cycle.locations.length > 0, 'the module cycle has no locations');
+    for (const link of cycle.locations) {
+      assert.ok(link.startLine >= 1 && link.to && link.to !== link.path, `${link.path}:${link.startLine} → ${link.to}`);
+    }
+  });
+
+  it('locates dead code at the element it names', () => {
+    const helper = symbolElementId('php', 'inc/class-cart.php', 'Shop\\unused_helper');
+    const dead = summary.issues.find((issue) => issue.kind === 'dead-code' && issue.elementId === helper);
+
+    assert.deepEqual(dead?.locations.map(({ path: file, label }) => ({ file, label })), [{ file: 'inc/class-cart.php', label: 'Shop\\unused_helper' }]);
+  });
+
   it('measures ACD over every analyzed file', () => {
     const { fileCount, acd, relativeAcd } = summary.dependencyMetrics;
 

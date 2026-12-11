@@ -901,6 +901,16 @@ PHP_NAMESPACE_RE = re.compile(r"^\s*namespace\s+([\w\\]+)\s*[;{]", re.M)
 PHP_TYPE_RE = re.compile(r"^\s*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)", re.M)
 
 
+ISSUE_LOCATIONS_MAX = 12
+
+
+def issue_locations(issue):
+    """Where a viewer finding's code is (schema 5+): file, first and last line, what it is, and for a link the
+    file it reaches. Capped: a cycle through a large group of files can have dozens of links."""
+    return [{"file": loc["path"], "line": loc["startLine"], "end": loc["endLine"], "label": loc["label"],
+             **({"to": loc["to"]} if loc.get("to") else {})} for loc in issue["locations"][:ISSUE_LOCATIONS_MAX]]
+
+
 def class_end(functions, file, name):
     """The last line of a class's methods (lizard's rows, "Class::method" with line and end): where the
     class body ends, as far as code goes. None when no method of it was found in that file."""
@@ -1199,7 +1209,10 @@ def s_architecture(ctx):
         "unmatched_endpoints": counts.get("unmatched-endpoint", 0),
         "complexity_hotspots": counts.get("complexity-hotspot", 0),
         "warnings": data.get("diagnosticsCount", 0),
-        "top_issues": [{"kind": i["kind"], "message": i["message"], **({"level": i["level"]} if "level" in i else {})}
+        # `message` stays as the viewer wrote it: Fix-first's cycle rule reads the loop from it.
+        "top_issues": [{"kind": i["kind"], "message": i["message"], **({"level": i["level"]} if "level" in i else {}),
+                        **({"side": i["side"]} if "side" in i else {}),
+                        **({"locations": issue_locations(i)} if i.get("locations") else {})}
                        for i in ordered[:40]],
         "has_map": map_path.exists(),
         **({"structure": {"units": len(data["structure"]["units"]), "lines": data["structure"]["totalLines"]}}

@@ -589,37 +589,154 @@ PhpmetricsCard.result = ({ r, s }) => {
 
 // The map is served by lib/dashboard.py from the run's raw/ folder (local only).
 const mapUrl = (s: Summary) => `/map/${encodeURIComponent(s.target)}/${encodeURIComponent(s.run)}`;
-const ARCH_KINDS: Record<string, string> = {
-  cycle: 'Cycle', 'boundary-violation': 'Layer rule broken', 'unmatched-endpoint': 'REST endpoint', 'dead-code': 'Dead code', 'test-only': 'Used only by tests', 'change-risk': 'Change risk', 'complexity-hotspot': 'Complexity',
+/** A finding's code, as the viewer reports it (schema 5+): `to` is set on a link, the file it reaches. */
+type ArchLocation = { file: string; line: number; end: number; label: string; to?: string };
+
+const shortName = (label: string) => label.split('\\').pop()!;
+/** "Circular dependency between files: a → b → a (part of …)" → "a → b → a". */
+const loopOf = (message: string) => message.replace(/^[^:]*:\s*/, '').replace(/\s*\(part of a group.*\)\s*$/, '');
+const groupOf = (message: string) => Number((message.match(/group of (\d+)/) || [])[1]) || null;
+/** dead-code and test-only messages start with the element's kind: "method X is never referenced". */
+const kindOf = (message: string) => message.split(' ')[0];
+/** A layer-rule message without its trailing "(calls at file:line)". */
+const ruleOf = (message: string) => message.replace(/\s*\([^)]*\)\s*$/, '');
+
+const ARCH_NOTE: Record<string, (i: Summary, l: ArchLocation) => string[]> = {
+  cycle: (i, l) => [
+    `Line ${l.line} makes this file depend on ${l.to ?? l.label}.`,
+    `It is one link in a loop between ${i.level === 'module' ? 'modules' : 'files'}: ${loopOf(i.message)}${groupOf(i.message) ? `, part of a group of ${groupOf(i.message)} that all depend on each other` : ''}.`,
+    'Code in a loop can’t be changed, tested or understood one piece at a time.',
+    'Break the loop at its weakest link: move what the two share into a third file, or pass the dependency in instead of reaching for it.',
+    'The highlighted lines are this link.',
+  ],
+  'boundary-violation': (i) => [
+    `This breaks a layer rule from the architecture config: ${ruleOf(i.message)}.`,
+    'Layer rules keep each part depending only on the parts below it, so a change in one layer stays there.',
+    'Go through the layer the rule allows, or, if the rule is out of date, change it in the config.',
+    'The highlighted lines are the call or reference that breaks it.',
+  ],
+  'unmatched-endpoint': (i, l) => (i.side === 'call-without-route' ? [
+    `This calls ${l.label}, a REST route nothing in the repo registers.`,
+    'Unless another plugin or service provides it, the call fails at run time. Check the route’s namespace and path against its registration.',
+    'The highlighted lines are the call.',
+  ] : [
+    `This registers ${l.label}, a REST route nothing in the repo calls.`,
+    'If something outside the repo uses it (another site, an app, a script), that’s fine: it is an API. If not, it is unused code with a public URL: remove it.',
+    'The highlighted lines are the registration.',
+  ]),
+  'dead-code': (i, l) => [
+    `${shortName(l.label)} is never referenced in the repo.`,
+    'If nothing outside calls it (a hook, another plugin, WP-CLI), delete it: readers no longer have to work out whether it matters.',
+    'If something does, add it to entryPoints in the architecture config so the check knows.',
+    `The highlighted lines are the whole ${kindOf(i.message)}.`,
+  ],
+  'test-only': (i, l) => [
+    `${shortName(l.label)} is used only by tests.`,
+    'That can be on purpose, a helper kept for the tests, or a test keeping dead code alive.',
+    'If the application no longer needs it, delete it and the test with it.',
+    `The highlighted lines are the whole ${kindOf(i.message)}.`,
+  ],
+  'change-risk': (i) => [
+    `${i.message}.`,
+    'A complex function with few tests is where a change most often breaks something unnoticed.',
+    'Add tests for its branches before changing it, or simplify it.',
+    'The highlighted lines are the whole function.',
+  ],
 };
 
-export const ArchitectureCard: CardBody = ({ r, s }) => (
-  <>
-    <Tiles>
-      <MetricTile label="Cycles" value={num(r.cycles)} band={r.cycles ? 'warn' : 'na'} meaning={`${num(r.module_cycles)} between modules, ${num(r.file_cycles)} between files`} />
-      <MetricTile label="Layer rules broken" value={r.rules ? num(r.boundary_violations) : '—'} band={r.boundary_violations ? 'bad' : 'na'}
-        meaning={r.rules ? `of ${num(r.rules)} rules` : 'no rules configured'} />
-      <MetricTile label="Dead code" value={num(r.dead_code)} meaning="never referenced" />
-      {r.test_only ? <MetricTile label="Used only by tests" value={num(r.test_only)} meaning="nothing else calls it; not counted as dead" /> : null}
-      <MetricTile label="REST endpoints" value={num(r.unmatched_endpoints)} meaning="route without a caller, or call without a route" />
-      {r.warnings ? <MetricTile label="Warnings" value={num(r.warnings)} band="warn" meaning="see the map's Warnings tab" /> : null}
-    </Tiles>
-    {r.has_map && (
-      <p className="mb-2 text-sm">
-        <a href={mapUrl(s)} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">Open architecture map ↗</a>
+/** Each kind of finding, in the audit's order, with why it matters. Complexity hotspots are left to the Complexity card. */
+const ARCH_GROUPS: { kind: string; title: string; why: string }[] = [
+  { kind: 'cycle', title: 'Dependency cycles', why: 'Files or modules that depend on each other in a loop: none can be changed, tested or understood alone. Each link opens on the line that creates it.' },
+  { kind: 'boundary-violation', title: 'Layer rules broken', why: 'Code reaching across a layer the architecture config says it must not.' },
+  { kind: 'unmatched-endpoint', title: 'REST endpoints without a partner', why: 'A route nothing in the repo calls, or a call to a route nothing registers.' },
+  { kind: 'dead-code', title: 'Dead code', why: 'Code nothing in the repo references. Hook callbacks and the config’s entry points count as used.' },
+  { kind: 'test-only', title: 'Used only by tests', why: 'Nothing in the application calls it, but tests do. Not counted as dead code.' },
+  { kind: 'change-risk', title: 'Change risk', why: 'Complex code the coverage data shows is barely tested (CRAP score).' },
+];
+
+const archNote = (i: Summary, l: ArchLocation) => note(ARCH_NOTE[i.kind]?.(i, l) ?? [i.message]);
+
+/** One finding as a row: its links when the run recorded them, else the viewer's sentence. */
+function ArchFinding({ i }: { i: Summary }) {
+  const locations = (i.locations || []) as ArchLocation[];
+  if (!locations.length) return <span>{i.message}</span>;
+  if (i.kind === 'cycle' || i.kind === 'boundary-violation') {
+    return (
+      <div className="space-y-1">
+        {i.kind === 'cycle'
+          ? <div className="text-fine text-muted-foreground">{i.level === 'module' ? 'Between modules' : 'Between files'}{groupOf(i.message) ? `, part of a group of ${groupOf(i.message)}` : ''}</div>
+          : <div>{ruleOf(i.message)}</div>}
+        {locations.map((l, n) => (
+          <div key={n} className="text-fine [overflow-wrap:anywhere]">
+            <Path file={l.file} line={rangeOf(l)} note={archNote(i, l)} /> <Muted>→ {l.to ?? l.label}</Muted>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      {locations.map((l, n) => <Located key={n} name={shortName(l.label)} file={l.file} at={l} note={archNote(i, l)} />)}
+    </div>
+  );
+}
+
+export const ArchitectureCard: CardBody = ({ r, s }) => {
+  const issues = (r.top_issues || []) as Summary[];
+  const groups = ARCH_GROUPS.map((g) => ({ ...g, items: issues.filter((i) => i.kind === g.kind) })).filter((g) => g.items.length);
+  const counted: Record<string, number | undefined> = {
+    cycle: r.cycles, 'boundary-violation': r.boundary_violations, 'unmatched-endpoint': r.unmatched_endpoints, 'dead-code': r.dead_code, 'test-only': r.test_only,
+  };
+  return (
+    <>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        How the code depends on itself, from the application-viewer&rsquo;s map: loops between files, the layer rules in the architecture
+        config, code nothing calls, and REST routes and calls that don&rsquo;t match. Open a finding to see the line behind it.
+        {r.has_map && <> <a href={mapUrl(s)} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">Open the architecture map ↗</a></>}
       </p>
-    )}
-    <H3>Findings</H3>
-    <UnmatchedNames names={r.unmatched_names || []} />
-    <SimpleTable
-      headers={['Kind', 'Finding']}
-      rows={(r.top_issues || []).map((i: Summary) => [ARCH_KINDS[i.kind] || i.kind, i.message])}
-      text={[1]} wrap={[1]} empty="No findings."
-    />
-    <CouplingSection c={r.coupling} />
-    <Note>Config: {r.config_source}</Note>
-  </>
-);
+      <Tiles>
+        <MetricTile label="Cycles" value={num(r.cycles)} band={r.cycles ? 'warn' : 'na'} meaning={`${num(r.module_cycles)} between modules, ${num(r.file_cycles)} between files`} />
+        <MetricTile label="Layer rules broken" value={r.rules ? num(r.boundary_violations) : '—'} band={r.boundary_violations ? 'bad' : 'na'}
+          meaning={r.rules ? `of ${num(r.rules)} rules` : 'no rules configured'} />
+        <MetricTile label="Dead code" value={num(r.dead_code)} meaning="never referenced" />
+        {r.test_only ? <MetricTile label="Used only by tests" value={num(r.test_only)} meaning="nothing else calls it; not counted as dead" /> : null}
+        <MetricTile label="REST endpoints" value={num(r.unmatched_endpoints)} meaning="route without a caller, or call without a route" />
+        {r.warnings ? <MetricTile label="Warnings" value={num(r.warnings)} band="warn" meaning="see the map's Warnings tab" /> : null}
+      </Tiles>
+      <UnmatchedNames names={r.unmatched_names || []} />
+      {groups.length ? groups.map((g) => (
+        <Smell key={g.kind} title={g.title} aside={num(counted[g.kind] ?? g.items.length)} why={g.why} shown={g.items.length} count={counted[g.kind] ?? g.items.length}>
+          <SimpleTable headers={['Finding']} rows={g.items.map((i) => [<ArchFinding i={i} />])} wrap={[0]} />
+        </Smell>
+      )) : <Note>No cycles, broken layer rules, dead code or unmatched REST endpoints.</Note>}
+      {r.complexity_hotspots > 0 && (
+        <Note>The map also flags {num(r.complexity_hotspots)} complex {plural(r.complexity_hotspots, 'function')}; the Complexity card lists them with lizard&rsquo;s numbers, which are the audit&rsquo;s.</Note>
+      )}
+      {issues.some((i) => !i.locations) && <Note>Findings without links come from a run made before locations were recorded. Audit the repo again to link them.</Note>}
+      <CouplingSection c={r.coupling} />
+      <Note>Config: {r.config_source}</Note>
+    </>
+  );
+};
+
+/** The answer. Its urgency is the most urgent of Fix-first's own architecture items, so the card and the action list agree. */
+ArchitectureCard.result = ({ r, s }) => {
+  if (!isNum(r.cycles) || !isNum(r.dead_code) || !isNum(r.unmatched_endpoints)) return null;
+  const parts: [number, string, string][] = [
+    [r.cycles, 'dependency cycle', 'dependency cycles'],
+    ...(r.rules ? [[isNum(r.boundary_violations) ? r.boundary_violations : 0, 'broken layer rule', 'broken layer rules'] as [number, string, string]] : []),
+    [r.dead_code, 'piece of dead code', 'dead code'],
+    [r.unmatched_endpoints, 'REST endpoint without a partner', 'REST endpoints without a partner'],
+  ];
+  const found = parts.filter(([n]) => n > 0).map(([n, one, many]) => `${num(n)} ${n === 1 ? one : many === 'dead code' ? 'pieces of dead code' : many}`);
+  const none = parts.filter(([n]) => n === 0).map(([, , many]) => many);
+  if (!found.length) return { sentence: `No ${listed(none).replace(/ and /, ' or ')}`, urgency: 'none', allClear: true };
+  const tiers: Urgency[] = ['now', 'next', 'later'];
+  const fixes = fixFirstItems(s).filter((f) => f.source === 'architecture' && f.prio <= 3);
+  const urgency = fixes.length ? tiers[Math.min(...fixes.map((f) => f.prio)) - 1] : 'none';
+  const tail = none.length ? `; no ${listed(none).replace(/ and ([^,]*)$/, ' or $1')}` : '';
+  return { sentence: `${found.join(', ')}${tail}`, urgency, allClear: false };
+};
 
 /** Config names that match no code sit above the findings: they protect nothing, so their code shows as dead. */
 const UnmatchedNames = ({ names }: { names: { setting: string; name: string }[] }) => (names.length === 0 ? null : (
