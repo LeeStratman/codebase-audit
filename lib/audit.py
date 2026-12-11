@@ -533,7 +533,7 @@ def s_smells(ctx):
         if len(r) < 11:
             continue
         rows.append({"nloc": int(r[0]), "file": ctx.rel(r[6]), "function": r[7], "long_name": r[8],
-                     "line": int(r[9]), "destructured": smells.destructured(Path(r[6]), int(r[9]))})
+                     "line": int(r[9]), "end": int(r[10]), "destructured": smells.destructured(Path(r[6]), int(r[9]))})
     commits = []
     if ctx.is_git:
         prod = {ctx.rel(f) for f in files}

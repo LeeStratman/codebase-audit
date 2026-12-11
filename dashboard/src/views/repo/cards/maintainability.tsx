@@ -6,13 +6,23 @@ import { Fragment } from 'react';
 import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, type Urgency, num, pct, plural } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
+import { gpaLetter, reportCard } from '@/lib/grading';
 import { fixFirstItems } from '@/lib/grading/fix-first';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats, isNum } from '../parts';
 import { CouplingSection } from './coupling';
 
-const Fn = ({ f }: { f: Summary }) => <Mono>{f.function}</Mono>;
+/** Where a function or class sits: its first line, and its last when the run recorded it. */
+type Span = { line?: number; end?: number };
+const hasEnd = (at: Span) => isNum(at.line) && isNum(at.end) && at.end > at.line;
+/** "145–169", or the first line alone; the viewer highlights either. */
+const rangeOf = (at: Span) => (hasEnd(at) ? `${at.line}–${at.end}` : at.line);
+
+/** A name over its file link; the link opens the viewer on its lines with `note` above them. */
+const Located = ({ name, file, at, note }: { name: string; file: string; at: Span; note: string }) => (
+  <div className="min-w-0"><Mono className="font-semibold">{name}</Mono><div className="text-fine"><Path file={file} line={rangeOf(at)} note={note} /></div></div>
+);
 
 // ---- complexity ----------------------------------------------------------------------
 
@@ -38,11 +48,6 @@ function standingOf(ccn: number): Standing {
   return ccn > CCN_SPLIT ? 'well-over' : ccn > CCN_LIMIT ? 'over' : 'within';
 }
 
-/** "145–169", or the first line alone when `end` is missing; the viewer reads either. */
-function functionRange(f: ComplexFunction): string | number {
-  return isNum(f.end) && f.end > f.line ? `${f.line}–${f.end}` : f.line;
-}
-
 /** The viewer note: why this function is listed, what drives its score, and what to do. */
 function functionNote(f: ComplexFunction): string {
   const head = `${f.function} has a complexity of ${f.ccn}`;
@@ -56,7 +61,7 @@ function functionNote(f: ComplexFunction): string {
     verdict,
     also.length ? `It is also ${also.join(' and ')}.` : '',
     'Each if, loop, case, catch, &&, || and ?: adds a path; returning early or moving a branch into its own named function brings the score down.',
-    isNum(f.end) && f.end > f.line ? 'The highlighted lines are the whole function.' : 'The highlighted line is where the function starts.',
+    highlightNote(f),
   ].filter(Boolean).join(' ');
 }
 
@@ -80,7 +85,7 @@ export const ComplexityCard: CardBody = ({ r }) => (
       rows={((r.worst || []) as ComplexFunction[]).map((f) => {
         const st = STANDING[standingOf(f.ccn)];
         return [
-          <div className="min-w-0"><Mono className="font-semibold">{f.function}</Mono><div className="text-fine"><Path file={f.file} line={functionRange(f)} note={functionNote(f)} /></div></div>,
+          <Located name={f.function} file={f.file} at={f} note={functionNote(f)} />,
           <span className="inline-flex items-center gap-2">{num(f.ccn)}<ToneBadge tone={st.tone}>{st.label}</ToneBadge></span>,
           num(f.nloc),
           num(f.params),
@@ -130,6 +135,11 @@ export const DuplicationCard: CardBody = ({ r }) => (
 
 // ---- code smells -------------------------------------------------------------------
 
+// Limits as lib/smells.py counts them; the record carries them only as text (`thresholds`).
+const SMELL_LIMIT = { functionLines: 50, params: 5, classLines: 300, classMethods: 20 };
+/** The report card's measure for this step, as model.ts labels it. */
+const SMELLS_MEASURE = 'Code smells per 1,000 lines';
+
 const SMELLS = [
   { id: 'long_function', label: 'Long functions', why: 'Hard to read, test and reuse. Split into smaller functions that each do one thing.' },
   { id: 'large_class', label: 'Large classes', why: 'A class doing too many jobs. Every change touches it, and it is hard to test alone. Extract the separate responsibilities.' },
@@ -139,29 +149,88 @@ const SMELLS = [
   { id: 'change_coupling', label: 'Change coupling', why: 'Files in different folders that nearly always change together (shotgun surgery): one change needs edits in several places. Move what they share together, or make one own it.' },
 ];
 
+/** The viewer's closing sentence: what the highlight covers. */
+const highlightNote = (at: Span, whole = 'the whole function') =>
+  (hasEnd(at) ? `The highlighted lines are ${whole}.` : 'The highlighted line is where it starts.');
+
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** Why each kind of smell is listed, written for the code viewer opened from its row. */
+const SMELL_NOTE = {
+  long_function: (f: Summary) => [
+    `${f.function} is ${f.nloc} lines of code, over the limit of ${SMELL_LIMIT.functionLines}.`,
+    'A function this long usually does several jobs, so it is hard to read in one go and hard to test each part.',
+    'Look for the blank lines or comments that separate its steps: each step can become its own named function.',
+    highlightNote(f),
+  ],
+  long_parameter_list: (f: Summary) => [
+    `${f.function} takes ${f.params} parameters (${listed(f.names)}); ${SMELL_LIMIT.params} or more is a long list.`,
+    'Every caller has to pass them all, in the right order.',
+    'If some always come together, group them into one object, or pass the object they are taken from.',
+    highlightNote(f),
+  ],
+  large_class: (c: Summary) => [
+    `${c.class} has ${c.nloc} lines of code in ${c.methods} methods: ${[
+      c.nloc > SMELL_LIMIT.classLines && `over the limit of ${SMELL_LIMIT.classLines} lines`,
+      c.methods > SMELL_LIMIT.classMethods && `over the limit of ${SMELL_LIMIT.classMethods} methods`,
+    ].filter(Boolean).join(', and ') || `near the limits of ${SMELL_LIMIT.classLines} lines and ${SMELL_LIMIT.classMethods} methods`}.`,
+    'A class this big usually has several jobs, so most changes touch it and it is hard to test alone.',
+    'Look for groups of methods that use the same fields: each group can become a class of its own.',
+    highlightNote(c, 'its first method to its last'),
+  ],
+  data_clump: (c: Summary, e: Summary) => [
+    `${e.function} is one of ${c.functions} functions, in ${c.files} ${plural(c.files, 'file')}, that take ${listed(c.params)} together.`,
+    'Values that always travel together are a concept with no name yet.',
+    'A small value object holding them can be passed instead, and gives the rules about them one home.',
+    highlightNote(e),
+  ],
+  mysterious_name: (m: Summary) => [
+    `In ${m.function}, ${listed(m.names)} ${m.names.length === 1 ? 'is a placeholder or one-letter name' : 'are placeholder or one-letter names'}.`,
+    'The reader has to work out what each holds from how it is used, and searching for it finds nothing useful.',
+    'Rename each to say what the value is.',
+    highlightNote(m),
+  ],
+  change_coupling: (c: Summary, other: string) => [
+    `This file changed together with ${other} in ${c.together} commits: ${pct(c.share_pct)} of the commits that touched the less-changed of the two.`,
+    'They sit in different folders, so a change here likely needs a change there too, and it is easy to miss one.',
+    'Move what they share into one place, or make one of them own it.',
+  ],
+};
+const note = (parts: string[]) => parts.join(' ');
+
 const SMELL_ROWS: Record<string, (r: Summary[]) => React.ReactNode> = {
-  long_function: (r) => <SimpleTable headers={['Function', 'File', 'Lines']} rows={r.map((f) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, num(f.nloc)])} text={[1]} />,
-  large_class: (r) => <SimpleTable headers={['Class', 'File', 'Lines', 'Methods']} rows={r.map((c) => [<Mono>{c.class}</Mono>, <Path file={c.file} line={c.line} />, num(c.nloc), num(c.methods)])} text={[1]} />,
+  long_function: (r) => (
+    <SimpleTable headers={['Function', `Lines (limit ${SMELL_LIMIT.functionLines})`]}
+      rows={r.map((f) => [<Located name={f.function} file={f.file} at={f} note={note(SMELL_NOTE.long_function(f))} />, num(f.nloc)])} wrap={[0]} />
+  ),
+  large_class: (r) => (
+    <SimpleTable headers={['Class', `Lines (limit ${SMELL_LIMIT.classLines})`, `Methods (limit ${SMELL_LIMIT.classMethods})`]}
+      rows={r.map((c) => [<Located name={c.class} file={c.file} at={c} note={note(SMELL_NOTE.large_class(c))} />, num(c.nloc), num(c.methods)])} wrap={[0]} />
+  ),
   long_parameter_list: (r) => (
-    <SimpleTable
-      headers={['Function', 'File', 'Parameters']}
-      rows={r.map((f) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, <>{num(f.params)} <Muted>{f.names.join(', ')}</Muted></>])}
-      text={[1, 2]} wrap={[2]}
-    />
+    <SimpleTable headers={['Function', 'Parameters']}
+      rows={r.map((f) => [<Located name={f.function} file={f.file} at={f} note={note(SMELL_NOTE.long_parameter_list(f))} />,
+        <>{num(f.params)} <Muted>{f.names.join(', ')}</Muted></>])}
+      text={[1]} wrap={[0, 1]} />
   ),
   data_clump: (r) => (
     <SimpleTable
       headers={['Parameters that travel together', 'Functions', 'For example']}
       rows={r.map((c) => [<Mono>{c.params.join(', ')}</Mono>, <>{num(c.functions)} <Muted>in {num(c.files)} {plural(c.files, 'file')}</Muted></>,
-        (c.examples as Summary[]).slice(0, 3).map((e, i) => <div key={i}><Fn f={e} /> <Path file={e.file} line={e.line} /></div>)])}
+        (c.examples as Summary[]).slice(0, 3).map((e, i) => <Located key={i} name={e.function} file={e.file} at={e} note={note(SMELL_NOTE.data_clump(c, e))} />)])}
       text={[2]} wrap={[0, 2]}
     />
   ),
   mysterious_name: (r) => (
-    <SimpleTable headers={['Function', 'File', 'Names']} rows={r.map((m) => [<Fn f={m} />, <Path file={m.file} line={m.line} />, <Mono>{m.names.join(', ')}</Mono>])} text={[1, 2]} />
+    <SimpleTable headers={['Function', 'Names']}
+      rows={r.map((m) => [<Located name={m.function} file={m.file} at={m} note={note(SMELL_NOTE.mysterious_name(m))} />, <Mono>{m.names.join(', ')}</Mono>])}
+      text={[1]} wrap={[0]} />
   ),
   change_coupling: (r) => (
-    <SimpleTable headers={['File', 'Changes with', 'Together', 'Share']} rows={r.map((c) => [<Path file={c.a} />, <Path file={c.b} />, num(c.together), pct(c.share_pct)])} text={[1]} />
+    <SimpleTable headers={['File', 'Changes with', 'Together', 'Share']}
+      rows={r.map((c) => [<Path file={c.a} note={note(SMELL_NOTE.change_coupling(c, c.b))} />, <Path file={c.b} note={note(SMELL_NOTE.change_coupling(c, c.a))} />,
+        num(c.together), pct(c.share_pct)])}
+      text={[1]} wrap={[0, 1]} />
   ),
 };
 
@@ -197,12 +266,11 @@ export const SmellsCard: CardBody = ({ r }) => {
   ].filter(Boolean);
   return (
     <>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
+        Open a file to see the code and why it is listed.
+      </p>
       <Stats>
-        <Stat label="Smells per 1,000 lines">{r.per_kloc == null ? '—' : num(r.per_kloc, 2)}</Stat>
-        <Stat label="Total">{num(r.total)}</Stat>
-        <Stat label="Functions with a smell">{pct(r.functions_with_smell_pct)}</Stat>
-      </Stats>
-      <Stats className="mt-2">
         {SMELLS.map((k) => (
           <Tip key={k.id} title={k.label} body={`${th[k.id] ? `Counted: ${th[k.id]}.` : ''}\n\n${k.why}`}>
             <div tabIndex={0} className="cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
@@ -211,6 +279,7 @@ export const SmellsCard: CardBody = ({ r }) => {
             </div>
           </Tip>
         ))}
+        <Stat label="Functions with a smell">{pct(r.functions_with_smell_pct)}</Stat>
       </Stats>
       {kinds.length ? kinds.map((k) => (
         <Smell key={k.id} title={k.label} aside={`${num(c[k.id])} · ${th[k.id] || ''}`} why={k.why} shown={r.top[k.id].length} count={c[k.id]}>
@@ -230,12 +299,27 @@ export const SmellsCard: CardBody = ({ r }) => {
       )}
       {also.length > 0 && <Note>{also.map((a, i) => <Fragment key={i}>{i > 0 && ' '}{a}</Fragment>)}</Note>}
       <Note>
-        Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
         Hook callbacks and framework-imposed signatures (WordPress hooks, Slim handlers) are left out of data clumps, and so is a
         value object&rsquo;s own constructor; the framework list is in <code>config/smells.json</code>.
       </Note>
     </>
   );
+};
+
+// By the grade's own points for smells per 1,000 lines (4 = A … 0 = F): C and below are quality
+// debt to fix later; A and B leave nothing to do. As the PHPStan card.
+const SMELLS_URGENCY: Urgency[] = ['later', 'later', 'later', 'none', 'none'];
+
+/** The answer: how many smells, their density and its grade. The lists stay unless there are none. */
+SmellsCard.result = ({ r, s }) => {
+  if (!isNum(r.total)) return null;
+  if (r.total === 0) return { sentence: 'No code smells found', urgency: 'none', allClear: true };
+  const m = reportCard(s).cats.flatMap((cat) => cat.measures).find((x) => x.label === SMELLS_MEASURE);
+  return {
+    sentence: `${num(r.total)} ${plural(r.total, 'smell')}${isNum(r.per_kloc) ? `, ${num(r.per_kloc, 2)} per 1,000 lines` : ''}${m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : ''}`,
+    urgency: m?.pts != null ? SMELLS_URGENCY[m.pts] : 'later',
+    allClear: false,
+  };
 };
 
 // ---- comments ------------------------------------------------------------------------

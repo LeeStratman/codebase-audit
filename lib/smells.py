@@ -146,6 +146,11 @@ def mysterious(name: str, scope: int = SHORT_NAME_SCOPE + 1) -> bool:
     return n in PLACEHOLDERS or bool(NUMBERED.match(n))
 
 
+def span(f: dict) -> dict:
+    """A function's first line, and its last when lizard gave one (the viewer highlights between them)."""
+    return {"line": f["line"], **({"end": f["end"]} if f.get("end") else {})}
+
+
 def area(path: str) -> str:
     """The folder two levels down, or the file's own folder: the unit
     change coupling has to cross to count."""
@@ -198,7 +203,9 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
         if f["class"]:
             classes[(f["file"], f["class"])].append(f)
     class_rows = [{"file": file, "class": cls, "methods": len(ms), "nloc": sum(m["nloc"] for m in ms),
-                   "line": min(m["line"] for m in ms)} for (file, cls), ms in classes.items()]
+                   "line": min(m["line"] for m in ms),
+                   **({"end": max(m["end"] for m in ms)} if all(m.get("end") for m in ms) else {})}
+                  for (file, cls), ms in classes.items()]
     large = sorted((c for c in class_rows if c["nloc"] > LARGE_CLASS_NLOC or c["methods"] > LARGE_CLASS_METHODS),
                    key=lambda c: -c["nloc"])
     lazy = [c for c in class_rows if c["methods"] == 1 and c["nloc"] <= LAZY_CLASS_NLOC]
@@ -227,7 +234,7 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
             continue  # the value object exists: this is its constructor and the code building it
         clump = {"params": sorted(names), "functions": len(members),
                  "files": len({m["file"] for m in members}),
-                 "examples": [{"file": m["file"], "function": m["function"], "line": m["line"]} for m in members[:4]]}
+                 "examples": [{"file": m["file"], "function": m["function"], **span(m)} for m in members[:4]]}
         reason = next((why for allowed, why in accepted_sets if names <= allowed), None)
         if reason is None:
             clumps.append(clump)
@@ -242,7 +249,7 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
         if mysterious(f["method"]):
             bad.insert(0, f["method"] + "()")
         if bad:
-            named.append({"file": f["file"], "function": f["function"], "line": f["line"], "names": bad})
+            named.append({"file": f["file"], "function": f["function"], **span(f), "names": bad})
 
     # Change coupling across folders.
     filtered = filter_commits(commits, hub_share)
@@ -260,7 +267,7 @@ def analyze(rows: list[dict], code_lines: int, commits: list[list[str]], *,
     coupled.sort(key=lambda c: (-c["together"], -c["share_pct"]))
 
     def slim(f, extra):
-        return {"file": f["file"], "function": f["function"], "line": f["line"], **{k: f[k] for k in extra}}
+        return {"file": f["file"], "function": f["function"], **span(f), **{k: f[k] for k in extra}}
 
     counts = {
         "long_function": len(long_fn),
