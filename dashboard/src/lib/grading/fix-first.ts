@@ -5,6 +5,7 @@
 import { num } from '@/lib/format';
 import type { BugRisk, Summary } from '@/lib/store';
 
+import { calibrate, type Claim, type ClaimState } from './calibrate';
 import { eslintCorrectnessPerK, metric, step } from './model';
 
 export type FixItem = {
@@ -21,7 +22,7 @@ export type FixItem = {
   source: string | null;
 };
 /** What a rule itself returns: named() adds its rule name and source. */
-type RuleItem = Omit<FixItem, 'rule' | 'source'>;
+export type RuleItem = Omit<FixItem, 'rule' | 'source'>;
 /** How active each file is: changes this year, and the bug-risk model's view of it. */
 type Activity = Record<string, { changes?: number; risk?: number; fixes?: number }>;
 
@@ -47,6 +48,16 @@ const activeNote = (act: Activity, file: string) => {
   if (x.fixes) bits.push(`${x.fixes} fix${x.fixes === 1 ? '' : 'es'} in 2 years`);
   return bits.join(', ');
 };
+/** One claim state for findings that each carry their own ({state, note}): confirmed if any is,
+ *  weakened only if all are, else unchecked. `missing` names what an older report didn't record. */
+function overall(checks: ({ state: ClaimState; note?: string } | undefined)[], missing: string): { state: ClaimState; note?: string } {
+  if (checks.some((c) => !c)) return { state: 'unchecked', note: missing };
+  const hit = (st: ClaimState) => checks.find((c) => c!.state === st);
+  return hit('confirmed') || (checks.every((c) => c!.state === 'weakened') ? checks[0]! : hit('unchecked')!);
+}
+/** A location label with the reason the code gives there, if any. */
+const withReason = (label: string, reason?: string) =>
+  (reason ? `${label}: “${reason.length > 80 ? `${reason.slice(0, 80)}…` : reason}”` : label);
 /** 1 when the file changed three or more times this year, else 0 (sorts active files first). */
 const isActive = (act: Activity, file: string) => ((act[file]?.changes || 0) >= 3 ? 1 : 0);
 
@@ -101,17 +112,24 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     const high = (r?.detail || []).filter((x: Summary) => x.severity === 'high');
     if (!high.length) return null;
     const cli = high.filter((x: Summary) => x.kind === 'cli_script').length;
-    return {
+    const served = overall(high.map((x: Summary) => x.claim), 'where the web root is (a report made before it was recorded)');
+    return calibrate(s, {
       prio: 1, area: 'Security', weight: 85 + high.length,
       title: cli === high.length
         ? `${num(cli)} command-line script${cli === 1 ? '' : 's'} can be run from a browser`
         : `${num(high.length)} script${high.length === 1 ? '' : 's'} or private file${high.length === 1 ? '' : 's'} reachable from the web`,
-      why: cli ? 'Cron and command-line scripts sit in the web root with no check that they were started from the command line, so anyone who guesses the URL can run them.'
-        : 'Keys, logs, backups or .env files sit in the folder the server hands out.',
-      where: high.slice(0, 6).map((x: Summary) => ({ path: x.file, line: x.line ?? undefined, label: x.kind === 'cli_script' ? 'runs on request' : 'downloadable', notFile: !x.file.endsWith('.php') })),
-      fix: 'Move them out of the web root (cron/ at the repository root, next to src/) and update the crontab paths. Until then, start each script with `if (PHP_SAPI !== \'cli\') { http_response_code(404); exit; }`, or deny the folder in .htaccess (`Require all denied`). Confirm with a request to staging.',
-      effort: 'S',
-    };
+      claims: [{
+        kind: 'security', ...served,
+        text: cli ? 'Cron and command-line scripts sit in the web root with no check that they were started from the command line, so anyone who guesses the URL can run them.'
+          : 'Keys, logs, backups or .env files sit in the folder the server hands out.',
+      }],
+      where: high.slice(0, 6).map((x: Summary) => ({ path: x.file, line: x.line ?? undefined, label: withReason(x.kind === 'cli_script' ? 'runs on request' : 'downloadable', x.reason), notFile: !x.file.endsWith('.php') })),
+      guard: { text: 'Start each script with `if (PHP_SAPI !== \'cli\') { http_response_code(404); exit; }`, or deny the folder in .htaccess (`Require all denied`).', effort: 'S' },
+      restructure: { text: 'Move them out of the web root (cron/ at the repository root, next to src/) and update the crontab paths.', effort: 'M', warranted: served.state },
+      checks: [],
+      // A guessed web root already says the server config wasn't read.
+      unchecked: served.state === 'confirmed' ? ['the server’s own rules (vhost, nginx), which may already block these paths'] : [],
+    });
   }),
   named('slimExposed', 'slim', function slimExposed(s: Summary): RuleItem | null {
     const high = (step(s, 'slim')?.detail || []).filter((x: Summary) => x.severity === 'high');
@@ -137,8 +155,11 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     };
   }),
   named('wpEntryPoints', null, function wpEntryPoints(s: Summary): RuleItem | null {
-    const high = (step(s, 'wpauth')?.detail || []).filter((x: Summary) => x.severity === 'high');
-    if (!high.length) return null;
+    const all = (step(s, 'wpauth')?.detail || []).filter((x: Summary) => x.severity === 'high');
+    if (!all.length) return null;
+    // A read-only route or handler that answers anyone is WordPress's way to serve public data.
+    const high = all.filter((x: Summary) => x.claim?.state !== 'weakened');
+    const readOnly = all.length - high.length;
     const n = (kind: string) => high.filter((x: Summary) => x.kind === kind).length;
     const [open, noCb, ajax] = [n('rest_route_public'), n('rest_route_no_permission_callback'), n('ajax_nopriv_unchecked')];
     const parts = [open && `${num(open)} REST route${open === 1 ? '' : 's'} open to anyone`,
@@ -149,14 +170,21 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     const where = Object.keys(LABEL).flatMap((k) => high.filter((x: Summary) => x.kind === k).slice(0, 3));
     const fixes = [(open || noCb) && 'Give each REST route a permission_callback that returns current_user_can(...) for the capability the route needs; keep __return_true only where the data is genuinely public.',
       ajax && 'In each wp_ajax_nopriv_ handler, call check_ajax_referer() with the nonce the page prints, and add a current_user_can() check if the action is not meant for visitors — or drop the nopriv registration if it never was.'].filter(Boolean);
-    return {
+    const changes = overall(high.map((x: Summary) => x.claim), 'whether each handler writes anything (a report made before writes were read)');
+    return calibrate(s, {
       prio: 1, area: 'Security', weight: 82 + high.length,
-      title: `WordPress: ${parts.join(', ')}`,
-      why: 'These are URLs on the live site that answer without checking who is asking, so anyone who finds the action name or route can read or change whatever the handler touches.',
-      where: where.map((x: Summary) => ({ path: x.file, line: x.line ?? undefined, label: LABEL[x.kind] })),
-      fix: fixes.join(' '),
-      effort: 'S',
-    };
+      title: parts.length ? `WordPress: ${parts.join(', ')}` : 'WordPress: open entry points',
+      claims: high.length ? [{
+        kind: 'security', ...changes,
+        text: 'These are URLs on the live site that answer without checking who is asking, so anyone who finds the action name or route can read or change whatever the handler touches.'
+          + (readOnly ? ` ${num(readOnly)} more answer anyone but only read (GET, no writes found one helper deep), so they are left out.` : ''),
+      }] : [{ kind: 'security', state: 'weakened', text: '', note: 'every open entry point only reads' }],
+      where: where.map((x: Summary) => ({ path: x.file, line: x.line ?? undefined, label: withReason(LABEL[x.kind], x.reason) })),
+      guard: { text: fixes.join(' '), effort: 'S' },
+      checks: [],
+      unchecked: [readOnly > 0 && 'whether the data the read-only entry points return is meant to be public',
+        'protection added by another plugin or the web server'].filter(Boolean) as string[],
+    });
   }),
   named('copiedLibs', 'vendored_libs', function copiedLibs(s: Summary): RuleItem | null {
     const libs = (step(s, 'vendored_libs')?.libraries || []).filter((l: Summary) => (l.advisories || []).length);
@@ -254,28 +282,47 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     if (!errs.length) return null;
     errs.sort((a: Summary, b: Summary) => isActive(act, b.file) - isActive(act, a.file));
     const rules = [...new Set(errs.map((f: Summary) => f.rule))];
-    return {
+    const traced = errs.filter((f: Summary) => f.taint).length;
+    const notPhp = errs.some((f: Summary) => !f.file.endsWith('.php'));
+    return calibrate(s, {
       prio: 2, area: 'Security', weight: 60 + errs.length,
       title: `${errs.length} high-severity Semgrep finding${errs.length === 1 ? '' : 's'}`,
-      why: `Risky patterns such as ${rules.slice(0, 3).join(', ')}.`,
-      where: errs.slice(0, 4).map((f: Summary) => ({ path: f.file, line: f.line, label: f.rule })),
-      fix: 'Fix each at the line shown. The rule name says what is unsafe (curl-ssl-verifypeer-off: turn TLS verification back on; tainted-sql: use $wpdb->prepare).',
-      effort: errs.length > 8 ? 'M' : 'S',
-    };
+      claims: [{
+        kind: 'security', text: `Risky patterns such as ${rules.slice(0, 3).join(', ')}.`,
+        ...(traced ? { state: 'confirmed' as const, note: `${traced} traced from request data to the line` }
+          : { state: 'unchecked' as const, note: 'whether request data reaches these lines (pattern matches, not traced)' }),
+      }],
+      where: errs.slice(0, 4).map((f: Summary) => ({ path: f.file, line: f.line, label: f.taint ? `${f.rule} (traced)` : f.rule })),
+      guard: { text: 'Fix each at the line shown. The rule name says what is unsafe (curl-ssl-verifypeer-off: turn TLS verification back on; tainted-sql: use $wpdb->prepare).', effort: errs.length > 8 ? 'M' : 'S' },
+      checks: ['semgrep'],
+      unchecked: notPhp ? ['nosemgrep reasons in JavaScript files (only PHP is read for them)'] : [],
+    });
   }),
   named('phpcsSecurity', 'phpcs', function phpcsSecurity(s: Summary): RuleItem | null {
     const r = step(s, 'phpcs');
-    const n = r?.by_category?.security?.errors || 0;
-    if (n < 5) return null;
+    const total = r?.by_category?.security?.errors || 0;
+    if (total < 5) return null;
+    // Output through the project's own escaping functions is escaped; the shared ruleset doesn't know them.
+    const known = r!.security_via_project_escapers != null;
+    const via: number = r!.security_via_project_escapers || 0;
+    const n = total - via;
+    const escapers: string[] = r!.project_escapers || [];
     const sniffs = (r!.top_sniffs || []).filter((x: Summary) => /Security|Escape|Nonce|Sanitiz|Validat|PreparedSQL|DirectDatabase/i.test(x.sniff));
-    return {
+    return calibrate(s, {
       prio: n > 20 ? 2 : 3, area: 'Security', weight: 50 + Math.min(n, 40),
       title: `${num(n)} escaping, sanitising or nonce errors (PHPCS)`,
-      why: 'Unescaped output and unchecked input are how cross-site scripting and CSRF get in.',
+      claims: [{
+        kind: 'security', text: 'Unescaped output and unchecked input are how cross-site scripting and CSRF get in.'
+          + (via ? ` ${num(via)} more go through the project’s own escaping functions (${escapers.slice(0, 3).join(', ')}) and are left out.` : ''),
+        ...(!known ? { state: 'unchecked' as const, note: 'whether the output goes through the project’s own escaping functions (a report made before they were read)' }
+          : n < 5 ? { state: 'weakened' as const, note: `${num(via)} of ${num(total)} go through the project’s own escaping functions` }
+            : { state: 'confirmed' as const }),
+      }],
       where: sniffs.slice(0, 4).map((x: Summary) => ({ path: x.sniff, label: `${num(x.count)}×`, notFile: true })),
-      fix: 'Escape on output (esc_html, esc_attr, wp_kses_post), sanitise on input, and check a nonce on every form or AJAX handler. Run `vendor/bin/phpcs --sniffs=WordPress.Security.EscapeOutput` to list them by file.',
-      effort: n > 50 ? 'L' : 'M',
-    };
+      guard: { text: 'Escape on output (esc_html, esc_attr, wp_kses_post), sanitise on input, and check a nonce on every form or AJAX handler. Run `vendor/bin/phpcs --sniffs=WordPress.Security.EscapeOutput` to list them by file.', effort: n > 50 ? 'L' : 'M' },
+      checks: ['WordPress.Security'],
+      unchecked: ['whether the flagged values can hold user input'],
+    });
   }),
   named('complexHotspots', 'complexity', function complexHotspots(s: Summary, act: Activity): RuleItem | null {
     const worst = (step(s, 'complexity')?.worst || []).filter((f: Summary) => f.ccn > 15);
@@ -412,7 +459,7 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
   }),
 
   // ---- architecture: the code map (architecture), phpmetrics and the design scan
-  named('cycles', 'architecture', function cycles(s: Summary): RuleItem | null {
+  named('cycles', 'architecture', function cycles(s: Summary, act: Activity): RuleItem | null {
     const a = step(s, 'architecture');
     if (!a?.cycles) return null;
     const loops = (a.top_issues || []).filter((i: Summary) => i.kind === 'cycle').map((i: Summary) => {
@@ -422,42 +469,76 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     }).sort((x: Summary, y: Summary) => Number(y.level === 'module') - Number(x.level === 'module') || (y.group || 0) - (x.group || 0));
     const jsIndex = loops.some((l: Summary) => l.chain.some((f: string) => /\/index\.[jt]sx?$/.test(f)));
     const name = (f: Summary) => f.split('/').pop();
-    return {
+    const files: string[] = [...new Set<string>(loops.flatMap((l: Summary) => l.chain))];
+    const active = files.filter((f) => isActive(act, f));
+    return calibrate(s, {
       prio: 3, area: 'Architecture', weight: 33 + Math.min(a.cycles, 10) + (a.module_cycles || 0) * 5,
       title: `${num(a.cycles)} circular dependenc${a.cycles === 1 ? 'y' : 'ies'}${a.module_cycles ? ` (${a.module_cycles} between modules)` : ''}`,
-      why: 'Files that depend on each other in a loop can’t be understood, tested or changed one at a time: a change in one ripples round the loop (the acyclic-dependencies principle).',
+      claims: [
+        { kind: 'structure', state: 'confirmed', text: 'Files that depend on each other in a loop can’t be understood or tested one at a time (the acyclic-dependencies principle).' },
+        { kind: 'cost', text: 'A change in one ripples round the loop.',
+          ...(!step(s, 'git_health') ? { state: 'unchecked' as const, note: 'how often the files in these loops change (no history in this report)' }
+            : active.length ? { state: 'confirmed' as const, note: `${active.length} file${active.length === 1 ? '' : 's'} in them changed 3+ times this year` }
+              : { state: 'weakened' as const, note: 'no file in these loops changed more than twice this year' }) },
+      ],
       where: loops.slice(0, 4).map((l: Summary) => ({ path: l.chain[0], label: `${l.chain.slice(1, -1).map(name).join(' → ')} → back${l.group ? `; part of a group of ${l.group}` : ''}` })),
-      fix: (jsIndex ? 'Several loops run through a folder’s index.js: a component importing its own folder’s index is the usual cause, so import the sibling file directly. ' : '')
-        + 'In each loop find the dependency that points the wrong way, usually a lower-level file (model, repository, shared component) reaching up into a service, controller or entry file, and cut it: pass the value in, or move the shared piece into a file both can use.',
-      effort: 'M',
-    };
+      guard: { text: 'Add a check that fails on a new loop (dependency-cruiser’s no-circular, deptrac, or an architecture test), so the count can only go down.', effort: 'S' },
+      restructure: {
+        text: (jsIndex ? 'Several loops run through a folder’s index.js: a component importing its own folder’s index is the usual cause, so import the sibling file directly. ' : '')
+          + 'In each loop find the dependency that points the wrong way, usually a lower-level file (model, repository, shared component) reaching up into a service, controller or entry file, and cut it: pass the value in, or move the shared piece into a file both can use. Start with the loops whose files change most.',
+        effort: 'M', warranted: active.length ? 'confirmed' : 'unchecked',
+      },
+      checks: [],
+    });
   }),
-  named('bigClasses', 'phpmetrics', function bigClasses(s: Summary): RuleItem | null {
+  named('bigClasses', 'phpmetrics', function bigClasses(s: Summary, act: Activity): RuleItem | null {
     const pm = step(s, 'phpmetrics');
     const big = (pm?.lowest_mi || []).filter((c: Summary) => (c.wmc || 0) >= 50 || (c.loc || 0) >= 500);
     if (!big.length) return null;
-    return {
-      prio: 3, area: 'Architecture', weight: 32 + big.length,
-      title: `${big.length} class${big.length === 1 ? '' : 'es'} doing too much`,
-      why: 'This much logic in one class means it has several jobs (single responsibility): each change risks the others, and it can’t be tested in parts.'
-        + (pm!.efferent_coupling_max >= 15 ? ` Separately, the most coupled class depends on ${pm!.efferent_coupling_max} others.` : ''),
-      where: big.slice(0, 4).map((c: Summary) => ({ path: c.class, notFile: true, label: `${num(c.loc)} lines, complexity ${num(c.wmc)}, maintainability ${num(c.mi, 0)}` })),
-      fix: 'Group its methods by the data and collaborators they use. Each group becomes its own class and the original delegates to it. Move one group at a time, with a test around it first.',
-      effort: 'L',
-    };
+    // LCOM counts groups of methods that share no field or call: 1 is one job however long.
+    const known = big.every((c: Summary) => c.lcom != null);
+    const split = big.filter((c: Summary) => c.lcom == null || c.lcom >= 2);
+    const shown = split.length ? split : big;
+    const active = shown.some((c: Summary) => c.file && isActive(act, c.file));
+    return calibrate(s, {
+      prio: 3, area: 'Architecture', weight: 32 + shown.length,
+      title: `${shown.length} class${shown.length === 1 ? '' : 'es'} doing too much`,
+      claims: [{
+        kind: 'structure', text: 'This much logic in one class means it has several jobs (single responsibility): each change risks the others, and it can’t be tested in parts.'
+          + (pm!.efferent_coupling_max >= 15 ? ` Separately, the most coupled class depends on ${pm!.efferent_coupling_max} others.` : ''),
+        ...(!known ? { state: 'unchecked' as const, note: 'whether each class’s methods fall into separate groups (cohesion wasn’t recorded in this report)' }
+          : split.length ? { state: 'confirmed' as const, note: `${split.length} split into separate groups of methods` }
+            : { state: 'weakened' as const, note: 'each one’s methods share their fields, so it is one large job, not several' }),
+      }],
+      where: shown.slice(0, 4).map((c: Summary) => ({ path: c.class, notFile: true, label: `${num(c.loc)} lines, complexity ${num(c.wmc)}, maintainability ${num(c.mi, 0)}${c.lcom != null ? `, ${c.lcom} method group${c.lcom === 1 ? '' : 's'}` : ''}` })),
+      guard: { text: 'Before the next change to one of them, pin its current behaviour with a few tests.', effort: 'S' },
+      restructure: { text: 'Group its methods by the data and collaborators they use. Each group becomes its own class and the original delegates to it. Move one group at a time, with a test around it first.', effort: 'L', warranted: split.length && active ? 'confirmed' : 'unchecked' },
+      checks: [],
+      unchecked: active ? [] : ['whether these classes change often enough for a split to pay back'],
+    });
   }),
   named('logicInTemplates', 'design', function logicInTemplates(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     const list = (d?.templates_with_logic_list || []).filter((t: Summary) => t.has.includes('database queries') || t.has.includes('HTTP calls'));
     if (!d?.wordpress || !list.length) return null;
-    return {
+    const known = list.every((t: Summary) => t.cached != null);
+    const cached = list.filter((t: Summary) => t.cached).length;
+    return calibrate(s, {
       prio: 3, area: 'Architecture', weight: 34 + list.length,
       title: `${list.length} template${list.length === 1 ? ' runs its' : 's run their'} own queries or outside calls`,
-      why: 'Templates should only display data. A query or API call inside one can’t be reused, cached or tested, and gets copied into the next template.',
-      where: list.slice(0, 4).map((t: Summary) => ({ path: t.file, label: t.has.join(', ') })),
-      fix: 'Move each query into a function in the theme’s includes/ (or a small class) that returns the data, and call that from the template. Build the query with WP_Query or $wpdb->prepare() there, never by string concatenation.',
-      effort: 'M',
-    };
+      claims: [
+        { kind: 'structure', state: 'confirmed', text: 'Templates should only display data. A query or API call inside one can’t be reused or tested, and gets copied into the next template.' },
+        { kind: 'cost', text: 'Nor can it be cached.',
+          ...(!known ? { state: 'unchecked' as const, note: 'whether the templates cache what they fetch (a report made before it was checked)' }
+            : cached === list.length ? { state: 'weakened' as const, note: 'each one already keeps its result in a transient or the object cache' }
+              : { state: 'confirmed' as const }) },
+      ],
+      where: list.slice(0, 4).map((t: Summary) => ({ path: t.file, label: t.has.join(', ') + (t.cached ? ' (cached)' : '') })),
+      guard: { text: 'Add a check that fails when `$wpdb` or `wp_remote_*` appears in a template file, so no new template starts doing it.', effort: 'S' },
+      restructure: { text: 'Move each query into a function in the theme’s includes/ (or a small class) that returns the data, and call that from the template. Build the query with WP_Query or $wpdb->prepare() there, never by string concatenation.', effort: 'M', warranted: 'confirmed' },
+      checks: ['WordPress.DB'],
+      unchecked: ['whether the same query is copied into other templates'],
+    });
   }),
   named('scatteredData', 'design', function scatteredData(s: Summary): RuleItem | null {
     const d = step(s, 'design');
@@ -468,10 +549,7 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     const spread = placed ? mixedFiles >= 3 : d.db_files >= 8 && d.db_files_pct >= 5;
     const input = d.input_files >= 10 && d.input_files_pct >= 8;
     if (!spread && !input) return null;
-    const rules: string[] = d.structure_rules || [];
-    const ruleNames = rules.slice(0, 3).map((f) => `\`${f.split('/').pop()!.replace(/\.php$/, '')}\``).join(', ');
-    const suppressed: Summary[] = d.db_sql_suppressions || [];
-    // Unprepared SQL that PHPCS or Semgrep reported; switched-off sniffs are read below instead.
+    // Unprepared SQL that PHPCS or Semgrep reported; switched-off sniffs are shown by calibration instead.
     const unprepared = (step(s, 'phpcs')?.top_sniffs || []).filter((x: Summary) => /PreparedSQL/.test(x.sniff))
       .reduce((n: number, x: Summary) => n + (x.count || 0), 0)
       + (step(s, 'semgrep')?.findings_detail || []).filter((f: Summary) => /sql/i.test(f.rule)).length;
@@ -479,60 +557,60 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     const bits = [];
     if (spread) bits.push(placed ? `database queries beside request handling in ${mixedFiles} files` : `database queries in ${d.db_files} files`);
     if (input) bits.push(`raw request input read in ${d.input_files} files`);
-    const why = [
-      spread && (placed
-        ? `${mixedFiles} files both query the database and handle a request (raw input, a REST route or a template), so a table change or an input check has no single place to go.`
-        : 'With data access spread across files, there’s no single place to change a table.'),
-      input && 'Raw request input is read in many places, so validation is repeated or missed.',
-      spread && (unprepared > 0
-        ? `PHPCS or Semgrep flag ${unprepared} unprepared ${unprepared === 1 ? 'query' : 'queries'}: check each for SQL injection.`
-        : suppressed.length > 0
-          ? `Every query passes the prepared-SQL checks or switches them off with a stated reason (${suppressed.length}, below): challenge the reasons, not the count.`
-          : 'Every query passes the prepared-SQL checks.'),
-      rules.length > 0 && `The repository enforces its own structure rules (${ruleNames}${rules.length > 3 ? ' …' : ''}): judge this against them, and argue with a rule rather than around it.`,
-    ].filter(Boolean).join(' ');
-    const smallest = rules.length > 0
-      ? `Extend the existing rules (${ruleNames}) so a query or a superglobal outside the data layer fails the build.`
-      : 'Add one architecture test that fails when `$wpdb` or a superglobal appears outside the data layer (or, for input, the route handler).';
-    const move = spread && placed && mixedFiles > 0
-      ? ` Then move the queries out of the ${mixedFiles} files that mix them with request handling, into a function or class the handler calls.`
-      : '';
-    return {
-      prio: 3, area: 'Architecture', weight: rules.length > 0 ? 8 : 30,
+    const claims: Claim[] = [];
+    if (spread) {
+      claims.push(placed
+        ? { kind: 'structure', state: 'confirmed', text: `${mixedFiles} files both query the database and handle a request (raw input, a REST route or a template), so a table change or an input check has no single place to go.` }
+        : { kind: 'structure', state: 'unchecked', text: 'With data access spread across files, there’s no single place to change a table.', note: 'where the queries sit relative to request handling (a run made before that was measured)' });
+      claims.push(unprepared > 0
+        ? { kind: 'security', state: 'confirmed', text: `PHPCS or Semgrep flag ${unprepared} unprepared ${unprepared === 1 ? 'query' : 'queries'}: check each for SQL injection.` }
+        : { kind: 'security', state: 'weakened', text: '', note: 'every query passes the prepared-SQL checks or switches them off with a stated reason' });
+    }
+    if (input) claims.push({ kind: 'structure', state: 'confirmed', text: 'Raw request input is read in many places, so validation is repeated or missed.' });
+    const move = spread && placed && mixedFiles > 0;
+    return calibrate(s, {
+      prio: 3, area: 'Architecture', weight: 30,
       title: bits.join('; ').replace(/^./, (c) => c.toUpperCase()),
-      why,
+      claims,
       where: [
         ...(spread ? top.slice(0, 2).map((f: Summary) => ({ path: f.file, label: `${f.count} queries` })) : []),
         ...(input ? (d.input_top || []).slice(0, 2).map((f: Summary) => ({ path: f.file, label: `${f.count} input reads` })) : []),
-        ...(spread && !unprepared ? suppressed.slice(0, 3).map((x: Summary) => ({
-          path: x.file, line: x.line, label: `prepared-SQL check off: ${x.reason ? `“${x.reason.length > 90 ? `${x.reason.slice(0, 90)}…` : x.reason}”` : 'no reason given'}`,
-        })) : []),
       ],
-      fix: smallest + move,
-      effort: move ? (mixedFiles > 5 ? 'L' : 'M') : 'S',
-      unchecked: [
-        'whether request input reaches these queries unvalidated (no data-flow analysis)',
-        !placed && 'where the queries sit relative to request handling (a run made before that was measured)',
-      ].filter(Boolean).join('; '),
-    };
+      guard: { text: 'Add one architecture test that fails when `$wpdb` or a superglobal appears outside the data layer (or, for input, the route handler).', effort: 'S' },
+      restructure: { text: `Move the queries out of the ${mixedFiles} files that mix them with request handling, into a function or class the handler calls.`, effort: mixedFiles > 5 ? 'L' : 'M', warranted: move ? 'confirmed' : 'unchecked' },
+      checks: spread && !unprepared ? ['WordPress.DB.PreparedSQL'] : [],
+      unchecked: ['whether request input reaches these queries unvalidated (no data-flow analysis)'],
+    });
   }),
-  named('bloatedBootstrap', 'design', function bloatedBootstrap(s: Summary): RuleItem | null {
+  named('bloatedBootstrap', 'design', function bloatedBootstrap(s: Summary, act: Activity): RuleItem | null {
     const d = step(s, 'design');
     if (!d) return null;
     const boot = d.bootstrap_bloat || [];
     const bootFiles = new Set(boot.map((b: Summary) => b.file));
     const big = (d.big_files_list || []).filter((b: Summary) => !bootFiles.has(b.file));
     if (!boot.length && !big.length) return null;
-    return {
+    const files: string[] = [...boot, ...big].map((b: Summary) => b.file);
+    const active = files.filter((f) => isActive(act, f));
+    return calibrate(s, {
       prio: 3, area: 'Architecture', weight: 24 + boot.length * 2 + big.length,
       title: boot.length ? `${boot.map((b: Summary) => b.file.split('/').pop()).filter((v: Summary, i: Summary, a: Summary) => a.indexOf(v) === i).join(', ')} doing too much` : `${big.length} file${big.length === 1 ? '' : 's'} over 1,000 lines`,
-      why: 'Everything lands in one file, so unrelated changes collide and nothing can be found without searching.',
-      where: [...boot.map((b: Summary) => ({ path: b.file, label: `${num(b.lines)} lines, ${b.functions} functions` })), ...big.map((b: Summary) => ({ path: b.file, label: `${num(b.lines)} lines` }))].slice(0, 4),
-      fix: boot.length
-        ? 'Split it by concern into includes/ (setup, enqueue, shortcodes, ACF, admin …) and require them. Move anything that isn’t presentation, such as custom post types and integrations, into a plugin so it survives a theme change.'
-        : 'Split each file by concern into smaller files with one job each.',
-      effort: 'M',
-    };
+      claims: [
+        { kind: 'structure', state: 'confirmed', text: 'Everything lands in one file, so nothing can be found without searching.' },
+        { kind: 'cost', text: 'Unrelated changes collide in it.',
+          ...(!step(s, 'git_health') ? { state: 'unchecked' as const, note: 'how often these files change (no history in this report)' }
+            : active.length ? { state: 'confirmed' as const, note: `${active.length} changed 3+ times this year` }
+              : { state: 'weakened' as const, note: 'none changed more than twice this year' }) },
+      ],
+      where: [...boot.map((b: Summary) => ({ path: b.file, label: `${num(b.lines)} lines, ${b.functions} functions${b.requires ? `, ${b.requires} includes` : ''}` })), ...big.map((b: Summary) => ({ path: b.file, label: `${num(b.lines)} lines` }))].slice(0, 4),
+      guard: { text: 'Stop it growing: put new code in an included file, and add a CI check that fails when the file passes its current size.', effort: 'S' },
+      restructure: {
+        text: boot.length
+          ? 'Split it by concern into includes/ (setup, enqueue, shortcodes, ACF, admin …) and require them. Move anything that isn’t presentation, such as custom post types and integrations, into a plugin so it survives a theme change.'
+          : 'Split each file by concern into smaller files with one job each.',
+        effort: 'M', warranted: active.length ? 'confirmed' : 'unchecked',
+      },
+      checks: [],
+    });
   }),
   named('unmatchedRoutes', 'architecture', function unmatchedRoutes(s: Summary): RuleItem | null {
     const a = step(s, 'architecture');
@@ -565,26 +643,43 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
   named('hooksInConstructors', 'design', function hooksInConstructors(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d || d.constructors_with_hooks < 5) return null;
-    return {
+    const tests = step(s, 'tests');
+    const hasTests = (tests?.test_files || 0) > 0;
+    return calibrate(s, {
       prio: 3, area: 'Architecture', weight: 12,
       title: `${d.constructors_with_hooks} classes register hooks in their constructor`,
-      why: 'Creating the object changes how WordPress behaves, so it can’t be built in a test, or twice, without side effects (dependency inversion).',
+      claims: [{
+        kind: 'structure', text: 'Creating the object changes how WordPress behaves, so it can’t be built in a test, or twice, without side effects (dependency inversion).',
+        ...(hasTests ? { state: 'confirmed' as const, note: 'the project has tests these classes stand in the way of' }
+          : { state: 'unchecked' as const, note: 'whether it gets in the way of testing (the project has no tests yet)' }),
+      }],
       where: d.constructors_with_hooks_list.slice(0, 4).map((c: Summary) => ({ path: c.file, label: `${c.class}: ${c.hooks} hooks` })),
-      fix: 'Move the add_action/add_filter calls into a register() method that the plugin’s bootstrap calls once; the constructor only stores what the class needs.',
-      effort: 'M',
-    };
+      guard: { text: 'Add a check that fails when a new constructor calls add_action or add_filter.', effort: 'S' },
+      restructure: { text: 'Move the add_action/add_filter calls into a register() method that the plugin’s bootstrap calls once; the constructor only stores what the class needs.', effort: 'M', warranted: hasTests ? 'confirmed' : 'unchecked' },
+      checks: [],
+    });
   }),
   named('customGlobals', 'design', function customGlobals(s: Summary): RuleItem | null {
     const d = step(s, 'design');
     if (!d || d.custom_global_files < 4) return null;
-    return {
+    const globals: Summary[] | undefined = d.custom_globals;
+    const shared = (globals || []).filter((g) => g.writers > 1);
+    return calibrate(s, {
       prio: 3, area: 'Architecture', weight: 10,
       title: `Shared state through global variables in ${d.custom_global_files} files`,
-      why: 'Any file can change a global, so a bug in one place shows up somewhere else.',
-      where: d.custom_global_top.slice(0, 3).map((f: Summary) => ({ path: f.file, label: `${f.count} custom global${f.count === 1 ? '' : 's'}` })),
-      fix: 'Pass the value as a parameter, or keep it in one small class with a getter, so there’s one place that writes it.',
-      effort: 'S',
-    };
+      claims: [{
+        kind: 'structure', text: 'Any file can change a global, so a bug in one place shows up somewhere else.',
+        ...(!globals ? { state: 'unchecked' as const, note: 'which files write each global (a report made before it was recorded)' }
+          : shared.length ? { state: 'confirmed' as const, note: `${shared.length} written in more than one file` }
+            : { state: 'weakened' as const, note: 'each one is written in a single file and only read elsewhere' }),
+      }],
+      where: shared.length
+        ? shared.slice(0, 3).map((g) => ({ path: `$${g.name}`, notFile: true, label: `written in ${g.writers} files, read in ${g.readers}` }))
+        : d.custom_global_top.slice(0, 3).map((f: Summary) => ({ path: f.file, label: `${f.count} custom global${f.count === 1 ? '' : 's'}` })),
+      guard: { text: 'Add a check that fails on a new `global $…` outside the files that use one today.', effort: 'S' },
+      restructure: { text: 'Pass the value as a parameter, or keep it in one small class with a getter, so there’s one place that writes it.', effort: 'S', warranted: shared.length ? 'confirmed' : 'unchecked' },
+      checks: [],
+    });
   }),
 
   // The axe crawl of the live site (a11y step), when it has run.

@@ -726,10 +726,15 @@ def s_phpcs(ctx):
     by_sniff = Counter()
     fixable = 0
     files_with_errors = 0
+    escapers = project_escapers(ctx)
+    via_escapers = 0
     for path, f in data["files"].items():
         if f["errors"]:
             files_with_errors += 1
         for m in f["messages"]:
+            if escapers and m["source"].startswith("WordPress.Security.EscapeOutput"):
+                found = re.search(r"found '([\w\\:]+)\s*\(?", m.get("message", ""))
+                via_escapers += bool(found and re.split(r"[\\:]+", found.group(1))[-1].lower() in escapers)
             cat = phpcs_category(m["source"], m.get("fixable"))
             by_cat[cat]["errors" if m["type"] == "ERROR" else "warnings"] += 1
             by_sniff[(m["source"], m["type"])] += 1
@@ -756,7 +761,36 @@ def s_phpcs(ctx):
         "files_with_errors": files_with_errors,
         "by_category": dict(by_cat),
         "top_sniffs": [{"sniff": s, "type": t, "count": c} for (s, t), c in by_sniff.most_common(12)],
+        # The project's own escaping and sanitising functions (its phpcs.xml), which the shared ruleset
+        # doesn't know: output through one of them is flagged here but is escaped.
+        "project_escapers": sorted(escapers),
+        "security_via_project_escapers": via_escapers,
     }
+
+
+PROJECT_PHPCS = ("phpcs.xml", ".phpcs.xml", "phpcs.xml.dist", ".phpcs.xml.dist")
+ESCAPER_PROPS = ("customEscapingFunctions", "customAutoEscapedFunctions", "customSanitizingFunctions",
+                 "customUnslashingSanitizingFunctions")
+
+
+def project_escapers(ctx):
+    """Escaping and sanitising functions the target declares in its own PHPCS config, lower-cased."""
+    import xml.etree.ElementTree as ET
+    names = set()
+    for name in PROJECT_PHPCS:
+        path = ctx.src / name
+        if not path.is_file():
+            continue
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError):
+            continue
+        for prop in root.iter("property"):
+            if prop.get("name") not in ESCAPER_PROPS:
+                continue
+            names.update(e.get("value", "") for e in prop.iter("element"))
+            names.update((prop.get("value") or "").split(","))
+    return {n.strip().lower() for n in names if n.strip()}
 
 
 def php_version_id(test_version):
@@ -909,7 +943,9 @@ def s_phpmetrics(ctx):
         "lcom_mean": round(statistics.mean(c.get("lcom") or 0 for c in classes), 2),
         "lowest_mi": [{"class": c["name"], "file": (where.get(c["name"]) or (None, None))[0],
                        "line": (where.get(c["name"]) or (None, None))[1], "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
-                       "loc": c.get("loc"), "efferent": c.get("efferentCoupling")} for c in lowest],
+                       "loc": c.get("loc"), "efferent": c.get("efferentCoupling"),
+                        # Groups of methods sharing no field or call: 1 is one job, 2+ is several.
+                        "lcom": c.get("lcom")} for c in lowest],
         "note": "MI < 65 is phpmetrics' 'hard to maintain' band; 65-85 moderate; >= 85 good.",
     }
 
@@ -1193,12 +1229,36 @@ def semgrep_tool_label(configs):
     return "semgrep " + " ".join(Path(c).name if Path(c).is_absolute() else str(c) for c in configs)
 
 
+def taint_rule_ids(path=SECURITY_RULES):
+    """Rule ids in the audit's own rules file that trace data from a source (mode: taint)."""
+    ids, current = set(), None
+    try:
+        for line in Path(path).read_text().splitlines():
+            m = re.match(r"^-\s+id:\s*(\S+)", line)
+            if m:
+                current = m.group(1)
+            elif current and re.match(r"^\s+mode:\s*taint\b", line):
+                ids.add(current)
+    except OSError:
+        pass
+    return ids
+
+
+def semgrep_taint(check_id, taint_ids):
+    """True when the rule traces request data to the line (the audit's taint rules, the registry's
+    tainted-* rules), None when the JSON doesn't say: semgrep's output carries no rule mode."""
+    name = check_id.split(".")[-1]
+    return True if name in taint_ids or name.startswith("tainted-") else None
+
+
 def semgrep_detail(results, limit=25):
     """The findings a report shows: worst severity first, then file and line, capped at limit."""
+    taint_ids = taint_rule_ids()
     ordered = sorted(results, key=lambda r: (SEMGREP_SEVERITY_ORDER.get(r["extra"].get("severity"), 3),
                                              r["path"], r["start"]["line"]))
     return [{"rule": r["check_id"].split(".")[-1], "severity": r["extra"].get("severity"),
-             "file": r["path"], "line": r["start"]["line"], **semgrep_concern(r)} for r in ordered[:limit]]
+             "file": r["path"], "line": r["start"]["line"], "taint": semgrep_taint(r["check_id"], taint_ids),
+             **semgrep_concern(r)} for r in ordered[:limit]]
 
 
 @step

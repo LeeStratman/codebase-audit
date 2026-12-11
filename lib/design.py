@@ -26,9 +26,11 @@ DB_RE = re.compile(r"\$wpdb\s*->\s*(get_\w+|query|insert|update|delete|replace|p
 INPUT_RE = re.compile(r"\$_(GET|POST|REQUEST|COOKIE)\b")
 # Request handling: raw input, a REST route or the request a route hands its callback.
 REQUEST_RE = re.compile(r"\$_(GET|POST|REQUEST|COOKIE|FILES)\b|\bregister_rest_route\s*\(|\bWP_REST_Request\b")
-# A suppressed database sniff, read from the raw text: the comment carries it.
-DB_SUPPRESSION_RE = re.compile(r"phpcs:(?:ignore|disable)\b([^\n]*?WordPress\.DB\.[^\n]*)")
-DB_SNIFF_RE = re.compile(r"WordPress\.DB\.([\w.]+)")
+# A switched-off check, read from the raw text: the comment carries it.
+PHPCS_OFF_RE = re.compile(r"phpcs:(?:ignore|disable)\b([^\n]*)")
+SNIFF_RE = re.compile(r"\b([A-Z][\w]*(?:\.[A-Z][\w]*)+)")
+NOSEMGREP_RE = re.compile(r"nosemgrep\b(?::\s*([\w.,\s-]+?))?(?:\s+--\s+(.*))?$")
+EXCEPTION_ROWS = 400
 COMMENT_LINE_RE = re.compile(r"^\s*(//|\*|/\*|#)")
 # Rules the project enforces on its own structure: architecture tests and dependency-rule configs.
 RULE_TEST_RE = re.compile(r"(^|/)(Architecture|Arch)/|(Architecture|Layering|Layer|Dependency|DependencyRules|Placement"
@@ -41,6 +43,9 @@ CLASS_RE = re.compile(r"^\s*(?:abstract\s+|final\s+|readonly\s+)*class\s+(\w+)",
 CTOR_RE = re.compile(r"function\s+__construct\s*\([^)]*\)\s*(?::\s*\w+\s*)?\{")
 HOOK_RE = re.compile(r"\badd_(action|filter|shortcode)\s*\(")
 GLOBAL_RE = re.compile(r"^\s*global\s+([^;]+);", re.M)
+REQUIRE_RE = re.compile(r"^\s*(require|include)(_once)?\b", re.M)
+# A template that keeps what it fetched: the "can't be cached" part of the claim is then weaker.
+CACHE_RE = re.compile(r"\b(get_transient|set_transient|wp_cache_get|wp_cache_set|get_site_transient)\s*\(")
 # WordPress core globals a theme or plugin is expected to read.
 WP_GLOBALS = {"wpdb", "post", "wp_query", "wp", "pagenow", "wp_rewrite", "wp_roles", "current_user", "wp_version",
               "typenow", "taxnow", "wp_scripts", "wp_styles", "wp_filesystem", "menu", "submenu", "wp_admin_bar",
@@ -87,26 +92,49 @@ def body_after(text, start):
     return text[start:i]
 
 
-def db_suppressions(rel, raw):
-    """Each phpcs:ignore/disable naming a WordPress.DB sniff, with the reason the
-    code gives: the text after `--` on that line, else the comment just above."""
+def reason_near(raw, line):
+    """The reason the code gives at `line` (1-based): a comment trailing that line, else the
+    comment lines just above it. "" when there is none."""
     lines = raw.splitlines()
+    if not 0 < line <= len(lines):
+        return ""
+    here = lines[line - 1]
+    trail = re.search(r"(?<![:\"'])(//|#)\s*(.+)$", here)
+    if trail and "phpcs:" not in trail.group(2) and "nosemgrep" not in trail.group(2):
+        return trail.group(2).strip()[:240]
+    above, j = [], line - 2
+    while j >= 0 and COMMENT_LINE_RE.match(lines[j]) and len(above) < 6:
+        if "phpcs:" not in lines[j] and "nosemgrep" not in lines[j]:
+            above.insert(0, re.sub(r"^\s*(//+|/\*+|\*+/?|#)\s?", "", lines[j]).rstrip("*/ ").strip())
+        j -= 1
+    return " ".join(a for a in above if a and not a.startswith("@"))[:240]
+
+
+def check_exceptions(rel, raw):
+    """Each check the code switches off (phpcs:ignore/disable, nosemgrep) with the reason it
+    gives: the text after `--` on that line, else the comment beside or above it."""
     found = []
-    for i, line in enumerate(lines):
-        m = DB_SUPPRESSION_RE.search(line)
-        if not m:
+    for i, line in enumerate(raw.splitlines()):
+        m = PHPCS_OFF_RE.search(line)
+        if m:
+            named, _, why = m.group(1).partition(" -- ")
+            checks = sorted(set(SNIFF_RE.findall(named))) or ["*"]
+            found.append({"file": rel, "line": i + 1, "tool": "phpcs", "checks": checks,
+                          "reason": why.strip()[:240] or reason_near(raw, i + 1)})
             continue
-        rest = m.group(1)
-        reason = rest.split(" -- ", 1)[1].strip() if " -- " in rest else ""
-        if not reason:
-            above, j = [], i - 1
-            while j >= 0 and COMMENT_LINE_RE.match(lines[j]) and "phpcs:" not in lines[j] and len(above) < 6:
-                above.insert(0, re.sub(r"^\s*(//+|/\*+|\*+/?|#)\s?", "", lines[j]).strip())
-                j -= 1
-            reason = " ".join(a for a in above if a)
-        sniffs = sorted({s.split(".")[0] for s in DB_SNIFF_RE.findall(rest.split(" -- ", 1)[0])})
-        found.append({"file": rel, "line": i + 1, "sniffs": sniffs, "reason": reason[:240]})
+        m = NOSEMGREP_RE.search(line)
+        if m:
+            checks = [c.strip() for c in (m.group(1) or "").split(",") if c.strip()] or ["*"]
+            found.append({"file": rel, "line": i + 1, "tool": "semgrep", "checks": checks,
+                          "reason": (m.group(2) or "").strip()[:240] or reason_near(raw, i + 1)})
     return found
+
+
+def db_sql_suppressions(exceptions):
+    """The prepared-SQL checks switched off, in the shape report.py and older dashboards read."""
+    return [{"file": x["file"], "line": x["line"], "reason": x["reason"],
+             "sniffs": sorted({c.split(".")[2] for c in x["checks"] if c.startswith("WordPress.DB.")})}
+            for x in exceptions if x["tool"] == "phpcs" and any(c.startswith("WordPress.DB.PreparedSQL") for c in x["checks"])]
 
 
 def rule_files(ctx):
@@ -115,6 +143,29 @@ def rule_files(ctx):
                    and not f.name.endswith("TestCase.php"))
     configs = [name for name in RULE_CONFIGS if (ctx.src / name).exists()]
     return configs + tests
+
+
+# Written guidance a project keeps on its own structure and conventions.
+RULE_DOC_NAMES = ("CONTRIBUTING.md", "CONTRIBUTING", "ARCHITECTURE.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md")
+RULE_DOC_RE = re.compile(r"^docs/(.*/)?(architecture|contributing|conventions|coding[-_]standards?|adr)[^/]*(\.md)?$|"
+                         r"^docs/(.*/)?(adr|decisions)/[^/]+\.md$", re.I)
+
+
+def rule_docs(ctx):
+    """The project's written guidance on structure: CONTRIBUTING, ARCHITECTURE and docs/ pages on
+    architecture, conventions or decisions. Named only: prose isn't read for what it covers."""
+    found = [n for n in RULE_DOC_NAMES if (ctx.src / n).is_file()]
+    docs = ctx.src / "docs"
+    if docs.is_dir():
+        found += sorted(r for r in (str(f.relative_to(ctx.src)) for f in docs.rglob("*") if f.is_file())
+                        if RULE_DOC_RE.search(r) and r not in found)[:20]
+    return found
+
+
+def writes_var(text, name):
+    """Whether the code assigns to $name (or an element of it) anywhere in the file."""
+    return bool(re.search(rf"\${re.escape(name)}\b(\s*\[[^\]]*\])*\s*(=(?!=)|\.=|\+=|-=|\*=|\+\+|--)", text)
+                or re.search(rf"\$GLOBALS\s*\[\s*['\"]{re.escape(name)}['\"]\s*\](\s*\[[^\]]*\])*\s*=(?!=)", text))
 
 
 def top(counter, n=8):
@@ -136,7 +187,8 @@ def run_design(ctx):
     wp_files = sum(1 for t in texts.values() if HOOK_RE.search(t) or "get_header(" in t or "get_template_part(" in t)
     is_wp = wp_files >= max(2, 0.1 * len(texts)) or any("wp-content" in ctx.rel(f) for f in texts)
     db, inp, http, db_requests = Counter(), Counter(), Counter(), Counter()
-    suppressions = []
+    exceptions = []
+    global_files = {}  # name -> {"writers": set, "readers": set}
     tmpl_logic, bootstraps, big, ctor_hooks, globals_ = [], [], [], [], Counter()
     templates = 0
     for f, raw in texts.items():
@@ -148,7 +200,7 @@ def run_design(ctx):
             db[rel] = n_db
             if REQUEST_RE.search(text) or (is_wp and is_template(rel, raw) and not CLASS_RE.search(text)):
                 db_requests[rel] = n_db
-        suppressions += db_suppressions(rel, raw)
+        exceptions += check_exceptions(rel, raw)
         if n_in:
             inp[rel] = n_in
         if n_http:
@@ -160,9 +212,10 @@ def run_design(ctx):
             what = [w for w, n in (("database queries", n_db), ("request input", n_in), ("HTTP calls", n_http),
                                    ("function definitions", funcs)) if n]
             if n_db or n_http or funcs >= 2:
-                tmpl_logic.append({"file": rel, "lines": lines, "has": what})
+                tmpl_logic.append({"file": rel, "lines": lines, "has": what, "cached": bool(CACHE_RE.search(text))})
         if is_wp and is_bootstrap(rel, raw) and (lines > BOOTSTRAP_LINES or funcs > BOOTSTRAP_FUNCS):
-            bootstraps.append({"file": rel, "lines": lines, "functions": funcs})
+            bootstraps.append({"file": rel, "lines": lines, "functions": funcs,
+                               "requires": len(REQUIRE_RE.findall(text))})
         if lines > BIG_FILE and not NOT_OURS_RE.search(rel.split("/")[-1]):
             big.append({"file": rel, "lines": lines})
         for m in CTOR_RE.finditer(text):
@@ -174,11 +227,16 @@ def run_design(ctx):
             for name in re.findall(r"\$(\w+)", m.group(1)):
                 if name not in WP_GLOBALS:
                     globals_[rel] += 1
+                    g = global_files.setdefault(name, {"writers": set(), "readers": set()})
+                    g["writers" if writes_var(text, name) else "readers"].add(rel)
 
     tmpl_logic.sort(key=lambda t: (-("database queries" in t["has"]), -("HTTP calls" in t["has"]), -t["lines"]))
     big.sort(key=lambda b: -b["lines"])
     ctor_hooks.sort(key=lambda c: -c["hooks"])
     files = len(php)
+    exceptions.sort(key=lambda x: (x["file"], x["line"]))
+    db_off = [x for x in exceptions if x["tool"] == "phpcs" and any(c.startswith("WordPress.DB.") for c in x["checks"])]
+    sql_off = db_sql_suppressions(exceptions)
     return {
         "tool": "regex scan of production PHP, comments stripped (WordPress-aware: templates, functions.php, hooks)",
         "php_files": files,
@@ -190,9 +248,12 @@ def run_design(ctx):
         # Queries in a file that also handles a request (raw input, a REST route, a template): the spread that matters.
         "db_beside_requests": len(db_requests), "db_beside_requests_top": top(db_requests),
         # Prepared-SQL sniffs switched off, each with the reason the code gives, for a reader to challenge.
-        "db_sql_suppressions": [x for x in suppressions if any(s.startswith("PreparedSQL") for s in x["sniffs"])],
-        "db_other_suppressions": sum(1 for x in suppressions if not any(s.startswith("PreparedSQL") for s in x["sniffs"])),
+        "db_sql_suppressions": sql_off,
+        "db_other_suppressions": len(db_off) - len(sql_off),
+        # Every check the code switches off, with its stated reason, for the rules to show and a reader to challenge.
+        "exceptions": exceptions[:EXCEPTION_ROWS], "exceptions_total": len(exceptions),
         "structure_rules": rule_files(ctx),
+        "rule_docs": rule_docs(ctx),
         "input_files": len(inp), "input_files_pct": round(100 * len(inp) / files, 1), "input_top": top(inp),
         "http_files": len(http), "http_top": top(http),
         "templates_with_logic": len(tmpl_logic), "templates_with_logic_list": tmpl_logic[:10],
@@ -200,6 +261,9 @@ def run_design(ctx):
         "big_files": len(big), "big_files_list": big[:10],
         "constructors_with_hooks": len(ctor_hooks), "constructors_with_hooks_list": ctor_hooks[:10],
         "custom_global_files": len(globals_), "custom_global_top": top(globals_),
+        # Who writes each custom global: one writing file is a config value, several are shared mutable state.
+        "custom_globals": sorted(({"name": n, "writers": len(g["writers"]), "readers": len(g["readers"])}
+                                  for n, g in global_files.items()), key=lambda g: (-g["writers"], g["name"]))[:20],
         "note": (f"Templates are WordPress template-hierarchy files, template parts and views (without classes). "
                  f"A bootstrap file is functions.php or a plugin's main file; flagged over {BOOTSTRAP_LINES} lines or "
                  f"{BOOTSTRAP_FUNCS} functions. Globals exclude WordPress's own ($wpdb, $post, $wp_query …)."),

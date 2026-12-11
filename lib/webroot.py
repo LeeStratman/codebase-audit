@@ -26,6 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 from concerns import tag
+from design import reason_near
 
 SCANNER = Path(__file__).resolve().parent / "webroot_scan.php"
 
@@ -205,6 +206,14 @@ def classify_other(path):
     return None
 
 
+def served_claim(found_by):
+    """Whether "a browser can request it" rests on a known web root or a guessed one."""
+    if found_by and (found_by.startswith("targets.json") or found_by.startswith("WordPress")):
+        return {"state": "confirmed", "note": f"web root from {found_by}"}
+    return {"state": "unchecked",
+            "note": f"web root guessed ({found_by}); the server's own config isn't in the repository"}
+
+
 def run_webroot(ctx):
     files = committed_files(ctx)
     roots, found_by, wp = web_roots(ctx, files)
@@ -243,6 +252,14 @@ def run_webroot(ctx):
             if hit:
                 findings.append(hit)
     findings.sort(key=lambda x: (SEVERITY[x["severity"]], x["kind"], x["file"]))
+    for x in findings:
+        x["claim"] = served_claim(found_by)
+        x["reason"] = ""
+        if x.get("line") and x["file"].endswith(".php"):
+            try:
+                x["reason"] = reason_near((ctx.src / x["file"]).read_text(errors="replace"), x["line"])
+            except OSError:
+                pass
 
     sev = Counter(x["severity"] for x in findings)
     guards = Counter(facts[f]["guard"] or "none" for f in php if f in facts and facts[f]["runs_on_load"])

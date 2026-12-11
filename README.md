@@ -810,7 +810,7 @@ The `design` step (`lib/design.py`) checks where things live in the PHP code,
 which the code map and phpmetrics miss in theme and procedural plugin code
 that has few classes. It scans production PHP with regular expressions,
 comments stripped, and records files and counts, never source text (except
-the reason a comment gives for switching a database sniff off).
+the reason a comment gives for switching a check off).
 
 - Database queries (`$wpdb->…`, mysqli, PDO), raw request input (`$_GET`,
   `$_POST`, `$_REQUEST`, `$_COOKIE`) and HTTP calls: how many files hold each,
@@ -820,17 +820,20 @@ the reason a comment gives for switching a database sniff off).
   template. Queries kept in data-side files are not a spread problem; these
   are. The action item on scattered data counts these files, not
   every query file.
-- Every `phpcs:ignore` or `phpcs:disable` that switches off a `WordPress.DB`
-  sniff, with the reason the code gives (after `--`, or the comment just
-  above). When PHPCS and Semgrep report no unprepared SQL, the item lists
-  the switched-off prepared-SQL checks and their reasons to challenge, and
+- Every `phpcs:ignore`, `phpcs:disable` and `nosemgrep` in PHP, with the
+  checks it names and the reason the code gives (after `--`, or the comment
+  beside or just above), as `exceptions`. Action items show the ones that
+  bear on them for a reader to challenge, and never count them as violations.
+  When PHPCS and Semgrep report no unprepared SQL, the scattered-data item
   makes no SQL-injection claim.
 - The project's own structure rules: architecture tests (`tests/**/Architecture/`,
   `*LayeringTest.php`, `*PlacementTest.php` …) and deptrac, PHPArkitect or
-  dependency-cruiser configs. When there are some, the item names them, ranks
-  lower and suggests extending them. Its first step is always the smallest
-  guard (one architecture test) before any move, and it says what it couldn't
-  check: whether input reaches the queries unvalidated.
+  dependency-cruiser configs, plus written guidance (`CONTRIBUTING.md`,
+  `ARCHITECTURE.md`, `docs/` pages on architecture, conventions or decisions),
+  named but not read.
+- Facts the action items check their claims against: whether each template
+  with queries caches what it fetches, how many `require`s a bootstrap file
+  has, and which files write each custom global as opposed to only reading it.
 - **WordPress only** (a repository using hooks or templates): template files
   (the template hierarchy, `template-parts/`, `views/`, `Template Name:`
   headers) that run queries, HTTP calls or define functions, and a
@@ -968,6 +971,28 @@ and phrase. Priorities:
 Within a priority, larger and more active problems come first. Five show, the
 rest behind "Show all". A repository with no commits in a year shows only
 Now and Next. The thresholds and wording are in `RULES` in `dashboard/src/lib/grading/fix-first.ts`.
+
+The rules whose claim is inferred from a pattern rather than reported as fact
+(Semgrep, PHPCS security, web-root scripts, WordPress entry points, and the
+architecture items above) go through one calibration step
+(`dashboard/src/lib/grading/calibrate.ts`) before they reach the list. Each rule
+states its claims with how sure the audit is of each: confirmed, weakened or
+unchecked, from evidence its step recorded. For example, a public REST route
+that only accepts GET and makes no write one helper deep is weakened; so is
+escaping done by functions the project declares in its own `phpcs.xml`, a class
+whose methods all share their fields, or a loop no file of which changed this
+year. Calibration then drops the item when every claim is weakened, and drops a
+weakened security claim while keeping the rest at a lower rank. It shows the
+switched-off checks that bear on the item with their reasons. It names the
+project's own structure rules and written guidance, ranks the item lower when
+there are rules, and phrases the fix as extending them. It leads with the
+smallest guard (a test, a lint rule or a one-line check), adds the restructure
+only when the evidence shows the problem has already happened (the files
+change often, the class really has several jobs), and prices the effort on
+what it suggests. "Not checked" lists every claim it couldn't verify and
+anything an older report didn't record. The tests are in
+`calibrate.test.mjs` (`node --test dashboard/src/lib/grading/`) and
+`tests/test_claim_evidence.py`.
 
 Clicking a file path opens the file as it was at the commit the run audited,
 read from the local repo (`/api/source`), with the finding's line highlighted
