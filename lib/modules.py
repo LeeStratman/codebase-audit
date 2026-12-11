@@ -256,6 +256,8 @@ def run_modules(ctx) -> dict:
         "totals": section["totals"],
         "weakest": worst_modules(modules),
         "worst_breaks": worst_breaks(section["breaks"], by_id),
+        # The code map lists at most this many breaks, so a unit's count is out of these, not every reference.
+        "breaks_listed": len(section["breaks"]),
         "disagreements": disagreement_lines(section.get("comparison", {}), by_id),
         "incomplete": incomplete,
         "limits": cfg["limits"],

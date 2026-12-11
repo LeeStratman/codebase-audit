@@ -828,12 +828,12 @@ export const ModulesCard: CardBody = ({ r }) => {
               <div className="min-w-0">
                 {u.unit ? <Mono className="font-semibold [overflow-wrap:anywhere]">{u.unit}</Mono> : <Mono>{u.to}</Mono>}
                 <div className="text-fine text-muted-foreground">
-                  {u.unit ? <>inside {u.to}{isNum(u.count) && <> · reached {num(u.count)} {plural(u.count, 'time')} in all</>}</> : 'past its surface'}
+                  {u.unit ? <>inside {u.to}{isNum(u.count) && <> · {reachedTimes(u.count, r.breaks_listed)}</>}</> : 'past its surface'}
                 </div>
               </div>,
               <div className="space-y-0.5 text-fine [overflow-wrap:anywhere]">
                 {u.refs.map((b, i) => (
-                  <div key={i}><Path file={b.file} line={rangeOf(b)} note={breakNote(b)} /> <Muted>{breakVerb(b)}</Muted></div>
+                  <div key={i}><Path file={b.file} line={rangeOf(b)} note={breakNote(b, r.breaks_listed)} /> <Muted>{breakVerb(b)}</Muted></div>
                 ))}
               </div>,
             ])}
@@ -895,14 +895,17 @@ const BREAK_VERB: Record<string, string> = { imports: 'imports', calls: 'calls',
 /** "calls health", for beside the link. */
 const breakVerb = (b: Break) => `${BREAK_VERB[b.kind] ?? b.kind}${b.member ? ` ${b.member}` : b.unit ? ` ${b.unit}` : ''}`;
 
-function breakNote(b: Break): string {
+/** "reached 29 times in the 200 references listed": the code map lists only so many, so the count is out of those. */
+const reachedTimes = (n: number, listed?: number) => `reached ${num(n)} ${plural(n, 'time')}${isNum(listed) ? ` in the ${num(listed)} references listed` : ''}`;
+
+function breakNote(b: Break, listed?: number): string {
   const target = b.unit ? `${b.unit}${b.member ? `::${b.member}` : ''}` : null;
   const who = b.from === '(outside any module)' ? 'This code, which belongs to no module,' : `This code in ${b.from}`;
   return note([
     target
       ? `${who} ${BREAK_VERB[b.kind] ?? b.kind} ${target}, which is inside ${b.to} but not part of its public interface.`
       : `${who} reaches inside ${b.to}, past its public interface.`,
-    b.unit && isNum(b.unit_reached) && b.unit_reached > 1 ? `${b.unit} is reached this way ${num(b.unit_reached)} times in all.` : '',
+    b.unit && isNum(b.unit_reached) && b.unit_reached > 1 ? `${b.unit} is ${reachedTimes(b.unit_reached, listed)}.` : '',
     'Reaching past a module’s interface ties this code to the module’s insides, so neither can change without the other.',
     b.unit
       ? `Go through ${b.to}’s interface, or, if code outside needs ${b.unit}, make it part of that interface.`
@@ -1030,64 +1033,204 @@ MmiCard.result = ({ r }) => {
 
 // ---- where things live in the PHP code (design step) ------------------------------
 
-const Box = ({ title, children, full }: { title: string; children: React.ReactNode; full?: boolean }) => (
-  <div className={full ? 'sm:col-span-2' : undefined}><H3>{title}</H3>{children}</div>
+type FileHits = { file: string; count: number; lines?: number[] };
+
+/** "lines 248, 249 and 261": the first few lines a file has them on, when the run recorded them. */
+const onLines = (f: FileHits) => (f.lines?.length ? ` (first on ${plural(f.lines.length, 'line')} ${listed(f.lines.map(String))})` : '');
+
+/** The file at the first line it has them on; older runs open the file without a highlight. */
+const FileAt = ({ f, note: text }: { f: FileHits; note: string }) => <Path file={f.file} line={f.lines?.[0]} note={text} />;
+
+const firstLine = (f: { lines?: number[] }) => (f.lines?.length ? 'The highlighted line is the first of them.' : '');
+
+/** Why each kind of finding is listed, written for the code viewer opened from its row. */
+const DESIGN_NOTE = {
+  template: (t: Summary) => [
+    `This template is ${num(t.lines)} lines and holds ${listed(t.has)}${t.cached ? ', though it caches what it fetches' : ''}.`,
+    'Templates should only display data. A query or outside call inside one can’t be reused or tested, and gets copied into the next template.',
+    'Move it into a function in includes/ (or a small class) that returns the data, and call that from here.',
+    isNum(t.line) ? 'The highlighted line is the first of them.' : '',
+  ],
+  mixed: (f: FileHits) => [
+    `This file queries the database ${num(f.count)} ${plural(f.count, 'time')}${onLines(f)} and also handles a request: it reads raw input, registers a REST route or is a template.`,
+    'With queries beside request handling, a table change or an input check has no single place to go.',
+    'Move the queries into a function or class the handler calls.',
+    firstLine(f),
+  ],
+  bootstrap: (b: Summary) => [
+    `This is a bootstrap file (functions.php or a plugin’s main file), at ${num(b.lines)} lines with ${num(b.functions)} ${plural(b.functions, 'function')}${b.requires ? ` and ${num(b.requires)} includes` : ''}: over the limit of 500 lines or 20 functions.`,
+    'Everything lands in one file, so nothing can be found without searching, and unrelated changes collide in it.',
+    'Split it by concern into includes/ (setup, enqueue, shortcodes, admin …) and require them.',
+  ],
+  big: (b: Summary) => [
+    `This file is ${num(b.lines)} lines of code, over the limit of 1,000.`,
+    'A file this big usually holds several jobs, so nothing can be found without searching, and unrelated changes collide in it.',
+    'Split it by concern into smaller files with one job each.',
+  ],
+  ctor: (c: Summary) => [
+    `${c.class}’s constructor adds ${num(c.hooks)} ${plural(c.hooks, 'hook')} (add_action, add_filter or add_shortcode).`,
+    'Creating the object then changes how WordPress behaves, so it can’t be built in a test, or twice, without side effects.',
+    'Move the hook calls into a register() method the plugin’s bootstrap calls once; the constructor only stores what the class needs.',
+    hasEnd(c) ? 'The highlighted lines are the whole constructor.' : isNum(c.line) ? 'The highlighted line is where it starts.' : '',
+  ],
+  global: (f: FileHits) => [
+    `This file pulls in a custom global variable with “global $…” ${num(f.count)} ${plural(f.count, 'time')}${onLines(f)}.`,
+    'Any file can change a global, so a bug in one place shows up somewhere else.',
+    'Pass the value as a parameter, or keep it in one small class with a getter, so there’s one place that writes it.',
+    firstLine(f),
+  ],
+  db: (f: FileHits) => [
+    `This file queries the database ${num(f.count)} ${plural(f.count, 'time')}${onLines(f)}.`,
+    'Listed to show where data access lives; it is only a problem where it sits beside request handling.',
+    firstLine(f),
+  ],
+  input: (f: FileHits) => [
+    `This file reads raw request input ($_GET, $_POST, $_REQUEST or $_COOKIE) ${num(f.count)} ${plural(f.count, 'time')}${onLines(f)}.`,
+    'Listed to show where input is read: the fewer places, the fewer places it has to be validated.',
+    firstLine(f),
+  ],
+  http: (f: FileHits) => [
+    `This file makes ${num(f.count)} outside HTTP ${plural(f.count, 'call')}${onLines(f)}.`,
+    'Listed to show where the code talks to other services: each call can fail or be slow, and is easiest to handle in one place.',
+    firstLine(f),
+  ],
+  sql: (x: Summary) => [
+    `The prepared-SQL ${plural(x.sniffs.length, 'check')} ${listed(x.sniffs)} ${x.sniffs.length === 1 ? 'is' : 'are'} switched off on this line.`,
+    x.reason ? `The code’s reason: “${x.reason}”` : 'The code gives no reason.',
+    'Check the reason still holds: every value should still reach the query through prepare().',
+  ],
+};
+
+/** Counts and file links, for the where-things-live lists. */
+const FileList = ({ list, unit, kind }: { list: FileHits[]; unit: string; kind: 'db' | 'input' | 'http' }) => (
+  <SimpleTable headers={['File', unit]} rows={list.map((f) => [<FileAt f={f} note={note(DESIGN_NOTE[kind](f).filter(Boolean))} />, num(f.count)])} wrap={[0]} />
 );
 
 export const DesignCard: CardBody = ({ r }) => {
-  const files = (list: Summary[] | undefined, unit: string) => (
-    <SimpleTable headers={['File', unit]} rows={(list || []).map((f) => [<Path file={f.file} />, num(f.count)])} empty="None." />
-  );
-  const share = (n: number, p: number) => <>{num(n)} <Muted>({num(p, 1)}%)</Muted></>;
   const wp = r.wordpress;
+  const found = designFindings(r);
+  const clear = designClear(r).filter((c) => !found.some((f) => f.id === c.id));
+  const sql = (r.db_sql_suppressions || []) as Summary[];
+  const rules = [...(r.structure_rules || []), ...(r.rule_docs || [])] as string[];
   return (
     <>
-      <Stats>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        Where the PHP code keeps its database queries, request input and outside calls, and whether files with one job stay on it:
+        {wp ? ' templates only display, bootstrap files only load the rest,' : ''} constructors only build their object and no state is shared through globals.
+        Read from the code with patterns, so a finding is worth a look rather than proof. Open a file to see the lines and what to do.
+      </p>
+      {!wp && <Note>Not WordPress code, so templates and functions.php aren’t checked: an index.php here is a front controller.</Note>}
+      {found.map((f) => (
+        <Smell key={f.id} title={f.title} aside={`${num(f.count)} ${plural(f.count, f.unit, f.unit === 'class' ? 'classes' : undefined)}`} why={f.why} shown={f.shown} count={f.count}>{f.body}</Smell>
+      ))}
+      {clear.length > 0 && <Note>No {listed(clear.map((c) => c.none)).replace(/ and ([^,]*)$/, ' or $1')}.</Note>}
+      <div className="mt-5"><H3>Where data, input and outside calls live</H3></div>
+      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+        <div><p className="mb-1 text-fine text-muted-foreground">Database queries: {num(r.db_files)} {plural(r.db_files, 'file')} ({num(r.db_files_pct, 1)}%)</p>
+          <FileList list={r.db_top || []} unit="Queries" kind="db" /></div>
+        <div><p className="mb-1 text-fine text-muted-foreground">Raw request input: {num(r.input_files)} {plural(r.input_files, 'file')} ({num(r.input_files_pct, 1)}%)</p>
+          <FileList list={r.input_top || []} unit="Reads" kind="input" /></div>
+        {(r.http_top || []).length > 0 && (
+          <div><p className="mb-1 text-fine text-muted-foreground">Outside HTTP calls: {num(r.http_files)} {plural(r.http_files, 'file')}</p>
+            <FileList list={r.http_top} unit="Calls" kind="http" /></div>
+        )}
+      </div>
+      {(sql.length > 0 || rules.length > 0) && (
+        <>
+          <div className="mt-5"><H3>What the code already guards</H3></div>
+          {rules.length > 0 && (
+            <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">
+              Its own structure rules: {rules.map((x, i) => <Fragment key={x}>{i > 0 && ', '}<Path file={x} /></Fragment>)}.
+            </p>
+          )}
+          {sql.length > 0 && (
+            <SimpleTable
+              headers={['Prepared-SQL check switched off', 'Reason the code gives']}
+              rows={sql.map((x) => [<Located name={x.sniffs.join(', ')} file={x.file} at={x} note={note(DESIGN_NOTE.sql(x))} />, x.reason || <Muted>none given</Muted>])}
+              text={[1]} wrap={[0, 1]}
+            />
+          )}
+          {isNum(r.exceptions_total) && r.exceptions_total > sql.length && (
+            <Note>{num(r.exceptions_total)} {plural(r.exceptions_total, 'check')} switched off in all, each with the reason beside it in the code.</Note>
+          )}
+        </>
+      )}
+      <Stats className="mt-4">
         <Stat label="PHP files">{num(r.php_files)}</Stat>
         {wp && <Stat label="Templates">{num(r.templates)}</Stat>}
-        <Stat label="Files with DB queries">{share(r.db_files, r.db_files_pct)}</Stat>
-        <Stat label="Files reading request input">{share(r.input_files, r.input_files_pct)}</Stat>
-        <Stat label="Files making HTTP calls">{num(r.http_files)}</Stat>
-        {wp && <Stat label="Templates with logic">{num(r.templates_with_logic)}</Stat>}
-        <Stat label="Files over 1,000 lines">{num(r.big_files)}</Stat>
-        <Stat label="Constructors adding hooks">{num(r.constructors_with_hooks)}</Stat>
-        <Stat label="Files with custom globals">{num(r.custom_global_files)}</Stat>
       </Stats>
-      {!wp && <Note>Not WordPress code, so templates and functions.php aren’t checked: an index.php here is a front controller.</Note>}
-      <div className="mt-2 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        {wp && (
-          <Box title="Templates with logic" full>
-            <SimpleTable
-              headers={['Template', 'Lines', 'Holds']}
-              rows={(r.templates_with_logic_list || []).map((t: Summary) => [<Path file={t.file} />, num(t.lines), t.has.join(', ')])}
-              text={[2]} wrap={[2]} empty="None: templates only display."
-            />
-          </Box>
-        )}
-        {wp && (
-          <Box title="Bootstrap files over the limit">
-            <SimpleTable headers={['File', 'Lines', 'Functions']} rows={(r.bootstrap_bloat || []).map((b: Summary) => [<Path file={b.file} />, num(b.lines), num(b.functions)])} empty="None." />
-          </Box>
-        )}
-        <Box title="Database queries">{files(r.db_top, 'Queries')}</Box>
-        <Box title="Request input">{files(r.input_top, 'Reads')}</Box>
-        {(r.http_top || []).length > 0 && <Box title="HTTP calls">{files(r.http_top, 'Calls')}</Box>}
-        {(r.big_files_list || []).length > 0 && (
-          <Box title="Files over 1,000 lines">
-            <SimpleTable headers={['File', 'Lines']} rows={(r.big_files_list as Summary[]).map((b) => [<Path file={b.file} />, num(b.lines)])} />
-          </Box>
-        )}
-        {(r.constructors_with_hooks_list || []).length > 0 && (
-          <Box title="Constructors that add hooks">
-            <SimpleTable
-              headers={['File', 'Class', 'Hooks']}
-              rows={(r.constructors_with_hooks_list as Summary[]).map((c) => [<Path file={c.file} />, <Mono>{c.class}</Mono>, num(c.hooks)])}
-              text={[1]}
-            />
-          </Box>
-        )}
-        {(r.custom_global_top || []).length > 0 && <Box title="Custom globals">{files(r.custom_global_top, 'Globals')}</Box>}
-      </div>
     </>
   );
+};
+
+type DesignFinding = { id: string; title: string; unit: string; why: string; count: number; shown: number; body: React.ReactNode };
+
+/** What each check reads as when it finds nothing, for the one line that lists them. */
+function designClear(r: Summary): { id: string; none: string }[] {
+  return [
+    ...(r.wordpress ? [{ id: 'templates', none: 'templates with logic' }, { id: 'bootstrap', none: 'oversized bootstrap files' }] : []),
+    ...(isNum(r.db_beside_requests) ? [{ id: 'mixed', none: 'queries beside request handling' }] : []),
+    { id: 'big', none: 'files over 1,000 lines' }, { id: 'ctor', none: 'constructors adding hooks' }, { id: 'globals', none: 'custom globals' },
+  ];
+}
+
+/** The checks that found something, most structural first. */
+function designFindings(r: Summary): DesignFinding[] {
+  const out: DesignFinding[] = [];
+  const tmpl = (r.templates_with_logic_list || []) as Summary[];
+  if (r.wordpress && r.templates_with_logic > 0) out.push({
+    id: 'templates', title: 'Templates with logic', unit: 'template', count: r.templates_with_logic, shown: tmpl.length,
+    why: 'Templates should only display data. Queries, outside calls or function definitions in one can’t be reused or tested.',
+    body: <SimpleTable headers={['Template', 'Holds']} rows={tmpl.map((t) => [<Located file={t.file} at={t} note={note(DESIGN_NOTE.template(t).filter(Boolean))} />, t.has.join(', ')])} text={[1]} wrap={[0, 1]} />,
+  });
+  const mixed = (r.db_beside_requests_top || []) as FileHits[];
+  if (r.db_beside_requests > 0) out.push({
+    id: 'mixed', title: 'Queries beside request handling', unit: 'file', count: r.db_beside_requests, shown: mixed.length,
+    why: 'These files both query the database and handle a request, so a table change or an input check has no single place to go.',
+    body: <SimpleTable headers={['File', 'Queries']} rows={mixed.map((f) => [<FileAt f={f} note={note(DESIGN_NOTE.mixed(f).filter(Boolean))} />, num(f.count)])} wrap={[0]} />,
+  });
+  const boot = (r.bootstrap_bloat || []) as Summary[];
+  if (r.wordpress && boot.length) out.push({
+    id: 'bootstrap', title: 'Bootstrap files doing too much', unit: 'file', count: boot.length, shown: boot.length,
+    why: 'functions.php or a plugin’s main file over 500 lines or 20 functions: everything lands in one file.',
+    body: <SimpleTable headers={['File', 'Lines', 'Functions']} rows={boot.map((b) => [<Path file={b.file} note={note(DESIGN_NOTE.bootstrap(b))} />, num(b.lines), num(b.functions)])} wrap={[0]} />,
+  });
+  const big = (r.big_files_list || []) as Summary[];
+  if (r.big_files > 0) out.push({
+    id: 'big', title: 'Files over 1,000 lines', unit: 'file', count: r.big_files, shown: big.length,
+    why: 'A file this big usually holds several jobs, so changes to any of them collide in it.',
+    body: <SimpleTable headers={['File', 'Lines']} rows={big.map((b) => [<Path file={b.file} note={note(DESIGN_NOTE.big(b))} />, num(b.lines)])} wrap={[0]} />,
+  });
+  const ctors = (r.constructors_with_hooks_list || []) as Summary[];
+  if (r.constructors_with_hooks > 0) out.push({
+    id: 'ctor', title: 'Constructors that add hooks', unit: 'class', count: r.constructors_with_hooks, shown: ctors.length,
+    why: 'Creating the object changes how WordPress behaves, so it can’t be built in a test, or twice, without side effects.',
+    body: <SimpleTable headers={['Class', 'Hooks']} rows={ctors.map((c) => [<Located name={c.class} file={c.file} at={c} note={note(DESIGN_NOTE.ctor(c).filter(Boolean))} />, num(c.hooks)])} wrap={[0]} />,
+  });
+  const globals = (r.custom_global_top || []) as FileHits[];
+  const shared = ((r.custom_globals || []) as Summary[]).filter((g) => g.writers > 1);
+  if (r.custom_global_files > 0) out.push({
+    id: 'globals', title: 'Custom globals', unit: 'file', count: r.custom_global_files, shown: globals.length,
+    why: 'Any file can change a global, so a bug in one place shows up somewhere else.'
+      + (shared.length ? ` Written in more than one file: ${listed(shared.slice(0, 5).map((g) => `$${g.name} (${g.writers})`))}.` : ''),
+    body: <SimpleTable headers={['File', 'Uses']} rows={globals.map((f) => [<FileAt f={f} note={note(DESIGN_NOTE.global(f).filter(Boolean))} />, num(f.count)])} wrap={[0]} />,
+  });
+  return out;
+}
+
+const DESIGN_RULES = ['logicInTemplates', 'scatteredData', 'bloatedBootstrap', 'hooksInConstructors', 'customGlobals'];
+
+/** The answer: what the checks found, or where data lives when they found nothing. Urgency follows the step's Fix-first rules. */
+DesignCard.result = ({ r, s }) => {
+  if (!isNum(r.php_files)) return null;
+  const found = designFindings(r);
+  const fix = fixFirstItems(s).filter((f) => DESIGN_RULES.includes(f.rule)).sort((a, b) => a.prio - b.prio)[0];
+  const lead = found.map((f) => `${num(f.count)} ${f.title.toLowerCase()}`);
+  const where = `queries in ${num(r.db_files)} ${plural(r.db_files, 'file')}, request input read in ${num(r.input_files)}`;
+  return {
+    sentence: lead.length ? upperFirst(listed(lead.slice(0, 3))) + (lead.length > 3 ? ` and ${lead.length - 3} more` : '') : `Nothing the organisation checks flag; ${where}`,
+    urgency: !fix ? 'none' : fix.prio === 1 ? 'now' : fix.prio === 2 ? 'next' : 'later',
+    allClear: false,
+    explanations: lead.length && !fix ? ['None of these crosses a Fix-first threshold, so none makes the action list.'] : [],
+  };
 };

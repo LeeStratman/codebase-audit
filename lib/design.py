@@ -64,7 +64,30 @@ NOT_OURS_RE = re.compile(r"^(composer-setup|wp-config(-sample)?)\.php$|test-?dat
 
 
 def strip_comments(text):
-    return COMMENT_RE.sub("", text)
+    """The text without comments, each one kept as its newlines so line numbers still match the file."""
+    return COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+# Lines kept per file and finding: enough to open the first few in a viewer.
+LINES_PER_FILE = 3
+
+
+def line_at(text, pos):
+    """The 1-based line of character `pos`."""
+    return text.count("\n", 0, pos) + 1
+
+
+def lines_of(pattern, text):
+    """The first few lines `pattern` matches on, each once."""
+    out = []
+    for m in pattern.finditer(text):
+        # Patterns anchored with ^\s* can start on a blank line above: count from the match's first word.
+        line = line_at(text, m.start() + len(m.group(0)) - len(m.group(0).lstrip()))
+        if line not in out:
+            out.append(line)
+            if len(out) == LINES_PER_FILE:
+                break
+    return out
 
 
 def is_template(rel, text):
@@ -168,8 +191,10 @@ def writes_var(text, name):
                 or re.search(rf"\$GLOBALS\s*\[\s*['\"]{re.escape(name)}['\"]\s*\](\s*\[[^\]]*\])*\s*=(?!=)", text))
 
 
-def top(counter, n=8):
-    return [{"file": f, "count": c} for f, c in counter.most_common(n)]
+def top(counter, n=8, where=None):
+    """The files with the most hits, each with the first lines they are on when `where` has them."""
+    return [{"file": f, "count": c, **({"lines": where[f]} if where and f in where else {})}
+            for f, c in counter.most_common(n)]
 
 
 def run_design(ctx):
@@ -187,6 +212,7 @@ def run_design(ctx):
     wp_files = sum(1 for t in texts.values() if HOOK_RE.search(t) or "get_header(" in t or "get_template_part(" in t)
     is_wp = wp_files >= max(2, 0.1 * len(texts)) or any("wp-content" in ctx.rel(f) for f in texts)
     db, inp, http, db_requests = Counter(), Counter(), Counter(), Counter()
+    at = {"db": {}, "input": {}, "http": {}, "global": {}}  # kind -> file -> first lines
     exceptions = []
     global_files = {}  # name -> {"writers": set, "readers": set}
     tmpl_logic, bootstraps, big, ctor_hooks, globals_ = [], [], [], [], Counter()
@@ -198,13 +224,16 @@ def run_design(ctx):
         n_db, n_in, n_http = len(DB_RE.findall(text)), len(INPUT_RE.findall(text)), len(HTTP_RE.findall(text))
         if n_db:
             db[rel] = n_db
+            at["db"][rel] = lines_of(DB_RE, text)
             if REQUEST_RE.search(text) or (is_wp and is_template(rel, raw) and not CLASS_RE.search(text)):
                 db_requests[rel] = n_db
         exceptions += check_exceptions(rel, raw)
         if n_in:
             inp[rel] = n_in
+            at["input"][rel] = lines_of(INPUT_RE, text)
         if n_http:
             http[rel] = n_http
+            at["http"][rel] = lines_of(HTTP_RE, text)
         funcs = len(FUNC_DEF_RE.findall(text))
         has_class = bool(CLASS_RE.search(text))
         if is_wp and is_template(rel, raw) and not has_class:
@@ -212,18 +241,25 @@ def run_design(ctx):
             what = [w for w, n in (("database queries", n_db), ("request input", n_in), ("HTTP calls", n_http),
                                    ("function definitions", funcs)) if n]
             if n_db or n_http or funcs >= 2:
-                tmpl_logic.append({"file": rel, "lines": lines, "has": what, "cached": bool(CACHE_RE.search(text))})
+                first = lines_of(DB_RE, text) or lines_of(HTTP_RE, text) or lines_of(FUNC_DEF_RE, text)
+                tmpl_logic.append({"file": rel, "lines": lines, "has": what, "cached": bool(CACHE_RE.search(text)),
+                                   **({"line": first[0]} if first else {})})
         if is_wp and is_bootstrap(rel, raw) and (lines > BOOTSTRAP_LINES or funcs > BOOTSTRAP_FUNCS):
             bootstraps.append({"file": rel, "lines": lines, "functions": funcs,
                                "requires": len(REQUIRE_RE.findall(text))})
         if lines > BIG_FILE and not NOT_OURS_RE.search(rel.split("/")[-1]):
             big.append({"file": rel, "lines": lines})
         for m in CTOR_RE.finditer(text):
-            hooks = len(HOOK_RE.findall(body_after(text, m.end())))
+            body = body_after(text, m.end())
+            hooks = len(HOOK_RE.findall(body))
             if hooks:
                 cls = CLASS_RE.findall(text[:m.start()])
-                ctor_hooks.append({"file": rel, "class": cls[-1] if cls else "?", "hooks": hooks})
+                ctor_hooks.append({"file": rel, "class": cls[-1] if cls else "?", "hooks": hooks,
+                                   "line": line_at(text, m.start()), "end": line_at(text, m.end() + len(body) - 1)})
         for m in GLOBAL_RE.finditer(text):
+            at["global"].setdefault(rel, [])
+            if len(at["global"][rel]) < LINES_PER_FILE:
+                at["global"][rel].append(line_at(text, m.start() + len(m.group(0)) - len(m.group(0).lstrip())))
             for name in re.findall(r"\$(\w+)", m.group(1)):
                 if name not in WP_GLOBALS:
                     globals_[rel] += 1
@@ -244,9 +280,9 @@ def run_design(ctx):
         "templates": templates if is_wp else None,
         "db_files": len(db), "db_files_pct": round(100 * len(db) / files, 1),
         "db_in_templates": sum(1 for t in tmpl_logic if "database queries" in t["has"]),
-        "db_top": top(db),
+        "db_top": top(db, where=at["db"]),
         # Queries in a file that also handles a request (raw input, a REST route, a template): the spread that matters.
-        "db_beside_requests": len(db_requests), "db_beside_requests_top": top(db_requests),
+        "db_beside_requests": len(db_requests), "db_beside_requests_top": top(db_requests, where=at["db"]),
         # Prepared-SQL sniffs switched off, each with the reason the code gives, for a reader to challenge.
         "db_sql_suppressions": sql_off,
         "db_other_suppressions": len(db_off) - len(sql_off),
@@ -254,13 +290,13 @@ def run_design(ctx):
         "exceptions": exceptions[:EXCEPTION_ROWS], "exceptions_total": len(exceptions),
         "structure_rules": rule_files(ctx),
         "rule_docs": rule_docs(ctx),
-        "input_files": len(inp), "input_files_pct": round(100 * len(inp) / files, 1), "input_top": top(inp),
-        "http_files": len(http), "http_top": top(http),
+        "input_files": len(inp), "input_files_pct": round(100 * len(inp) / files, 1), "input_top": top(inp, where=at["input"]),
+        "http_files": len(http), "http_top": top(http, where=at["http"]),
         "templates_with_logic": len(tmpl_logic), "templates_with_logic_list": tmpl_logic[:10],
         "bootstrap_bloat": bootstraps,
         "big_files": len(big), "big_files_list": big[:10],
         "constructors_with_hooks": len(ctor_hooks), "constructors_with_hooks_list": ctor_hooks[:10],
-        "custom_global_files": len(globals_), "custom_global_top": top(globals_),
+        "custom_global_files": len(globals_), "custom_global_top": top(globals_, where=at["global"]),
         # Who writes each custom global: one writing file is a config value, several are shared mutable state.
         "custom_globals": sorted(({"name": n, "writers": len(g["writers"]), "readers": len(g["readers"])}
                                   for n, g in global_files.items()), key=lambda g: (-g["writers"], g["name"]))[:20],
