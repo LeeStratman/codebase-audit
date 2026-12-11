@@ -1,6 +1,7 @@
 {
 	"include": ["example-plugin.php", "includes/**/*.php", "src/**/*.{ts,tsx}"],
 	"exclude": ["src/types/**"],
+	"tests": ["tests/**/*.php", "src/**/*.test.{ts,tsx}"],
 	"entryPoints": ["Plugin::uninstall", "Cron::run"],
 	"compositionRoots": ["Plugin"],
 	"modules": {

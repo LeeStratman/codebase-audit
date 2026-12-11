@@ -15,15 +15,25 @@ export function elementsNamed(model: CodeModel, name: string): Element[] {
   return model.elements.filter((element) => NAMED_KINDS.includes(element.kind) && isNamed(element, name));
 }
 
-/** Composition roots and method entry points that name no code, most likely typos that would otherwise go unnoticed; one message each */
-export function unmatchedNames(model: CodeModel, settings: Pick<DetectionSettings, 'entryPoints' | 'compositionRoots'>): string[] {
+export interface UnmatchedName {
+  setting: 'entryPoints' | 'compositionRoots';
+  name: string;
+  /** the sentence shown with the config's diagnostics */
+  message: string;
+}
+
+/**
+ * Composition roots and method entry points that name no code, most likely typos or renamed classes that would
+ * otherwise go unnoticed. An entry point that matches nothing protects nothing, so its method shows up as dead code.
+ */
+export function unmatchedNames(model: CodeModel, settings: Pick<DetectionSettings, 'entryPoints' | 'compositionRoots'>): UnmatchedName[] {
   const named = [
-    ...settings.compositionRoots.map((name) => ({ name, setting: 'compositionRoots' })),
-    ...settings.entryPoints.filter(isMemberName).map((name) => ({ name, setting: 'entryPoints' })),
+    ...settings.compositionRoots.map((name) => ({ name, setting: 'compositionRoots' as const })),
+    ...settings.entryPoints.filter(isMemberName).map((name) => ({ name, setting: 'entryPoints' as const })),
   ];
   return named
     .filter(({ name }) => elementsNamed(model, name).length === 0)
-    .map(({ name, setting }) => `"${setting}" names ${name}, but no class, function or method has that name`);
+    .map(({ name, setting }) => ({ setting, name, message: `"${setting}" names ${name}, but no class, function or method has that name` }));
 }
 
 /**

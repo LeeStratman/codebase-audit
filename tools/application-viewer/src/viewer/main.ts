@@ -747,7 +747,7 @@ class ViewerApp {
   }
 
   private panelFor(tab: Tab): HTMLElement {
-    if (tab === 'issues') return issuesPanel(this.index.data.issues, this.state.focusedIssue, this.panelHandlers);
+    if (tab === 'issues') return issuesPanel(this.index.data.issues, this.index.data.unmatchedNames, this.state.focusedIssue, this.panelHandlers);
     if (tab === 'warnings') return warningsPanel(this.index);
     if (tab === 'legend') return legendPanel();
     const { selection } = this.state;

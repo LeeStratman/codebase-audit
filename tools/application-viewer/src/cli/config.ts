@@ -13,6 +13,8 @@ export interface ViewerConfig {
   root: string;
   include: string[];
   exclude: string[];
+  /** test code: read only for the calls it makes into the code, never part of the model, map or metrics; wins over `include` */
+  tests: string[];
   output: string;
   modules: ModuleConfig;
   rules: ArchitectureRule[];
@@ -56,6 +58,7 @@ export const DEFAULT_CONFIG: Readonly<ViewerConfig> = Object.freeze({
   root: '.',
   include: ['**/*.{php,js,jsx,ts,tsx,mjs,cjs}'],
   exclude: [...DEFAULT_EXCLUDE],
+  tests: [],
   output: 'application-viewer-report.html',
   modules: { depth: 1, groups: [] },
   rules: [],
@@ -114,6 +117,7 @@ export function parseConfig(input: unknown): ViewerConfig {
   if ('root' in input) config.root = pathInsideRepoAt(input.root, 'root', issues) ?? config.root;
   if ('output' in input) config.output = reportPathAt(input.output, issues) ?? config.output;
   if ('include' in input) config.include = stringListAt(input.include, 'include', issues) ?? config.include;
+  if ('tests' in input) config.tests = nonEmptyStringListAt(input.tests, 'tests', issues) ?? config.tests;
   if ('exclude' in input) config.exclude = [...DEFAULT_EXCLUDE, ...(stringListAt(input.exclude, 'exclude', issues) ?? [])];
   if ('entryPoints' in input) config.entryPoints = entryPointsAt(input.entryPoints, issues) ?? config.entryPoints;
   if ('compositionRoots' in input) config.compositionRoots = nonEmptyStringListAt(input.compositionRoots, 'compositionRoots', issues) ?? config.compositionRoots;

@@ -59,6 +59,16 @@
         "dashboard"
       ],
       "port": 5173
+    },
+    {
+      "name": "dashboard-coupling",
+      "runtimeExecutable": "bin/dashboard",
+      "runtimeArgs": [
+        "--no-open",
+        "--port",
+        "8833"
+      ],
+      "port": 8833
     }
   ]
 }

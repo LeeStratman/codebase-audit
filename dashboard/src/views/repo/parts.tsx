@@ -27,9 +27,9 @@ export const kv = (obj: Record<string, number> | undefined) => Object.entries(ob
 
 /** A file in the audited code. `link: false` keeps it as text: files that may hold a
  *  secret (a key, .env, a hard-coded credential) are never opened on screen. */
-export function Path({ file, line, link = true }: { file: string; line?: number | string | null; link?: boolean }) {
+export function Path({ file, line, link = true, note }: { file: string; line?: number | string | null; link?: boolean; note?: string }) {
   const { repo, s } = useRepo();
-  return <FileLink file={file} line={line ?? undefined} target={link ? repo.name : null} run={link ? s.run : null} />;
+  return <FileLink file={file} line={line ?? undefined} target={link ? repo.name : null} run={link ? s.run : null} note={note} />;
 }
 
 /** A card's answer to "what did this check find?" */

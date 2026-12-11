@@ -10,9 +10,9 @@ const ASSETS = { script: 'window.viewerLoaded = true;', styles: 'body { margin: 
 
 function reportWithMessage(message: string): ReportData {
   return {
-    run: { toolVersion: '1.0.0', configFingerprint: 'abc', schemaVersion: 2 },
+    run: { toolVersion: '1.0.0', configFingerprint: 'abc', schemaVersion: 3 },
     elements: [], relationships: [], moduleRollups: [], fileRollups: [], containerRollups: [], contextRollups: [], issues: [],
-    diagnostics: [{ path: 'evil.php', message }],
+    diagnostics: [{ path: 'evil.php', message }], unmatchedNames: [],
   };
 }
 
@@ -33,11 +33,11 @@ function populatedReport(): ReportData {
     builder.addRelationship(relationshipInput(format.id, add.id));
   });
   return {
-    run: { toolVersion: '1.0.0', configFingerprint: 'abc', schemaVersion: 2 },
+    run: { toolVersion: '1.0.0', configFingerprint: 'abc', schemaVersion: 3 },
     elements: [...model.elements], relationships: [...model.relationships],
     moduleRollups: [...model.moduleRollups], fileRollups: [...model.fileRollups],
     containerRollups: [...model.containerRollups], contextRollups: [...model.contextRollups],
-    issues: detectIssues(model, detectionSettings()), diagnostics: [],
+    issues: detectIssues(model, detectionSettings()), diagnostics: [], unmatchedNames: [],
   };
 }
 

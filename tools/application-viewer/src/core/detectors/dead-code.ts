@@ -1,7 +1,7 @@
 import { matchesGlob } from 'node:path/posix';
 import type { CodeModel, Element, ElementId, ElementKind, RelationshipKind } from '../model/index.ts';
 import { elementsNamed, isMemberName } from './named-elements.ts';
-import type { DeadCodeIssue, IssueDetector } from './types.ts';
+import type { DeadCodeIssue, IssueDetector, TestOnlyIssue } from './types.ts';
 
 /** Properties and files are excluded: the model records no property-access or include/require relationships */
 const CANDIDATE_KINDS: readonly ElementKind[] = ['class', 'interface', 'trait', 'function', 'method'];
@@ -14,6 +14,8 @@ const NEUTRAL_KINDS: readonly RelationshipKind[] = ['imports'];
  * exactly when its fan-in is non-zero. Hook registrations count, since they are `hooked` relationships.
  * An unused type is reported once; its members are not reported separately. An interface that classes implement
  * but nothing ever names as a type or calls through is reported too: no code depends on the contract it defines.
+ * Code that only tests use (it or one of its members, as with fan-in) is reported as test-only instead of dead:
+ * sometimes on purpose, sometimes a test keeping dead code alive.
  */
 export const deadCodeDetector: IssueDetector = {
   kind: 'dead-code',
@@ -28,9 +30,11 @@ export const deadCodeDetector: IssueDetector = {
       .filter((element) => !isReachableByDispatch(model, element))
       .filter((element) => !hasUsedOverride(model, element))
       .map((element) => element.id));
+    const usedByTests = (element: Element) => settings.testUses.has(element.id)
+      || model.children(element.id).some((member) => settings.testUses.has(member.id));
     const unreferenced = model.elements
       .filter((element) => dead.has(element.id) && !(element.parentId && dead.has(element.parentId)))
-      .map((element) => deadCodeIssue(element, 'is never referenced'));
+      .map((element) => (usedByTests(element) ? testOnlyIssue(element) : deadCodeIssue(element, 'is never referenced')));
     const implementedOnly = model.elements
       .filter((element) => element.kind === 'interface' && !dead.has(element.id))
       .filter((element) => !isEntryPoint(element) && isOnlyImplemented(model, element))
@@ -113,6 +117,15 @@ function supertypesOf(model: CodeModel, typeId: ElementId): ElementId[] {
 /** PHP method names are case-insensitive */
 function sameMethodName(a: Element, b: Element): boolean {
   return a.language === 'php' ? a.name.toLowerCase() === b.name.toLowerCase() : a.name === b.name;
+}
+
+function testOnlyIssue(element: Element): TestOnlyIssue {
+  return {
+    kind: 'test-only',
+    id: `test-only:${element.id}`,
+    elementId: element.id,
+    message: `${element.kind} ${element.qualifiedName} is used only by tests`,
+  };
 }
 
 function deadCodeIssue(element: Element, finding: string): DeadCodeIssue {

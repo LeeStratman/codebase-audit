@@ -52,6 +52,31 @@ describe('discoverFiles', () => {
     assert.deepEqual(await discoveredPaths(root, parseConfig({ exclude: ['tests/**'] })), ['main.php']);
   });
 
+  it('reads test files apart from source files, and a file both lists match counts as a test', async () => {
+    const root = await repoWith({ 'src/cart.ts': '', 'src/cart.test.ts': '', 'tests/CartTest.php': '', 'tests/vendor/x.php': '' });
+
+    const discovery = await discoverFiles(root, parseConfig({ include: ['src/**'], tests: ['tests/**', '**/*.test.ts'] }), ROUTING);
+
+    assert.deepEqual(
+      { files: discovery.files.map((file) => file.path), testFiles: discovery.testFiles.map((file) => file.path) },
+      { files: ['src/cart.ts'], testFiles: ['src/cart.test.ts', 'tests/CartTest.php'] },
+    );
+  });
+
+  it('reads test files from a folder the config excludes, but never from vendor', async () => {
+    const root = await repoWith({ 'tests/CartTest.php': '', 'tests/vendor/x.php': '' });
+
+    const discovery = await discoverFiles(root, parseConfig({ exclude: ['tests/**'], tests: ['tests/**'] }), ROUTING);
+
+    assert.deepEqual(discovery.testFiles.map((file) => file.path), ['tests/CartTest.php']);
+  });
+
+  it('finds no test files when "tests" is not set', async () => {
+    const root = await repoWith({ 'tests/CartTest.php': '' });
+
+    assert.deepEqual((await discoverFiles(root, parseConfig({}), ROUTING)).testFiles, []);
+  });
+
   it('turns an unreadable file into a warning instead of failing', { skip: process.getuid?.() === 0 && 'root can read any file' }, async () => {
     const root = await repoWith({ 'locked.php': '<?php', 'main.php': '<?php' });
     await chmod(path.join(root, 'locked.php'), 0o000);

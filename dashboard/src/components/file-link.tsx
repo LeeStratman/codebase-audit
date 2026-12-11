@@ -4,9 +4,11 @@
 import { useOpenFile } from '@/components/code-viewer';
 import { cn } from '@/lib/utils';
 
-type Props = { file: string; line?: number | string | null; target?: string | null; run?: string | null; className?: string };
+type Props = { file: string; line?: number | string | null; target?: string | null; run?: string | null; className?: string;
+  /** Shown above the code: why this file, and these lines, were opened. */
+  note?: string };
 
-export function FileLink({ file, line, target, run, className }: Props) {
+export function FileLink({ file, line, target, run, className, note }: Props) {
   const openFile = useOpenFile();
   const text = `${file}${line != null ? `:${line}` : ''}`;
   const cls = cn('font-mono text-[0.92em] break-all', className);
@@ -21,7 +23,7 @@ export function FileLink({ file, line, target, run, className }: Props) {
       onClick={(e) => {
         e.preventDefault(); // inside a fold's trigger, don't also toggle it
         e.stopPropagation();
-        openFile({ target, run, file, line }, e.currentTarget);
+        openFile({ target, run, file, line, note }, e.currentTarget);
       }}
     >
       {text}

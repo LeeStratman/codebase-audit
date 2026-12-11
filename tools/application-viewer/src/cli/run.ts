@@ -18,9 +18,10 @@ import {
   analyzeCoupling, classifyInformationSharing, compareIssues, couplingUnits, DEFAULT_COUPLING_THRESHOLDS, DEFAULT_THRESHOLDS,
   dependencyMetrics, detectIssues, unmatchedNames,
 } from '../core/detectors/index.ts';
-import type { CouplingAnalysis, DependencyMetrics, Issue } from '../core/detectors/index.ts';
+import type { CouplingAnalysis, DependencyMetrics, Issue, UnmatchedName } from '../core/detectors/index.ts';
 import { createModelBuilder, strandedSiblings } from '../core/model/index.ts';
-import type { ArchitectureFacts, CodeModel, ParseDiagnostic } from '../core/model/index.ts';
+import type { ArchitectureFacts, CodeModel, ElementId, ModelBuilder, ParseDiagnostic } from '../core/model/index.ts';
+import { createTestUseFilter } from '../core/model/test-use-filter.ts';
 import { structureFacts } from '../core/structure/index.ts';
 import type { StructureFacts } from '../core/structure/index.ts';
 import { DEFAULT_MIN_UNITS, codeUnits, compareClusters, detectModules, moduleFacts, resolveSurfaces } from '../core/modules/index.ts';
@@ -52,6 +53,8 @@ export interface RunSummary {
   modules: ModulesSection;
   /** Class pairs scored on code links and on changing together; not measured without a change history */
   coupling: CouplingAnalysis | { notMeasured: string };
+  /** `entryPoints` and `compositionRoots` names that match no code: they protect nothing, so their code may show as dead */
+  unmatchedNames: UnmatchedName[];
 }
 
 export interface AnalyzerOptions { tsAliases?: TsModuleAliases; }
@@ -103,7 +106,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   }
   for (const file of discovery.files) sourcePaths.add(file.path);
   const coverage = await readCoverage(repoRoot, analysisRoot, config.coverage, sourcePaths);
-  const { model, diagnostics, architecture, manifestFacts } = await analyze(discovery.files, manifests.files, analyzers, config, coverage);
+  const { model, diagnostics, architecture, manifestFacts, testUses, unmatched } = await analyze(discovery, manifests.files, analyzers, config, coverage);
   diagnostics.unshift(...discovery.diagnostics, ...manifests.diagnostics, ...aliasLookup.diagnostics, ...webpack.diagnostics, ...coverage.diagnostics);
   const units = couplingUnits(model);
   const history = await readChangeHistory(repoRoot, analysisRoot, config.history, units);
@@ -119,16 +122,17 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
     thresholds: { ...DEFAULT_THRESHOLDS, ...config.thresholds },
     entryPoints: config.entryPoints,
     compositionRoots: config.compositionRoots,
+    testUses,
   }), ...coupled?.issues ?? []].sort(compareIssues);
   const structure = config.mmi && structureFacts(model, config.mmi, config.compositionRoots);
   if (structure) diagnostics.push(...emptyStructureUnits(structure));
   const modules = modulesSection(model, manifestFacts, architecture, config, declaredEntryFiles(manifests.files, sourcePaths));
   const toolVersion = await dependencies.toolVersion();
   const fingerprint = configFingerprint(config);
-  const data = reportData(model, issues, diagnostics, {
+  const data = reportData(model, issues, diagnostics, unmatched, {
     toolVersion,
     configFingerprint: fingerprint,
-    schemaVersion: 2,
+    schemaVersion: 3,
     ...(coverage.sources.length > 0 && { coverage: coverage.sources }),
     ...(coupled && { history: { ...coupled.analysis.window, commits: coupled.analysis.commitsCounted } }),
   });
@@ -140,6 +144,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
     dependencyMetrics: dependencyMetrics(model, config.compositionRoots),
     modules,
     coupling: coupled?.analysis ?? { notMeasured: history.status === 'not-measured' ? history.reason : 'not measured' },
+    unmatchedNames: unmatched,
   };
 }
 
@@ -201,30 +206,42 @@ function routingOf(analyzers: readonly LanguageAnalyzer[]): Map<string, Language
 /**
  * Manifests decide which convention packs apply; the analyzers collect the calls those packs listen for while
  * building the code model, and the packs turn the calls into the facts behind the Context and Container levels.
+ * Test files are analyzed with the code so their calls resolve, but only what they use leaves the analysis: their
+ * declarations, links and WordPress calls never reach the model or the architecture.
  */
 async function analyze(
-  files: readonly SourceFile[], manifestFiles: readonly ManifestFile[], analyzers: readonly LanguageAnalyzer[], config: ViewerConfig, coverage: CoverageData,
+  discovery: { files: readonly SourceFile[]; testFiles: readonly SourceFile[] }, manifestFiles: readonly ManifestFile[],
+  analyzers: readonly LanguageAnalyzer[], config: ViewerConfig, coverage: CoverageData,
 ) {
+  const { files, testFiles } = discovery;
   const manifests = readManifests(manifestFiles, files.filter((file) => file.language === 'php'));
   const packs = selectPacks(manifests.facts);
   const patterns = packs.flatMap((pack) => pack.callPatterns);
-  const builder = createModelBuilder();
+  const testPaths = new Set(testFiles.map((file) => file.path));
+  const { builder, testUses } = withTestFilter(createModelBuilder(), testPaths);
   const diagnostics: ParseDiagnostic[] = [...manifests.diagnostics];
   const calls: CallSiteFact[] = [];
   for (const analyzer of analyzers) {
-    const result = await analyzer.analyze(files.filter((file) => file.language === analyzer.language), builder, patterns);
+    const result = await analyzer.analyze([...files, ...testFiles].filter((file) => file.language === analyzer.language), builder, patterns);
     diagnostics.push(...result.diagnostics);
-    calls.push(...result.calls);
+    calls.push(...result.calls.filter((call) => !testPaths.has(call.location.path)));
   }
   const architecture = interpretAll(packs, { manifests: manifests.facts, calls, files: files.map(({ path: filePath, language }) => ({ path: filePath, language })) });
   const model = builder.freeze(config.modules, { ...(coverage.lookup && { coverage: coverage.lookup }), architecture, system: config.system });
+  const unmatched = unmatchedNames(model, config);
   diagnostics.push(
     ...unknownRuleModules(config, model),
     ...unknownSystemNames(config.system, architecture, model),
-    ...unmatchedNames(model, config).map((message) => ({ path: CONFIG_FILE_NAME, message })),
+    ...unmatched.map(({ message }) => ({ path: CONFIG_FILE_NAME, message })),
     ...strandedSiblings(files.map((file) => file.path), config.modules),
   );
-  return { model, diagnostics, architecture, manifestFacts: manifests.facts };
+  return { model, diagnostics, architecture, manifestFacts: manifests.facts, testUses: testUses(), unmatched };
+}
+
+/** Without test files the analyzers write straight to the builder, so a repo with no `tests` setting is analyzed exactly as before */
+function withTestFilter(builder: ModelBuilder, testPaths: ReadonlySet<string>): { builder: ModelBuilder; testUses(): ReadonlySet<ElementId> } {
+  if (testPaths.size === 0) return { builder, testUses: () => new Set() };
+  return createTestUseFilter(builder, (filePath) => testPaths.has(filePath));
 }
 
 /**
@@ -261,7 +278,9 @@ function emptyStructureUnits(structure: StructureFacts): ParseDiagnostic[] {
     .map((group) => ({ path: CONFIG_FILE_NAME, message: `MMI ${label} "${group.name}" matches no code; check its globs or names` })));
 }
 
-function reportData(model: CodeModel, issues: Issue[], diagnostics: ParseDiagnostic[], run: ReportData['run']): ReportData {
+function reportData(
+  model: CodeModel, issues: Issue[], diagnostics: ParseDiagnostic[], unmatched: UnmatchedName[], run: ReportData['run'],
+): ReportData {
   return {
     run,
     elements: [...model.elements],
@@ -272,11 +291,12 @@ function reportData(model: CodeModel, issues: Issue[], diagnostics: ParseDiagnos
     contextRollups: [...model.contextRollups],
     issues,
     diagnostics,
+    unmatchedNames: unmatched,
   };
 }
 
 function countByKind(issues: readonly Issue[]): Record<Issue['kind'], number> {
-  const counts: Record<Issue['kind'], number> = { cycle: 0, 'boundary-violation': 0, 'complexity-hotspot': 0, 'change-risk': 0, 'dead-code': 0, 'unmatched-endpoint': 0, 'hidden-coupling': 0 };
+  const counts: Record<Issue['kind'], number> = { cycle: 0, 'boundary-violation': 0, 'complexity-hotspot': 0, 'change-risk': 0, 'dead-code': 0, 'unmatched-endpoint': 0, 'hidden-coupling': 0, 'test-only': 0 };
   for (const issue of issues) counts[issue.kind]++;
   return counts;
 }

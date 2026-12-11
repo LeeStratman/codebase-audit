@@ -1,4 +1,4 @@
-import type { Issue } from '../../core/detectors/index.ts';
+import type { Issue, UnmatchedName } from '../../core/detectors/index.ts';
 import type { DependencyRollup, Element, ParseDiagnostic, Relationship } from '../../core/model/index.ts';
 import type { CoverageSource } from '../coverage/coverage-reader.ts';
 
@@ -6,8 +6,8 @@ import type { CoverageSource } from '../coverage/coverage-reader.ts';
 export interface RunInfo {
   toolVersion: string;
   configFingerprint: string;
-  /** 2: system/container/library levels above modules; module IDs are per container */
-  schemaVersion: 2;
+  /** 2: system/container/library levels above modules; module IDs are per container. 3: test-only issues and unmatchedNames */
+  schemaVersion: 3;
   /** the coverage files behind the CRAP scores; absent when none were configured or readable */
   coverage?: CoverageSource[];
   /** the change-history window behind the hidden-coupling issues; absent when there was no history */
@@ -25,6 +25,8 @@ export interface ReportData {
   contextRollups: DependencyRollup[];
   issues: Issue[];
   diagnostics: ParseDiagnostic[];
+  /** config names (entry points, composition roots) that match no code; also among the diagnostics */
+  unmatchedNames: UnmatchedName[];
 }
 
 export interface ReportRenderer {

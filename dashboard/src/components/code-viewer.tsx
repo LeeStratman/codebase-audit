@@ -7,7 +7,8 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { Callout } from '@/components/kit';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
-export type FileRef = { target: string; run: string; file: string; line?: number | string | null };
+/** `note`, when given, is shown above the code: why this file, and these lines, were opened. */
+export type FileRef = { target: string; run: string; file: string; line?: number | string | null; note?: string };
 type SourceErrorKind = 'bad-request' | 'unknown-run' | 'not-git' | 'repo-missing' | 'not-found' | 'binary' | 'too-large';
 type SourceResponse = { ok: true; file: string; sha: string; text: string } | { ok: false; error: SourceErrorKind; message: string };
 
@@ -139,6 +140,7 @@ function CodeViewer({ fileRef, open, onOpenChange, opener }: {
         <header className="border-b py-3 pr-12 pl-4">
           <DialogTitle className="font-mono text-[12.5px] font-semibold [overflow-wrap:anywhere]">{fileRef.file}</DialogTitle>
           <DialogDescription className="mt-1 text-fine">{sub}</DialogDescription>
+          {fileRef.note && <Callout className="mt-3 mb-0 max-w-[85ch] text-foreground">{fileRef.note}</Callout>}
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-auto">
           {!res && <p className="m-4 text-fine text-muted-foreground">Loading…</p>}

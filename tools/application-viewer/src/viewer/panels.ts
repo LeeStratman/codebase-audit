@@ -1,4 +1,4 @@
-import type { Issue } from '../core/detectors/index.ts';
+import type { Issue, UnmatchedName } from '../core/detectors/index.ts';
 import type { Element, ElementId, Relationship } from '../core/model/index.ts';
 import { sortConnections } from './connections.ts';
 import type { Connection, ConnectionSort, Connections } from './connections.ts';
@@ -218,14 +218,33 @@ function eventLabel(rel: Relationship, hookName: string): string {
   return rel.kind === 'triggers' ? ` fires ${rel.detail} "${hookName}"` : ` on "${hookName}"`;
 }
 
-export function issuesPanel(issues: readonly Issue[], focusedIssue: Issue | undefined, handlers: PanelHandlers): HTMLElement {
-  if (issues.length === 0) return html('p', { class: 'hint' }, ['No issues found.']);
+export function issuesPanel(
+  issues: readonly Issue[], unmatched: readonly UnmatchedName[], focusedIssue: Issue | undefined, handlers: PanelHandlers,
+): HTMLElement {
+  const note = unmatchedNamesNote(unmatched);
+  if (issues.length === 0) return html('div', {}, [...(note ? [note] : []), html('p', { class: 'hint' }, ['No issues found.'])]);
   const clear = focusedIssue ? [actionButton('Clear highlight (Esc)', 'action:clear-focus', handlers.clearIssueFocus)] : [];
-  return html('div', {}, [...clear, ...ISSUE_STYLES.flatMap((style) => {
+  const groups = ISSUE_STYLES.flatMap((style) => {
     const ofKind = issues.filter((issue) => issue.kind === style.kind);
     if (ofKind.length === 0) return [];
     return [section(`${style.icon} ${style.plural} (${ofKind.length})`, ofKind.map((issue) => issueItem(issue, handlers)), `issue-group issue-group-${style.kind}`)];
-  })]);
+  });
+  // Beside the dead code it explains: a name that matches nothing protects nothing, so its code is listed as dead
+  const deadGroup = groups.findIndex((group) => group.classList.contains('issue-group-dead-code'));
+  if (note) groups.splice(deadGroup === -1 ? 0 : deadGroup, 0, note);
+  return html('div', {}, [...clear, ...groups]);
+}
+
+/** The bundled viewer can't import the CLI's config module; this is its CONFIG_FILE_NAME */
+const CONFIG_NAME = 'application-viewer.config.json';
+
+/** Config names that match no code; undefined when every name matched */
+export function unmatchedNamesNote(names: readonly UnmatchedName[]): HTMLElement | undefined {
+  if (names.length === 0) return undefined;
+  return html('div', { class: 'config-warning', role: 'note' }, [
+    html('p', {}, [`${names.length === 1 ? 'A name' : `${names.length} names`} in ${CONFIG_NAME} ${names.length === 1 ? 'matches' : 'match'} no code, so ${names.length === 1 ? 'it protects' : 'they protect'} nothing from the dead-code check:`]),
+    html('ul', { class: 'plain-list' }, names.map(({ setting, name }) => html('li', {}, [html('code', {}, [name]), ` in "${setting}"`]))),
+  ]);
 }
 
 export function warningsPanel(index: ReportIndex): HTMLElement {

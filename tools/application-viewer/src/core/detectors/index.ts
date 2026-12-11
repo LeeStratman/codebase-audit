@@ -12,6 +12,7 @@ export * from './types.ts';
 export { dependencyMetrics } from './dependency-metrics.ts';
 export type { DependencyMetrics } from './dependency-metrics.ts';
 export { elementsNamed, MEMBER_SEPARATOR, unmatchedNames } from './named-elements.ts';
+export type { UnmatchedName } from './named-elements.ts';
 export { analyzeCoupling, DEFAULT_COUPLING_THRESHOLDS } from './coupling.ts';
 export type { ClassChangeHistory, CouplingAnalysis, CouplingCategory, CouplingThresholds, CoupledPair, CoupledUnit, HistorySkipped, UnitNaming } from './coupling.ts';
 export { couplingUnits } from './coupling-units.ts';

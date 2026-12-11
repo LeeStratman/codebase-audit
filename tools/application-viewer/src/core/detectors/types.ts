@@ -33,6 +33,8 @@ export interface DetectionSettings {
   entryPoints: string[];
   /** classes that wire the application together (see elementsNamed): their dependencies count for no cycle, boundary or fan-out issue */
   compositionRoots: string[];
+  /** application elements that test code uses: one otherwise unreferenced is used only by tests, not dead */
+  testUses: ReadonlySet<ElementId>;
 }
 
 interface IssueBase { id: string; message: string; }
@@ -74,6 +76,12 @@ export interface DeadCodeIssue extends IssueBase {
   elementId: ElementId;
 }
 
+/** Nothing in the application references it, but tests do: kept alive by tests, on purpose or by accident */
+export interface TestOnlyIssue extends IssueBase {
+  kind: 'test-only';
+  elementId: ElementId;
+}
+
 /** Client code calls a REST route nothing registers, or a registered route nothing in the repo calls */
 export interface UnmatchedEndpointIssue extends IssueBase {
   kind: 'unmatched-endpoint';
@@ -95,7 +103,7 @@ export interface HiddenCouplingIssue extends IssueBase {
 }
 
 export type Issue = CycleIssue | BoundaryViolationIssue | ComplexityHotspotIssue | ChangeRiskIssue | DeadCodeIssue | UnmatchedEndpointIssue
-  | HiddenCouplingIssue;
+  | HiddenCouplingIssue | TestOnlyIssue;
 
 export interface IssueDetector {
   readonly kind: Issue['kind'];

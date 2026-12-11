@@ -83,6 +83,8 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 
 /* Panels */
 .hint { color: var(--ink-muted); }
+.config-warning { border-left: 3px solid var(--issue-risk); padding: 0.25rem 0.75rem; margin: 0.5rem 0; }
+.config-warning p { margin: 0 0 0.25rem; }
 .details h2 { font: 600 14px/1.35 var(--mono); margin: 2px 0 6px; word-break: break-all; }
 .details-kind { margin: 0; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; color: var(--ink-muted); }
 .location { font-family: var(--mono); font-size: 12px; color: var(--ink-secondary); }
@@ -147,6 +149,8 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px so
 .badge-dead-code { --issue: var(--issue-dead); }
 .chip, .legend-badge { border-color: var(--issue); }
 .legend-badge.badge-dead-code, .chip.badge-dead-code { border-style: dashed; }
+.badge-test-only { --issue: var(--issue-dead); }
+.legend-badge.badge-test-only, .chip.badge-test-only { border-style: double; }
 .badge-unmatched-endpoint { --issue: var(--issue-dead); }
 .legend-badge.badge-unmatched-endpoint, .chip.badge-unmatched-endpoint { border-style: dotted; }
 .badge-hidden-coupling { --issue: var(--issue-cycle); }

@@ -141,6 +141,14 @@ describe('parseConfig: paths and excludes', () => {
     assert.deepEqual(parseConfig({ exclude: ['tests/**'] }).exclude, [...DEFAULT_EXCLUDE, 'tests/**']);
   });
 
+  it('reads test globs, and has none by default', () => {
+    assert.deepEqual([parseConfig({}).tests, parseConfig({ tests: ['tests/**'] }).tests], [[], ['tests/**']]);
+  });
+
+  it('rejects test globs that are not a list of non-empty strings', () => {
+    assert.deepEqual([issuesOf({ tests: 'tests/**' }), issuesOf({ tests: [''] })], [['"tests" must be an array of strings'], ['"tests" must not contain empty names']]);
+  });
+
   it('reads namespace modules', () => {
     assert.deepEqual(parseConfig({ modules: { depth: 2, by: 'namespace' } }).modules, { depth: 2, groups: [], by: 'namespace' });
   });

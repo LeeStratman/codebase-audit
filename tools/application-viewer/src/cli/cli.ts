@@ -40,8 +40,8 @@ export async function main(args: readonly string[], output: CliOutput, dependenc
 }
 
 /** For other tools (e.g. a code quality audit): stable field names, versioned separately from the report's data */
-/** 2: adds `structure` when the config has an "mmi" section. 3: adds `coupling` */
-export const SUMMARY_JSON_SCHEMA_VERSION = 3;
+/** 2: adds `structure` when the config has an "mmi" section. 3: adds `coupling`. 4: adds `test-only` issues and `unmatchedNames` */
+export const SUMMARY_JSON_SCHEMA_VERSION = 4;
 
 function summaryJson(summary: RunSummary): string {
   return JSON.stringify({ schemaVersion: SUMMARY_JSON_SCHEMA_VERSION, ...summary });
@@ -52,7 +52,9 @@ function summaryText(summary: RunSummary): string {
   return [
     `Report written to ${summary.reportPath}`,
     `  ${counts.cycle} circular dependencies, ${counts['boundary-violation']} boundary violations,`,
-    `  ${counts['complexity-hotspot']} complexity hotspots, ${counts['dead-code']} dead-code findings`,
+    `  ${counts['complexity-hotspot']} complexity hotspots, ${counts['dead-code']} dead-code findings`
+      + (counts['test-only'] > 0 ? `, ${counts['test-only']} used only by tests` : ''),
+    ...summary.unmatchedNames.map(({ setting, name }) => `  "${setting}" names ${name}, which matches no code: fix the name, or its code may show as dead`),
     ...(summary.coverageUsed ? [`  ${counts['change-risk']} change-risk (CRAP) findings`] : []),
     ...(counts['unmatched-endpoint'] > 0 ? [`  ${counts['unmatched-endpoint']} unmatched REST endpoints`] : []),
     ...('notMeasured' in summary.coupling ? [] : [`  ${summary.coupling.counts.hidden} hidden couplings, ${summary.coupling.counts.confirmed} confirmed, ${summary.coupling.counts.stable} stable`]),

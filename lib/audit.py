@@ -302,10 +302,10 @@ def lizard_functions(ctx):
     for r in csv.reader(io.StringIO(out)):
         if len(r) < 11:
             continue
-        nloc, ccn, _tok, params, length, _loc, path, fn, _long, start, _end = r[:11]
+        nloc, ccn, _tok, params, length, _loc, path, fn, _long, start, end = r[:11]
         rows.append({"nloc": int(nloc), "ccn": int(ccn), "params": int(params),
                      "length": int(length), "file": ctx.rel(path), "function": fn,
-                     "line": int(start)})
+                     "line": int(start), "end": int(end)})
     return rows
 
 
@@ -968,7 +968,7 @@ VIEWER_EXTS = "{php,js,jsx,ts,tsx,mjs,cjs}"
 # upgrade can't move them silently). A target's config can't change them.
 VIEWER_THRESHOLDS = {"cyclomaticComplexity": 10, "functionLines": 60, "classLines": 500, "fanOut": 20, "crap": 30}
 # Most actionable first; complexity is lizard's job in this audit, so last.
-VIEWER_KIND_ORDER = ["cycle", "boundary-violation", "unmatched-endpoint", "dead-code", "change-risk", "complexity-hotspot"]
+VIEWER_KIND_ORDER = ["cycle", "boundary-violation", "unmatched-endpoint", "dead-code", "test-only", "change-risk", "complexity-hotspot"]
 # Class-level coupling, written out like the thresholds; the first two match the change-coupling smell.
 VIEWER_COUPLING = {"minTogether": 4, "minShare": 0.75, "stableMaxShare": 0.25, "stableMinChanges": 4}
 VIEWER_HISTORY_NAME = "application-viewer-history.json"
@@ -1165,6 +1165,10 @@ def s_architecture(ctx):
         "boundary_violations": counts.get("boundary-violation", 0),
         "rules": len(cfg.get("rules", [])),
         "dead_code": counts.get("dead-code", 0),
+        # Code only tests use (the config's `tests` setting): shown, but not dead code, so not graded.
+        "test_only": counts.get("test-only", 0),
+        # entryPoints / compositionRoots names that match no code: they protect nothing, so their code may show as dead.
+        "unmatched_names": [{"setting": u["setting"], "name": u["name"]} for u in data.get("unmatchedNames", [])],
         "unmatched_endpoints": counts.get("unmatched-endpoint", 0),
         "complexity_hotspots": counts.get("complexity-hotspot", 0),
         "warnings": data.get("diagnosticsCount", 0),

@@ -223,4 +223,39 @@ describe('dead-code detector', () => {
       assert.equal(issue?.message, 'interface Saves is implemented but never used as a type');
     });
   });
+
+  describe('code only tests use', () => {
+    function findings(elements: readonly ElementInput[], testUses: ElementInput[], relationships: RelationshipInput[] = []) {
+      const model = buildModel((builder) => {
+        addAll(builder, [PLUGIN, PLUGIN_BOOT, HELPERS, ORDER_FILE, ...elements]);
+        for (const relationship of relationships) builder.addRelationship(relationship);
+      });
+      return deadCodeDetector.detect(model, detectionSettings({ entryPoints: ['plugin.php'], testUses: new Set(testUses.map((element) => element.id)) }))
+        .map((issue) => issue.message);
+    }
+
+    it('says a method only tests call is used only by tests, not never referenced', () => {
+      const forPost = orderMethod('for_post');
+
+      assert.deepEqual(findings([ORDER, forPost], [forPost], [relationshipInput(PLUGIN_BOOT.id, ORDER.id)]), ['method Order::for_post is used only by tests']);
+    });
+
+    it('says a class is used only by tests when tests call only its methods', () => {
+      const create = orderMethod('create');
+
+      assert.deepEqual(findings([ORDER, create], [create]), ['class Order is used only by tests']);
+    });
+
+    it('still says never referenced when neither the application nor its tests use it', () => {
+      const unused = helper('unused_helper');
+
+      assert.deepEqual(findings([unused], []), ['function unused_helper is never referenced']);
+    });
+
+    it('reports nothing for code the application uses, whatever the tests do', () => {
+      const used = helper('used_helper');
+
+      assert.deepEqual(findings([used], [used], [relationshipInput(PLUGIN_BOOT.id, used.id)]), []);
+    });
+  });
 });

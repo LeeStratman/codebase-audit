@@ -3,33 +3,109 @@
 // Index and design.
 import { Fragment } from 'react';
 
-import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, num, pct, plural } from '@/components/kit';
+import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, type Urgency, num, pct, plural } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
+import { fixFirstItems } from '@/lib/grading/fix-first';
 import type { Summary } from '@/lib/store';
 
-import { type CardBody, Path, Stat, Stats } from '../parts';
+import { type CardBody, Path, Stat, Stats, isNum } from '../parts';
 import { CouplingSection } from './coupling';
 
 const Fn = ({ f }: { f: Summary }) => <Mono>{f.function}</Mono>;
 
+// ---- complexity ----------------------------------------------------------------------
+
+/** The limits, matching the record's own counts (functions_ccn_gt_10, functions_ccn_gt_20). */
+const CCN_LIMIT = 10;
+const CCN_SPLIT = 20;
+
+/** How a function's score compares with the limits: ≤10 · 11–20 · >20. */
+type Standing = 'within' | 'over' | 'well-over';
+const STANDING: Record<Standing, { label: string; tone: Tone }> = {
+  within: { label: 'Within limit', tone: 'good' },
+  over: { label: 'Over limit', tone: 'warn' },
+  'well-over': { label: 'Well over', tone: 'bad' },
+};
+
+/** A row of the record's "worst" list. `end` is missing on runs from before it was recorded. */
+interface ComplexFunction {
+  function: string; file: string; line: number; end?: number;
+  ccn: number; nloc: number; params: number;
+}
+
+function standingOf(ccn: number): Standing {
+  return ccn > CCN_SPLIT ? 'well-over' : ccn > CCN_LIMIT ? 'over' : 'within';
+}
+
+/** "145–169", or the first line alone when `end` is missing; the viewer reads either. */
+function functionRange(f: ComplexFunction): string | number {
+  return isNum(f.end) && f.end > f.line ? `${f.line}–${f.end}` : f.line;
+}
+
+/** The viewer note: why this function is listed, what drives its score, and what to do. */
+function functionNote(f: ComplexFunction): string {
+  const head = `${f.function} has a complexity of ${f.ccn}`;
+  const verdict = {
+    within: `${head}, within the limit of ${CCN_LIMIT}. It is listed because it is among the highest in this repository, not because it needs work.`,
+    over: `${head}, over the limit of ${CCN_LIMIT}: that many separate paths for a test to cover. Worth simplifying the next time you change it.`,
+    'well-over': `${head}, well over ${CCN_SPLIT}: too many paths to test with confidence. Pin its behaviour with a few tests, then split it.`,
+  }[standingOf(f.ccn)];
+  const also = [f.nloc > 50 && `${f.nloc} lines long`, f.params > 5 && `takes ${f.params} parameters`].filter(Boolean);
+  return [
+    verdict,
+    also.length ? `It is also ${also.join(' and ')}.` : '',
+    'Each if, loop, case, catch, &&, || and ?: adds a path; returning early or moving a branch into its own named function brings the score down.',
+    isNum(f.end) && f.end > f.line ? 'The highlighted lines are the whole function.' : 'The highlighted line is where the function starts.',
+  ].filter(Boolean).join(' ');
+}
+
 export const ComplexityCard: CardBody = ({ r }) => (
   <>
+    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+      Complexity (cyclomatic, CCN) counts the paths through a function: each if, loop, case, && or || adds one.
+      Up to {CCN_LIMIT} is easy to read and test; over {CCN_LIMIT} is worth simplifying; over {CCN_SPLIT} should be split.
+    </p>
     <Stats>
-      <Stat label="Functions">{num(r.functions)}</Stat><Stat label="Mean CCN">{num(r.ccn_mean, 2)}</Stat><Stat label="Median">{num(r.ccn_median)}</Stat>
-      <Stat label="90th percentile">{num(r.ccn_p90)}</Stat><Stat label="Max">{num(r.ccn_max)}</Stat>
-      <Stat label="CCN > 10">{num(r.functions_ccn_gt_10)} ({pct(r.pct_ccn_gt_10)})</Stat>
-      <Stat label="CCN > 20">{num(r.functions_ccn_gt_20)}</Stat><Stat label="Over 50 lines">{num(r.functions_nloc_gt_50)}</Stat>
-      <Stat label="Over 5 params">{num(r.functions_params_gt_5)}</Stat>
+      <Stat label={`Over ${CCN_LIMIT}`}>{num(r.functions_ccn_gt_10)} <Muted>({pct(r.pct_ccn_gt_10)})</Muted></Stat>
+      <Stat label={`Over ${CCN_SPLIT}`}>{num(r.functions_ccn_gt_20)}</Stat>
+      <Stat label="Highest">{num(r.ccn_max)}</Stat>
+      <Stat label="Typical (median)">{num(r.ccn_median)}</Stat>
+      <Stat label="Functions checked">{num(r.functions)}</Stat>
     </Stats>
-    <H3>Most complex functions</H3>
+    <H3>Highest-scoring functions</H3>
+    <p className="mb-2 text-fine text-muted-foreground">Open a file to see the whole function and why it is listed.</p>
     <SimpleTable
-      headers={['Function', 'File', 'CCN', 'Lines', 'Params']}
-      rows={(r.worst || []).map((f: Summary) => [<Fn f={f} />, <Path file={f.file} line={f.line} />, num(f.ccn), num(f.nloc), num(f.params)])}
-      text={[1]}
+      headers={['Function', 'Complexity', 'Lines', 'Params']}
+      rows={((r.worst || []) as ComplexFunction[]).map((f) => {
+        const st = STANDING[standingOf(f.ccn)];
+        return [
+          <div className="min-w-0"><Mono className="font-semibold">{f.function}</Mono><div className="text-fine"><Path file={f.file} line={functionRange(f)} note={functionNote(f)} /></div></div>,
+          <span className="inline-flex items-center gap-2">{num(f.ccn)}<ToneBadge tone={st.tone}>{st.label}</ToneBadge></span>,
+          num(f.nloc),
+          num(f.params),
+        ];
+      })}
+      wrap={[0]}
     />
   </>
 );
+
+/** The answer. Its urgency is Fix-first's own complexity item, so the card and the action list agree. */
+ComplexityCard.result = ({ r, s }) => {
+  if (!isNum(r.functions) || !isNum(r.functions_ccn_gt_10) || !isNum(r.functions_ccn_gt_20)) return null;
+  const over = r.functions_ccn_gt_10, split = r.functions_ccn_gt_20;
+  // Not allClear: the list stays, so the highest-scoring functions can still be opened and explained.
+  if (over === 0) return { sentence: `All ${num(r.functions)} functions are within the complexity limit of ${CCN_LIMIT}`, urgency: 'none', allClear: false };
+  const fix = fixFirstItems(s).find((f) => f.rule === 'complexHotspots');
+  const urgency: Urgency = !fix ? 'none' : fix.prio === 1 ? 'now' : fix.prio === 2 ? 'next' : 'later';
+  return {
+    sentence: `${num(over)} of ${num(r.functions)} functions ${over === 1 ? 'is' : 'are'} over the complexity limit of ${CCN_LIMIT}, ${split ? `${num(split)} over ${CCN_SPLIT}` : `none over ${CCN_SPLIT}`}`,
+    urgency,
+    allClear: false,
+    explanations: fix ? [] : [`None is over ${CCN_SPLIT}, or over 15 in a file that changes often, so nothing here makes the action list.`],
+  };
+};
 
 export const DuplicationCard: CardBody = ({ r }) => (
   <>
@@ -263,7 +339,7 @@ export const PhpmetricsCard: CardBody = ({ r }) => (
 // The map is served by lib/dashboard.py from the run's raw/ folder (local only).
 const mapUrl = (s: Summary) => `/map/${encodeURIComponent(s.target)}/${encodeURIComponent(s.run)}`;
 const ARCH_KINDS: Record<string, string> = {
-  cycle: 'Cycle', 'boundary-violation': 'Layer rule broken', 'unmatched-endpoint': 'REST endpoint', 'dead-code': 'Dead code', 'change-risk': 'Change risk', 'complexity-hotspot': 'Complexity',
+  cycle: 'Cycle', 'boundary-violation': 'Layer rule broken', 'unmatched-endpoint': 'REST endpoint', 'dead-code': 'Dead code', 'test-only': 'Used only by tests', 'change-risk': 'Change risk', 'complexity-hotspot': 'Complexity',
 };
 
 export const ArchitectureCard: CardBody = ({ r, s }) => (
@@ -273,6 +349,7 @@ export const ArchitectureCard: CardBody = ({ r, s }) => (
       <MetricTile label="Layer rules broken" value={r.rules ? num(r.boundary_violations) : '—'} band={r.boundary_violations ? 'bad' : 'na'}
         meaning={r.rules ? `of ${num(r.rules)} rules` : 'no rules configured'} />
       <MetricTile label="Dead code" value={num(r.dead_code)} meaning="never referenced" />
+      {r.test_only ? <MetricTile label="Used only by tests" value={num(r.test_only)} meaning="nothing else calls it; not counted as dead" /> : null}
       <MetricTile label="REST endpoints" value={num(r.unmatched_endpoints)} meaning="route without a caller, or call without a route" />
       {r.warnings ? <MetricTile label="Warnings" value={num(r.warnings)} band="warn" meaning="see the map's Warnings tab" /> : null}
     </Tiles>
@@ -282,6 +359,7 @@ export const ArchitectureCard: CardBody = ({ r, s }) => (
       </p>
     )}
     <H3>Findings</H3>
+    <UnmatchedNames names={r.unmatched_names || []} />
     <SimpleTable
       headers={['Kind', 'Finding']}
       rows={(r.top_issues || []).map((i: Summary) => [ARCH_KINDS[i.kind] || i.kind, i.message])}
@@ -291,6 +369,14 @@ export const ArchitectureCard: CardBody = ({ r, s }) => (
     <Note>Config: {r.config_source}</Note>
   </>
 );
+
+/** Config names that match no code sit above the findings: they protect nothing, so their code shows as dead. */
+const UnmatchedNames = ({ names }: { names: { setting: string; name: string }[] }) => (names.length === 0 ? null : (
+  <Note>
+    {names.length === 1 ? 'A name' : `${names.length} names`} in the architecture config {names.length === 1 ? 'matches' : 'match'} no code, so {names.length === 1 ? 'it protects' : 'they protect'} nothing from the dead-code check:{' '}
+    {names.map((u, n) => <span key={u.name}>{n > 0 && ', '}<Mono>{u.name}</Mono> in “{u.setting}”</span>)}. Fix or remove {names.length === 1 ? 'it' : 'them'}.
+  </Note>
+));
 
 // ---- Modularity Maturity Index: total, categories, then each criterion ------------
 

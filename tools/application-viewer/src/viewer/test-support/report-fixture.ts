@@ -8,7 +8,7 @@ import type { ReportIndex } from '../report-index.ts';
 
 export function reportDataFrom(model: CodeModel): ReportData {
   return {
-    run: { toolVersion: '0.0.0-test', configFingerprint: 'test', schemaVersion: 2 },
+    run: { toolVersion: '0.0.0-test', configFingerprint: 'test', schemaVersion: 3 },
     elements: [...model.elements],
     relationships: [...model.relationships],
     moduleRollups: [...model.moduleRollups],
@@ -17,6 +17,7 @@ export function reportDataFrom(model: CodeModel): ReportData {
     contextRollups: [...model.contextRollups],
     issues: detectIssues(model, detectionSettings({ entryPoints: ['plugin.php'] })),
     diagnostics: [],
+    unmatchedNames: [],
   };
 }
 

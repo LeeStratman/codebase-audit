@@ -53,10 +53,16 @@ describe('unmatchedNames', () => {
   it('names each composition root and method entry point that finds no code', () => {
     const messages = unmatchedNames(MODEL, { compositionRoots: ['Plugin', 'Bootstrap'], entryPoints: ['uninstall.php', 'Plugin::uninstal'] });
 
-    assert.deepEqual(messages, [
+    assert.deepEqual(messages.map((unmatched) => unmatched.message), [
       '"compositionRoots" names Bootstrap, but no class, function or method has that name',
       '"entryPoints" names Plugin::uninstal, but no class, function or method has that name',
     ]);
+  });
+
+  it('says which setting each name is in', () => {
+    const unmatched = unmatchedNames(MODEL, { compositionRoots: [], entryPoints: ['Weekly_Digest::run'] });
+
+    assert.deepEqual(unmatched.map(({ setting, name }) => ({ setting, name })), [{ setting: 'entryPoints', name: 'Weekly_Digest::run' }]);
   });
 });
 

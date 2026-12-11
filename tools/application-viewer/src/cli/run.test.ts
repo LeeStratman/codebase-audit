@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { before, describe, it } from 'node:test';
@@ -233,6 +233,29 @@ describe('run determinism and errors', () => {
       data.issues.some((issue) => issue.kind === 'dead-code' && issue.elementId === symbolElementId('php', 'inc/pricing/class-price.php', 'Shop\\Pricing\\Price::attach')),
       data.diagnostics.map((d) => d.message),
     ], [false, ['"entryPoints" names Price::atach, but no class, function or method has that name']]);
+  });
+
+  it('reads test files only for what they call: test-only code is labelled, and the tests leave no trace in the map', async () => {
+    const repoRoot = await copyOfFixture();
+    const config = JSON.parse(await readFile(path.join(repoRoot, CONFIG_FILE_NAME), 'utf8')) as Record<string, unknown>;
+    await writeFile(path.join(repoRoot, CONFIG_FILE_NAME), JSON.stringify({ ...config, tests: ['tests/**'], entryPoints: [...config.entryPoints as string[], 'Weekly_Digest::run'] }));
+    await mkdir(path.join(repoRoot, 'tests'));
+    await writeFile(path.join(repoRoot, 'tests', 'HelperTest.php'), [
+      '<?php', 'use PHPUnit\\Framework\\TestCase;', 'class HelperTest extends TestCase {',
+      '\tpublic function test_helper(): void {', "\t\tadd_action( 'init', array( $this, 'test_helper' ) );", '\t\t\\Shop\\unused_helper();', '\t}', '}',
+    ].join('\n'));
+    const without = await reportDataAt((await run(await copyOfFixture(), TEST_DEPENDENCIES)).reportPath);
+
+    const summary = await run(repoRoot, TEST_DEPENDENCIES);
+    const data = await reportDataAt(summary.reportPath);
+
+    assert.deepEqual(data.issues.filter((issue) => issue.kind === 'test-only' || issue.kind === 'dead-code').map((issue) => issue.message), [
+      'method Shop\\Pricing\\Price::attach is never referenced',
+      'function loadCart is never referenced',
+      'function Shop\\unused_helper is used only by tests',
+    ]);
+    assert.deepEqual([data.elements, data.relationships, data.containerRollups], [without.elements, without.relationships, without.containerRollups]);
+    assert.deepEqual(summary.unmatchedNames.map(({ setting, name }) => `${setting}: ${name}`), ['entryPoints: Weekly_Digest::run']);
   });
 
   it('closes no cycle through composition roots, their file\'s imports included, while still drawing their arrows', async () => {

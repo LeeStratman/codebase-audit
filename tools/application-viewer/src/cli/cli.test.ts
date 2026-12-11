@@ -81,7 +81,7 @@ describe('command line', () => {
     assert.equal(result.code, EXIT_SUCCESS);
     assert.deepEqual(
       { schemaVersion: summary.schemaVersion, toolVersion: summary.toolVersion, reportPath: summary.reportPath, issues: summary.issues.length },
-      { schemaVersion: 3, toolVersion: '9.9.9-test', reportPath: path.join(root, 'reports', 'map.html'), issues: Object.values(summary.issueCounts).reduce((a, b) => a + b, 0) },
+      { schemaVersion: 4, toolVersion: '9.9.9-test', reportPath: path.join(root, 'reports', 'map.html'), issues: Object.values(summary.issueCounts).reduce((a, b) => a + b, 0) },
     );
     assert.match(text.stdout, new RegExp(`${summary.issueCounts.cycle} circular dependencies, ${summary.issueCounts['boundary-violation']} boundary violations`));
     assert.match(String(summary.configFingerprint), /^[0-9a-f]{64}$/);
