@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config" / "modules.json"
 # Enough to act on in the report; the whole list stays in raw/architecture.json.
 WORST_BREAKS = 12
+# How many references to one reached unit to show before moving on to the next, so the list
+# names several units rather than repeating the most-reached one twelve times.
+BREAKS_PER_UNIT = 3
 TOP_MODULES = 15
 
 
@@ -198,6 +201,36 @@ def disagreement_lines(comparison: dict, by_id: dict[str, str]) -> list[dict]:
     return out
 
 
+def reached(target_id: str) -> dict:
+    """The unit a break reaches, from its code-map id ("php:<file>#<Namespace>\\<Class>::<member>"):
+    its short name, the member used if any, and the file it lives in."""
+    path, _, symbol = (target_id.split(":", 1)[-1]).partition("#")
+    unit, _, member = symbol.partition("::")
+    return {"unit": unit.rsplit("\\", 1)[-1] or path.rsplit("/", 1)[-1], "member": member or None, "unit_file": path}
+
+
+def worst_breaks(breaks: list[dict], by_id: dict[str, str]) -> list[dict]:
+    """The references that reach past a surface, most-reached units first, a few per unit.
+    Each names the unit it reaches and how often that unit is reached in all."""
+    rows = []
+    for b in breaks:
+        loc = b["location"]
+        rows.append({"from": by_id.get(b["fromModuleId"], "(outside any module)"),
+                     "to": by_id.get(b["toModuleId"], b["toModuleId"]), "kind": b["kind"],
+                     "file": loc["path"], "line": loc["startLine"], "end": loc.get("endLine", loc["startLine"]),
+                     **reached(b.get("targetId", ""))})
+    counts: dict[tuple, int] = {}
+    for r in rows:
+        counts[(r["unit_file"], r["unit"])] = counts.get((r["unit_file"], r["unit"]), 0) + 1
+    picked, shown = [], {}
+    for r in sorted(rows, key=lambda r: (-counts[(r["unit_file"], r["unit"])], r["unit"], r["file"], r["line"])):
+        key = (r["unit_file"], r["unit"])
+        if shown.get(key, 0) < BREAKS_PER_UNIT and len(picked) < WORST_BREAKS:
+            shown[key] = shown.get(key, 0) + 1
+            picked.append({**r, "unit_reached": counts[key]})
+    return picked
+
+
 def run_modules(ctx) -> dict:
     """Grade the modules the architecture step detected."""
     arch = ctx.results.get("architecture") or {}
@@ -222,9 +255,7 @@ def run_modules(ctx) -> dict:
         "modules": len(modules),
         "totals": section["totals"],
         "weakest": worst_modules(modules),
-        "worst_breaks": [{"from": by_id.get(b["fromModuleId"], "(outside any module)"), "to": by_id.get(b["toModuleId"], b["toModuleId"]),
-                          "kind": b["kind"], "file": b["location"]["path"], "line": b["location"]["startLine"]}
-                         for b in section["breaks"][:WORST_BREAKS]],
+        "worst_breaks": worst_breaks(section["breaks"], by_id),
         "disagreements": disagreement_lines(section.get("comparison", {}), by_id),
         "incomplete": incomplete,
         "limits": cfg["limits"],

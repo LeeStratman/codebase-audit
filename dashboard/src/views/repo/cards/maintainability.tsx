@@ -784,8 +784,15 @@ const moduleEvidence = (e: Summary | undefined): string => {
 export const ModulesCard: CardBody = ({ r }) => {
   const rules = (r.rules || {}) as Record<string, number | null>;
   const weakest = (r.weakest || []) as Summary[];
+  const reached = reachedUnits((r.worst_breaks || []) as Break[]);
   return (
     <>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        A module is a part of the code that names itself as one: a composer autoload prefix, a package or a declared folder. Each is
+        checked on three rules, from 0 to 10: it shows the rest of the code a small <i>public interface</i>, other code goes through
+        that interface rather than <i>reaching into its implementation</i>, and it <i>stays out of other modules</i>&rsquo; insides.
+        The repository&rsquo;s figure weights each module by its lines. Reported, not graded.
+      </p>
       <Tiles>
         <MetricTile label="Encapsulation" value={<Out10 v={r.grade} />} band={mmiBand(r.grade)}
           meaning={r.grade == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
@@ -793,55 +800,115 @@ export const ModulesCard: CardBody = ({ r }) => {
           <MetricTile key={id} label={label} value={<Out10 v={rules[id]} />} band={mmiBand(rules[id])} />
         ))}
       </Tiles>
-      <Stats>
-        <Stat label="Modules">{num(r.modules)}</Stat>
-        <Stat label="Code units">{num(r.totals?.units)}</Stat>
-        <Stat label="Lines in a module">{num((r.totals?.lines ?? 0) - (r.totals?.unassignedLines ?? 0))}</Stat>
-        <Stat label="Lines in none">{num(r.totals?.unassignedLines)}</Stat>
-      </Stats>
-      <H3>Weakest boundaries</H3>
+      <H3>{weakest.length < (r.modules ?? 0) ? `Weakest ${weakest.length} of ${num(r.modules)} modules` : weakest.length === 1 ? 'The module' : 'Modules'}</H3>
       <SimpleTable
-        headers={['Module', 'Boundary from', 'Units', 'Lines', 'Grade', ...MODULE_RULES.map(([, label]) => label)]}
-        rows={weakest.map((m) => {
-          const by = Object.fromEntries((m.rules as Summary[]).map((x: Summary) => [x.id, x]));
-          return [
-            <Mono>{m.name}</Mono>, moduleEvidence(m.evidence as Summary), num(m.units), num(m.lines),
-            m.grade == null ? '—' : <ToneBadge tone={mmiBand(m.grade) as Tone}>{num(m.grade, 1)}</ToneBadge>,
-            ...MODULE_RULES.map(([id]) => (by[id]?.score == null ? <Muted>not measured</Muted> : num(by[id].score))),
-          ];
-        })}
-        text={[1]} wrap={[1]}
+        headers={['Module', 'Grade']}
+        rows={weakest.map((m) => [
+          <div className="space-y-1.5">
+            <div><Mono className="font-semibold">{m.name}</Mono> <span className="text-fine text-muted-foreground">· {moduleEvidence(m.evidence as Summary)} · {num(m.units)} {plural(m.units, 'unit')} · {num(m.lines)} lines</span></div>
+            {(m.rules as Summary[]).map((x) => (
+              <div key={x.id} className="text-fine">
+                <span className="font-medium">{x.title}</span>{' '}
+                {x.score == null ? <Muted>not measured</Muted> : <ToneBadge tone={mmiBand(x.score) as Tone}>{num(x.score)}</ToneBadge>}
+                <div className="text-muted-foreground">{upperFirst(x.reason)}.</div>
+              </div>
+            ))}
+          </div>,
+          m.grade == null ? '—' : <ToneBadge tone={mmiBand(m.grade) as Tone}>{num(m.grade, 1)}</ToneBadge>,
+        ])}
+        wrap={[0]}
       />
-      <H3>Why</H3>
-      <SimpleTable
-        headers={['Module', 'Rule', 'Value', 'Score', 'Why']}
-        rows={weakest.flatMap((m) => (m.rules as Summary[]).filter((x: Summary) => x.score != null && x.score <= 5).map((x: Summary) => [
-          <Mono>{m.name}</Mono>, x.title, x.value == null ? '—' : `${num(x.value, 2)}${String(x.unit).includes('%') ? '%' : ''}`,
-          <ToneBadge tone={mmiBand(x.score) as Tone}>{num(x.score)}</ToneBadge>, x.reason,
-        ]))}
-        text={[1, 4]} wrap={[1, 4]}
-      />
-      {(r.worst_breaks || []).length > 0 && (
+      {reached.length > 0 && (
         <>
-          <H3>References that reached past a surface</H3>
+          <H3>References that reach past a surface</H3>
+          <p className="mb-2 text-fine text-muted-foreground">The units reached most often from outside their module, with a few of the references to each. Open one to see the line and what to do about it.</p>
           <SimpleTable
-            headers={['From', 'Into', 'How', 'Where']}
-            rows={(r.worst_breaks as Summary[]).map((b: Summary) => [
-              <Mono>{b.from}</Mono>, <Mono>{b.to}</Mono>, b.kind, <Path file={b.file as string} line={b.line as number} />,
+            headers={['Reached', 'From']}
+            rows={reached.map((u) => [
+              <div className="min-w-0">
+                {u.unit ? <Mono className="font-semibold [overflow-wrap:anywhere]">{u.unit}</Mono> : <Mono>{u.to}</Mono>}
+                <div className="text-fine text-muted-foreground">
+                  {u.unit ? <>inside {u.to}{isNum(u.count) && <> · reached {num(u.count)} {plural(u.count, 'time')} in all</>}</> : 'past its surface'}
+                </div>
+              </div>,
+              <div className="space-y-0.5 text-fine [overflow-wrap:anywhere]">
+                {u.refs.map((b, i) => (
+                  <div key={i}><Path file={b.file} line={rangeOf(b)} note={breakNote(b)} /> <Muted>{breakVerb(b)}</Muted></div>
+                ))}
+              </div>,
             ])}
-            text={[1, 2]} wrap={[1, 2]}
+            text={[1]} wrap={[0, 1]}
           />
         </>
       )}
       {(r.disagreements || []).length > 0 && (
         <>
           <H3>Where the code disagrees with the boundary</H3>
-          <SimpleTable headers={['Finding']} rows={(r.disagreements as Summary[]).map((d: Summary) => [d.note])} text={[0]} wrap={[0]} />
+          <ul className="mb-3 list-disc space-y-1 pl-5 text-body">{(r.disagreements as Summary[]).map((d, i) => <li key={i}>{upperFirst(d.note)}.</li>)}</ul>
         </>
       )}
+      <Stats className="mt-4">
+        <Stat label="Modules">{num(r.modules)}</Stat>
+        <Stat label="Code units">{num(r.totals?.units)}</Stat>
+        <Stat label="Lines in a module">{num((r.totals?.lines ?? 0) - (r.totals?.unassignedLines ?? 0))}</Stat>
+        <Stat label="Lines in none">{num(r.totals?.unassignedLines)}</Stat>
+      </Stats>
     </>
   );
 };
+
+/** The answer: the grade and its weakest rule. Reported, not graded, with no Fix-first rule, so nothing to do. */
+ModulesCard.result = ({ r }) => {
+  if (!isNum(r.modules)) return null;
+  const rules = (r.rules || {}) as Record<string, number | null>;
+  const weakest = MODULE_RULES.filter(([id]) => isNum(rules[id]) && rules[id]! < 10).sort(([a], [b]) => rules[a]! - rules[b]!)[0];
+  const head = isNum(r.grade)
+    ? `Encapsulation ${num(r.grade, 1)} / 10 across ${num(r.modules)} ${plural(r.modules, 'module')}`
+    : `Encapsulation incomplete (${(r.incomplete || []).join(', ')} not measured)`;
+  // With one module its reason is the repository's; with more, the rule's name is enough.
+  const only = r.modules === 1 ? ((r.weakest?.[0]?.rules || []) as Summary[]).find((x) => x.id === weakest?.[0]) : null;
+  return {
+    sentence: weakest ? `${head}; weakest: ${lowerFirst(weakest[1])}${only ? ` (${only.reason})` : ''}` : head,
+    urgency: 'none',
+    allClear: false,
+  };
+};
+
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+type Break = { from: string; to: string; kind: string; file: string; line: number; end?: number; unit?: string; member?: string | null; unit_reached?: number };
+type ReachedUnit = { unit?: string; to: string; count?: number; refs: Break[] };
+
+/** Breaks grouped by the unit they reach, in the order the audit listed them (most reached first). Older runs name no unit: one group per module. */
+function reachedUnits(breaks: Break[]): ReachedUnit[] {
+  const by = new Map<string, ReachedUnit>();
+  for (const b of breaks) {
+    const key = `${b.to}\u0000${b.unit ?? ''}`;
+    if (!by.has(key)) by.set(key, { unit: b.unit, to: b.to, count: b.unit_reached, refs: [] });
+    by.get(key)!.refs.push(b);
+  }
+  return [...by.values()];
+}
+
+const BREAK_VERB: Record<string, string> = { imports: 'imports', calls: 'calls', references: 'refers to', extends: 'extends', implements: 'implements' };
+
+/** "calls health", for beside the link. */
+const breakVerb = (b: Break) => `${BREAK_VERB[b.kind] ?? b.kind}${b.member ? ` ${b.member}` : b.unit ? ` ${b.unit}` : ''}`;
+
+function breakNote(b: Break): string {
+  const target = b.unit ? `${b.unit}${b.member ? `::${b.member}` : ''}` : null;
+  const who = b.from === '(outside any module)' ? 'This code, which belongs to no module,' : `This code in ${b.from}`;
+  return note([
+    target
+      ? `${who} ${BREAK_VERB[b.kind] ?? b.kind} ${target}, which is inside ${b.to} but not part of its public interface.`
+      : `${who} reaches inside ${b.to}, past its public interface.`,
+    b.unit && isNum(b.unit_reached) && b.unit_reached > 1 ? `${b.unit} is reached this way ${num(b.unit_reached)} times in all.` : '',
+    'Reaching past a module’s interface ties this code to the module’s insides, so neither can change without the other.',
+    b.unit
+      ? `Go through ${b.to}’s interface, or, if code outside needs ${b.unit}, make it part of that interface.`
+      : `Go through ${b.to}’s interface, or make what this uses part of it.`,
+  ].filter(Boolean));
+}
 
 /** A reviewer's example, "path:line" or a bare path, as a file and line. */
 function refAt(ref: string): { file: string; line?: number } {
