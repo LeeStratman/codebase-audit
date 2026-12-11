@@ -505,23 +505,87 @@ CommentsCard.result = ({ r }) => {
 
 // ---- phpmetrics and the architecture map -------------------------------------------
 
+/** phpmetrics' bands for the maintainability index. */
+const MI_BAND = (mi: number): { label: string; tone: Tone } => (mi < 65 ? { label: 'Hard to maintain', tone: 'bad' }
+  : mi < 85 ? { label: 'Moderate', tone: 'warn' } : { label: 'Good', tone: 'good' });
+
+const shortClass = (name: string) => String(name).split('\\').pop()!;
+
+/** The figures behind one class's score, in words. */
+function classFigures(c: Summary) {
+  return [
+    isNum(c.loc) && `${num(c.loc)} lines`,
+    isNum(c.wmc) && `complexity ${num(c.wmc)}`,
+    isNum(c.lcom) && `${num(c.lcom)} method ${plural(c.lcom, 'group')}`,
+    isNum(c.efferent) && `depends on ${num(c.efferent)} ${plural(c.efferent, 'class', 'classes')}`,
+  ].filter(Boolean).join(' · ');
+}
+
+/** The viewer note: where the class's score sits, what pulls it down, and what to do. */
+function classNote(c: Summary): string {
+  const name = shortClass(c.class);
+  const band = c.mi < 65 ? 'in the "hard to maintain" band (under 65; 85+ is good)'
+    : c.mi < 85 ? 'in the moderate band (65 to 85; 85+ is good)' : 'in the good band (85+)';
+  const groups = !isNum(c.lcom) ? ''
+    : c.lcom >= 2 ? `Its methods fall into ${num(c.lcom)} groups that share no field or call, a sign of several jobs in one class: each group can become a class of its own.`
+      : 'Its methods all share their fields, so it is one large job: split its longest methods rather than the class.';
+  return [
+    `${name} scores ${num(c.mi, 1)} on phpmetrics' maintainability index, ${band}.`,
+    `The score falls with size and complexity: it has ${num(c.loc)} lines and a complexity of ${num(c.wmc)} (the sum of its methods' paths).`,
+    groups,
+    isNum(c.efferent) && c.efferent >= 15 ? `Separately, it depends on ${num(c.efferent)} other classes, so a change in any of them can break it.`
+      : isNum(c.efferent) ? `It depends on ${num(c.efferent)} other ${plural(c.efferent, 'class', 'classes')}.` : '',
+    hasEnd(c) ? 'The highlighted lines run from its declaration to its last method.' : 'The highlighted line is its declaration.',
+  ].filter(Boolean).join(' ');
+}
+
 export const PhpmetricsCard: CardBody = ({ r }) => (
   <>
+    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+      phpmetrics&rsquo; maintainability index (MI) scores each PHP class from its size, complexity and comments: under 65 is hard to
+      maintain, 65 to 85 moderate, 85 and over good. Classes only, so procedural code isn&rsquo;t covered.
+    </p>
     <Stats>
-      <Stat label="Classes">{num(r.classes)}</Stat><Stat label="Mean MI">{num(r.mi_mean, 1)}</Stat><Stat label="Lowest MI">{num(r.mi_min, 1)}</Stat>
-      <Stat label="MI under 65">{num(r.classes_mi_lt_65)}</Stat><Stat label="MI 65–85">{num(r.classes_mi_65_85)}</Stat><Stat label="MI 85+">{num(r.classes_mi_ge_85)}</Stat>
-      <Stat label="Mean WMC">{num(r.wmc_mean, 1)}</Stat><Stat label="Max coupling">{num(r.efferent_coupling_max)}</Stat><Stat label="Mean LCOM">{num(r.lcom_mean, 2)}</Stat>
+      <Stat label="Classes">{num(r.classes)}</Stat>
+      <Stat label="Mean MI">{num(r.mi_mean, 1)}</Stat>
+      <Stat label="Hard · moderate · good">{num(r.classes_mi_lt_65)} · {num(r.classes_mi_65_85)} · {num(r.classes_mi_ge_85)}</Stat>
     </Stats>
     <H3>Hardest-to-maintain classes</H3>
+    <p className="mb-2 text-fine text-muted-foreground">Open a class to see it and what pulls its score down.</p>
     <SimpleTable
-      headers={['Class', 'File', 'MI', 'WMC', 'Lines', 'Coupling']}
-      rows={(r.lowest_mi || []).map((c: Summary) => [<span title={c.class}><Mono>{String(c.class).split('\\').pop()}</Mono></span>, c.file ? <Path file={c.file} line={c.line} /> : <Muted>—</Muted>,
-        num(c.mi, 1), num(c.wmc), num(c.loc), num(c.efferent)])}
-      text={[1]}
+      headers={['Class', 'MI']}
+      rows={(r.lowest_mi || []).map((c: Summary) => {
+        const band = MI_BAND(c.mi);
+        return [
+          <div className="min-w-0" title={c.class}>
+            {c.file ? <Located name={shortClass(c.class)} file={c.file} at={c} note={classNote(c)} /> : <Mono className="font-semibold">{shortClass(c.class)}</Mono>}
+            <div className="text-fine text-muted-foreground">{classFigures(c)}</div>
+          </div>,
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">{num(c.mi, 1)}<ToneBadge tone={band.tone}>{band.label}</ToneBadge></span>,
+        ];
+      })}
+      wrap={[0]}
     />
     {(r.lowest_mi || []).some((c: Summary) => !c.file) && <Note>A class without a file comes from a run made before files were recorded. Audit the repo again to link it.</Note>}
   </>
 );
+
+/** The answer. Its urgency is Fix-first's own "classes doing too much" item, so the card and the action list agree. */
+PhpmetricsCard.result = ({ r, s }) => {
+  if (!isNum(r.classes) || !isNum(r.classes_mi_lt_65)) return null;
+  const hard = r.classes_mi_lt_65;
+  const fix = fixFirstItems(s).find((f) => f.rule === 'bigClasses');
+  const m = reportCard(s).cats.flatMap((cat) => cat.measures).find((x) => x.label === 'Maintainability index of PHP classes');
+  const grade = m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : '';
+  const mean = isNum(r.mi_mean) ? `; mean ${num(r.mi_mean, 1)}${grade}` : '';
+  if (hard === 0 && !fix) return { sentence: `No class is hard to maintain${mean}`, urgency: 'none', allClear: true };
+  return {
+    sentence: `${num(hard)} of ${num(r.classes)} ${plural(r.classes, 'class', 'classes')} ${hard === 1 ? 'is' : 'are'} hard to maintain (MI under 65)${mean}`,
+    urgency: !fix ? 'none' : fix.prio === 1 ? 'now' : fix.prio === 2 ? 'next' : 'later',
+    allClear: false,
+    explanations: fix ? [] : ['None has a complexity of 50 or more or 500 or more lines, so none makes the action list.'],
+  };
+};
 
 // The map is served by lib/dashboard.py from the run's raw/ folder (local only).
 const mapUrl = (s: Summary) => `/map/${encodeURIComponent(s.target)}/${encodeURIComponent(s.run)}`;

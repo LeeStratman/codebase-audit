@@ -901,6 +901,14 @@ PHP_NAMESPACE_RE = re.compile(r"^\s*namespace\s+([\w\\]+)\s*[;{]", re.M)
 PHP_TYPE_RE = re.compile(r"^\s*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)", re.M)
 
 
+def class_end(functions, file, name):
+    """The last line of a class's methods (lizard's rows, "Class::method" with line and end): where the
+    class body ends, as far as code goes. None when no method of it was found in that file."""
+    short = name.rsplit("\\", 1)[-1]
+    ends = [f["end"] for f in functions if f["file"] == file and f.get("end") and f["function"].startswith(short + "::")]
+    return max(ends) if ends else None
+
+
 def php_type_files(ctx, files):
     """{fully qualified name: (file, line)} of every class, interface, trait and
     enum declared in `files`. phpmetrics names a class but not its file. A file
@@ -941,6 +949,13 @@ def s_phpmetrics(ctx):
     eff = [c.get("efferentCoupling") or 0 for c in classes]
     lowest = sorted(classes, key=lambda c: c.get("mi") or 0)[:8]
     where = php_type_files(ctx, ctx.of(ctx.prod_files, PHP_EXT))
+    functions = getattr(ctx, "functions", None) or []
+
+    def located(c):
+        file, line = where.get(c["name"]) or (None, None)
+        end = class_end(functions, file, c["name"]) if file else None
+        return {"file": file, "line": line, **({"end": end} if end and line and end > line else {})}
+
     return {
         "tool": "phpmetrics (maintainability index, coupling, cohesion; classes only)",
         "classes": len(classes),
@@ -954,8 +969,7 @@ def s_phpmetrics(ctx):
         "efferent_coupling_mean": round(statistics.mean(eff), 1),
         "efferent_coupling_max": max(eff),
         "lcom_mean": round(statistics.mean(c.get("lcom") or 0 for c in classes), 2),
-        "lowest_mi": [{"class": c["name"], "file": (where.get(c["name"]) or (None, None))[0],
-                       "line": (where.get(c["name"]) or (None, None))[1], "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
+        "lowest_mi": [{"class": c["name"], **located(c), "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
                        "loc": c.get("loc"), "efferent": c.get("efferentCoupling"),
                         # Groups of methods sharing no field or call: 1 is one job, 2+ is several.
                         "lcom": c.get("lcom")} for c in lowest],
