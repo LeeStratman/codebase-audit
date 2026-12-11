@@ -493,11 +493,11 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
   }),
   named('bigClasses', 'phpmetrics', function bigClasses(s: Summary, act: Activity): RuleItem | null {
     const pm = step(s, 'phpmetrics');
-    const big = (pm?.lowest_mi || []).filter((c: Summary) => (c.wmc || 0) >= 50 || (c.loc || 0) >= 500);
+    const big = (pm?.lowest_mi || []).filter(isBigClass);
     if (!big.length) return null;
-    // LCOM counts groups of methods that share no field or call: 1 is one job however long.
-    const known = big.every((c: Summary) => c.lcom != null);
-    const split = big.filter((c: Summary) => c.lcom == null || c.lcom >= 2);
+    // Groups of methods that share no field or call: 1 is one job however long.
+    const known = big.every((c: Summary) => classGroups(c) != null);
+    const split = big.filter((c: Summary) => classJobs(c) == null || classJobs(c)! >= 2);
     const shown = split.length ? split : big;
     const active = shown.some((c: Summary) => c.file && isActive(act, c.file));
     return calibrate(s, {
@@ -510,7 +510,7 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
           : split.length ? { state: 'confirmed' as const, note: `${split.length} split into separate groups of methods` }
             : { state: 'weakened' as const, note: 'each one’s methods share their fields, so it is one large job, not several' }),
       }],
-      where: shown.slice(0, 4).map((c: Summary) => ({ path: c.class, notFile: true, label: `${num(c.loc)} lines, complexity ${num(c.wmc)}, maintainability ${num(c.mi, 0)}${c.lcom != null ? `, ${c.lcom} method group${c.lcom === 1 ? '' : 's'}` : ''}` })),
+      where: shown.slice(0, 4).map((c: Summary) => ({ path: c.class, notFile: true, label: `${num(c.loc)} lines, complexity ${num(c.wmc)}, maintainability ${num(c.mi, 0)}${classGroups(c) != null ? `, ${classGroups(c)} method group${classGroups(c) === 1 ? '' : 's'}` : ''}` })),
       guard: { text: 'Before the next change to one of them, pin its current behaviour with a few tests.', effort: 'S' },
       restructure: { text: 'Group its methods by the data and collaborators they use. Each group becomes its own class and the original delegates to it. Move one group at a time, with a test around it first.', effort: 'L', warranted: split.length && active ? 'confirmed' : 'unchecked' },
       checks: [],
@@ -758,6 +758,30 @@ const RULES: ((s: Summary, act: Activity) => FixItem | null)[] = [
     };
   }),
 ];
+
+/** A class big enough that the audit suggests splitting it: Fix-first's "classes doing too much" and the class card share this. */
+export const isBigClass = (c: Summary) => (c.wmc || 0) >= 50 || (c.loc || 0) >= 500;
+
+/**
+ * A class's groups of methods that share no field or call, or null when unknown. The audit recounts them
+ * (lcom_source "scan"); a run made before that has only phpmetrics' count, which follows `$this->` uses but not
+ * `self::` calls. A missed link can only add groups, so its 1 is sure and its 2+ is not.
+ */
+export const classGroups = (c: Summary): number | null => {
+  if (typeof c.lcom !== 'number') return null;
+  return c.lcom_source === 'scan' || c.lcom <= 1 ? c.lcom : null;
+};
+
+/**
+ * Of a class's method groups, how many look like separate jobs: groups of two or more methods. A lone method that
+ * uses nothing else in the class is usually an interface or hook method, not a second job. Without the method
+ * lists (a run before the recount), the group count.
+ */
+export const classJobs = (c: Summary): number | null => {
+  const groups = classGroups(c);
+  if (groups == null || !Array.isArray(c.lcom_groups)) return groups;
+  return Math.max(1, (c.lcom_groups as string[][]).filter((g) => g.length >= 2).length);
+};
 
 /** The items for one run, most urgent first. */
 export function fixFirstItems(s: Summary): FixItem[] {

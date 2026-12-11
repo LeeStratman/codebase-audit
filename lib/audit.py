@@ -937,6 +937,22 @@ def php_type_files(ctx, files):
     return found
 
 
+COHESION_SCANNER = ROOT / "lib" / "cohesion_scan.php"
+
+
+def class_cohesion(ctx, files):
+    """{class: {lcom, methods, static_methods, groups, markup_lines}} from lib/cohesion_scan.php, which counts
+    method groups the way phpmetrics does but also through self::/static:: calls and callbacks. {} without php."""
+    if not files or not shutil.which("php"):
+        return {}
+    code, out, err = run(["php", "-d", "error_reporting=0", "-d", "memory_limit=1G", COHESION_SCANNER, *files],
+                         cwd=ctx.src, log=ctx.raw / "cohesion.log")
+    try:
+        return json.loads(out).get("classes") or {}
+    except json.JSONDecodeError:
+        return {}
+
+
 @step
 def s_phpmetrics(ctx):
     paths = ctx.php_paths()
@@ -955,10 +971,16 @@ def s_phpmetrics(ctx):
         classes += [v for v in data.values() if isinstance(v, dict) and v.get("_type") == "Hal\\Metric\\ClassMetric"]
     if not classes:
         return skipped("phpmetrics found no classes (procedural code); see complexity step")
+    where = php_type_files(ctx, ctx.of(ctx.prod_files, PHP_EXT))
+    # phpmetrics' LCOM sees only $this-> uses, so a static class reads as one group per method: recount.
+    cohesion = class_cohesion(ctx, sorted({str(ctx.src / where[c["name"]][0]) for c in classes if c["name"] in where}))
+
+    def lcom(c):
+        return cohesion[c["name"]]["lcom"] if c["name"] in cohesion else c.get("lcom")
+
     mi = [c["mi"] for c in classes if c.get("mi") is not None]
     eff = [c.get("efferentCoupling") or 0 for c in classes]
     lowest = sorted(classes, key=lambda c: c.get("mi") or 0)[:8]
-    where = php_type_files(ctx, ctx.of(ctx.prod_files, PHP_EXT))
     functions = getattr(ctx, "functions", None) or []
 
     def located(c):
@@ -966,8 +988,19 @@ def s_phpmetrics(ctx):
         end = class_end(functions, file, c["name"]) if file else None
         return {"file": file, "line": line, **({"end": end} if end and line and end > line else {})}
 
+    def figures(c):
+        mine = cohesion.get(c["name"]) or {}
+        return {"mi": round(c["mi"], 1), "wmc": c.get("wmc"), "loc": c.get("loc"), "lloc": c.get("lloc"),
+                "cloc": c.get("cloc"), "methods": c.get("nbMethods"), "ccn_method_max": c.get("ccnMethodMax"),
+                "efferent": c.get("efferentCoupling"),
+                # Groups of methods sharing no field or call: 1 is one job, 2+ is several.
+                "lcom": lcom(c), "lcom_source": "scan" if mine else "phpmetrics",
+                **({"lcom_phpmetrics": c.get("lcom"), "lcom_groups": mine.get("groups"),
+                    "static_methods": mine.get("static_methods"), "markup_lines": mine.get("markup_lines")} if mine else {})}
+
     return {
-        "tool": "phpmetrics (maintainability index, coupling, cohesion; classes only)",
+        "tool": "phpmetrics (maintainability index, coupling; classes only); method groups recounted by "
+                "lib/cohesion_scan.php to follow self::/static:: calls",
         "classes": len(classes),
         "mi_mean": round(statistics.mean(mi), 1) if mi else None,
         "mi_min": round(min(mi), 1) if mi else None,
@@ -978,11 +1011,9 @@ def s_phpmetrics(ctx):
         "wmc_max": max(c.get("wmc") or 0 for c in classes),
         "efferent_coupling_mean": round(statistics.mean(eff), 1),
         "efferent_coupling_max": max(eff),
-        "lcom_mean": round(statistics.mean(c.get("lcom") or 0 for c in classes), 2),
-        "lowest_mi": [{"class": c["name"], **located(c), "mi": round(c["mi"], 1), "wmc": c.get("wmc"),
-                       "loc": c.get("loc"), "efferent": c.get("efferentCoupling"),
-                        # Groups of methods sharing no field or call: 1 is one job, 2+ is several.
-                        "lcom": c.get("lcom")} for c in lowest],
+        "lcom_mean": round(statistics.mean(lcom(c) or 0 for c in classes), 2),
+        "lcom_recounted": sum(c["name"] in cohesion for c in classes),
+        "lowest_mi": [{"class": c["name"], **located(c), **figures(c)} for c in lowest],
         "note": "MI < 65 is phpmetrics' 'hard to maintain' band; 65-85 moderate; >= 85 good.",
     }
 

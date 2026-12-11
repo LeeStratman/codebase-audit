@@ -69,6 +69,22 @@
         "8833"
       ],
       "port": 8833
+    },
+    {
+      "name": "dashboard-dev-cohesion",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "dashboard",
+        "--",
+        "--port",
+        "5191",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5191
     }
   ]
 }

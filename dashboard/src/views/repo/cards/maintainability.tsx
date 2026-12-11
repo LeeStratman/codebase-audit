@@ -7,7 +7,7 @@ import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, type Urgency, 
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
 import { gpaLetter, reportCard } from '@/lib/grading';
-import { fixFirstItems } from '@/lib/grading/fix-first';
+import { classGroups, classJobs, fixFirstItems, isBigClass } from '@/lib/grading/fix-first';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats, isNum } from '../parts';
@@ -513,28 +513,73 @@ const shortClass = (name: string) => String(name).split('\\').pop()!;
 
 /** The figures behind one class's score, in words. */
 function classFigures(c: Summary) {
+  const groups = classGroups(c);
   return [
     isNum(c.loc) && `${num(c.loc)} lines`,
     isNum(c.wmc) && `complexity ${num(c.wmc)}`,
-    isNum(c.lcom) && `${num(c.lcom)} method ${plural(c.lcom, 'group')}`,
+    groups != null && `${num(groups)} method ${plural(groups, 'group')}`,
     isNum(c.efferent) && `depends on ${num(c.efferent)} ${plural(c.efferent, 'class', 'classes')}`,
   ].filter(Boolean).join(' · ');
 }
 
-/** The viewer note: where the class's score sits, what pulls it down, and what to do. */
+/** Paths per method at or under which a class's logic reads as simple, so its score comes from size. */
+const LIGHT_PATHS_PER_METHOD = 4;
+
+/** "a(), b() and c()" from method names, the first few. */
+const methodList = (names: string[], most = 4) => {
+  const shown = names.slice(0, most), rest = names.length - shown.length;
+  const list = shown.map((n) => `${n}()`);
+  if (rest > 0) return `${list.join(', ')} and ${rest} more`;
+  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '';
+};
+
+/** What pulls the score down: size alone when the methods are simple, else size and complexity. */
+function scoreCause(c: Summary): string {
+  const perMethod = isNum(c.wmc) && isNum(c.methods) && c.methods > 0 ? c.wmc / c.methods : null;
+  const markup = isNum(c.markup_lines) && isNum(c.loc) && c.loc > 0 && c.markup_lines / c.loc >= 0.2
+    ? ` ${num(c.markup_lines)} of those lines are HTML, which the index counts like code.` : '';
+  const max = isNum(c.ccn_method_max) ? `, the most complex has ${num(c.ccn_method_max)}` : '';
+  if (perMethod != null && perMethod <= LIGHT_PATHS_PER_METHOD && !(isNum(c.ccn_method_max) && c.ccn_method_max >= 10)) {
+    return `Size pulls the score down, not tangled logic: its ${num(c.loc)} lines hold ${num(c.methods)} methods averaging ${num(perMethod, 1)} paths each${max}.${markup}`;
+  }
+  return `The score falls with size and complexity: it has ${num(c.loc)} lines and a complexity of ${num(c.wmc)} (the sum of its methods' paths)`
+    + `${perMethod != null ? `, ${num(perMethod, 1)} per method${max}` : ''}.${markup}`;
+}
+
+/** How its methods hang together, and, only for a class big enough to split, what to do about it. */
+function groupsNote(c: Summary, big: boolean): string {
+  const groups = classGroups(c);
+  if (groups == null) {
+    return isNum(c.lcom) && c.lcom >= 2
+      ? `phpmetrics counts ${num(c.lcom)} groups of methods, but it misses calls through self:: and static::, so that may be too many. Audit the repo again for a count that follows them.`
+      : '';
+  }
+  const all: string[][] = Array.isArray(c.lcom_groups) ? c.lcom_groups : [];
+  const jobs = all.filter((g) => g.length >= 2), lone = all.filter((g) => g.length === 1).map((g) => g[0]);
+  const loneNote = lone.length
+    ? ` ${methodList(lone)} ${lone.length === 1 ? 'uses' : 'each use'} nothing else in the class, as an interface or hook method often does.` : '';
+  if ((classJobs(c) ?? groups) >= 2) {
+    const named = jobs.length >= 2 ? ` (${jobs.slice(0, 3).map((g) => methodList(g, 3)).join('; ')}${jobs.length > 3 ? '; …' : ''})` : '';
+    return `Its methods fall into ${num(groups)} groups that share no field or call${named}.`
+      + (big ? ' That is a sign of several jobs in one class: each group of several methods can become a class of its own.' : '')
+      + loneNote;
+  }
+  const one = lone.length ? 'Its other methods all connect' : 'Its methods all connect';
+  return `${one} through shared fields or calls, so it ${big ? 'is one large job, not several: splitting it into classes would cut through what connects them' : 'does one job'}.${loneNote}`;
+}
+
+/** The viewer note: where the class's score sits, what pulls it down, and, if it is big enough, what to do. */
 function classNote(c: Summary): string {
   const name = shortClass(c.class);
+  const big = isBigClass(c);
   const band = c.mi < 65 ? 'in the "hard to maintain" band (under 65; 85+ is good)'
     : c.mi < 85 ? 'in the moderate band (65 to 85; 85+ is good)' : 'in the good band (85+)';
-  const groups = !isNum(c.lcom) ? ''
-    : c.lcom >= 2 ? `Its methods fall into ${num(c.lcom)} groups that share no field or call, a sign of several jobs in one class: each group can become a class of its own.`
-      : 'Its methods all share their fields, so it is one large job: split its longest methods rather than the class.';
   return [
     `${name} scores ${num(c.mi, 1)} on phpmetrics' maintainability index, ${band}.`,
-    `The score falls with size and complexity: it has ${num(c.loc)} lines and a complexity of ${num(c.wmc)} (the sum of its methods' paths).`,
-    groups,
-    isNum(c.efferent) && c.efferent >= 15 ? `Separately, it depends on ${num(c.efferent)} other classes, so a change in any of them can break it.`
-      : isNum(c.efferent) ? `It depends on ${num(c.efferent)} other ${plural(c.efferent, 'class', 'classes')}.` : '',
+    scoreCause(c),
+    groupsNote(c, big),
+    !big && 'It is under the 500 lines and complexity of 50 at which the audit suggests splitting a class, so this is a class to read with care, not one to fix.',
+    isNum(c.efferent) && c.efferent >= 15 ? `Separately, it depends on ${num(c.efferent)} other classes, so a change in any of them can break it.` : '',
     hasEnd(c) ? 'The highlighted lines run from its declaration to its last method.' : 'The highlighted line is its declaration.',
   ].filter(Boolean).join(' ');
 }
