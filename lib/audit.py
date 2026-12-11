@@ -409,6 +409,12 @@ def registration_lines(lines):
     return inside
 
 
+def enclosing_function(functions, loc):
+    """The innermost function (lizard's rows, with line and end) that holds a copy's first line; None outside any."""
+    around = [f for f in functions if f["file"] == loc["file"] and f.get("end") and f["line"] <= loc["start"] <= f["end"]]
+    return min(around, key=lambda f: f["end"] - f["line"])["function"] if around else None
+
+
 def boilerplate(src, block):
     """True when the block's first copy holds too little code that does work to
     be worth extracting. An unreadable copy counts as boilerplate: a finding
@@ -473,6 +479,13 @@ def s_duplication(ctx):
     substantive.sort(key=lambda b: -(len(b) * (b[0]["end"] - b[0]["start"] + 1)))
     # The share of code lines inside a reported block, every copy counted: what a gate should use.
     (ctx.raw / "duplication-substantive.json").write_text(json.dumps(substantive))
+    # Each copy shown by the function it sits in, from the complexity step's rows when it ran first.
+    functions = getattr(ctx, "functions", None) or []
+    for b in substantive[:8]:
+        for loc in b[:4]:
+            name = enclosing_function(functions, loc)
+            if name:
+                loc["function"] = name
     copied = defaultdict(set)
     for b in substantive:
         for loc in b:

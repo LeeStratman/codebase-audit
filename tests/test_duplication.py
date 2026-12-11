@@ -109,5 +109,23 @@ class Boilerplate(unittest.TestCase):
             self.assertFalse(audit.is_setting(line), line)
 
 
+class EnclosingFunctionTest(unittest.TestCase):
+    FUNCTIONS = [
+        {"file": "a.ts", "function": "outer", "line": 1, "end": 40},
+        {"file": "a.ts", "function": "inner", "line": 10, "end": 20},
+        {"file": "b.ts", "function": "other", "line": 1, "end": 40},
+        {"file": "a.ts", "function": "old_run", "line": 1},
+    ]
+
+    def test_innermost_function_holding_the_copy_names_it(self):
+        self.assertEqual(audit.enclosing_function(self.FUNCTIONS, {"file": "a.ts", "start": 12, "end": 15}), "inner")
+
+    def test_a_copy_outside_the_inner_function_takes_the_outer(self):
+        self.assertEqual(audit.enclosing_function(self.FUNCTIONS, {"file": "a.ts", "start": 25, "end": 30}), "outer")
+
+    def test_a_copy_outside_every_function_has_no_name(self):
+        self.assertIsNone(audit.enclosing_function(self.FUNCTIONS, {"file": "a.ts", "start": 45, "end": 50}))
+
+
 if __name__ == "__main__":
     unittest.main()

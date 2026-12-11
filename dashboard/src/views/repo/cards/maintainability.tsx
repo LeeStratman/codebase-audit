@@ -20,8 +20,8 @@ const hasEnd = (at: Span) => isNum(at.line) && isNum(at.end) && at.end > at.line
 const rangeOf = (at: Span) => (hasEnd(at) ? `${at.line}–${at.end}` : at.line);
 
 /** A name over its file link; the link opens the viewer on its lines with `note` above them. */
-const Located = ({ name, file, at, note }: { name: string; file: string; at: Span; note: string }) => (
-  <div className="min-w-0"><Mono className="font-semibold">{name}</Mono><div className="text-fine"><Path file={file} line={rangeOf(at)} note={note} /></div></div>
+const Located = ({ name, file, at, note }: { name?: string; file: string; at: Span; note: string }) => (
+  <div className="min-w-0">{name && <Mono className="font-semibold">{name}</Mono>}<div className="text-fine"><Path file={file} line={rangeOf(at)} note={note} /></div></div>
 );
 
 // ---- complexity ----------------------------------------------------------------------
@@ -112,26 +112,85 @@ ComplexityCard.result = ({ r, s }) => {
   };
 };
 
+// ---- duplication -----------------------------------------------------------------------
+
+/** The Fix-first rule's bar for a block worth extracting: 3+ copies, or 40+ lines. */
+const worthExtracting = (b: Summary) => b.copies >= 3 || b.lines >= 40;
+
+/** A small share shown as such, not rounded to 0%. */
+const share = (v: number | null | undefined) => (isNum(v) && v > 0 && v < 0.1 ? 'under 0.1%' : pct(v));
+
+/** One copy as the others see it: its lines, in its function, naming the file when it is another. */
+function copyPlace(l: Summary, from: Summary) {
+  const where = l.file === from.file ? `lines ${l.start}–${l.end} of this file` : `${l.file}:${l.start}–${l.end}`;
+  return l.function ? `${where} (in ${l.function})` : where;
+}
+
+/** The viewer note for one copy of a block. */
+function copyNote(b: Summary, l: Summary): string {
+  const others = (b.locations as Summary[]).filter((o) => o !== l).map((o) => copyPlace(o, l));
+  const more = b.copies - (b.locations as Summary[]).length;
+  const places = [...others, ...(more > 0 ? [`${more} more`] : [])];
+  return [
+    `These ${b.lines} lines${l.function ? ` in ${l.function}` : ''} are copied in ${b.copies} places: here, ${listed(places)}.`,
+    'A fix made in one copy has to be found and repeated in every other, and one is usually missed.',
+    'Move the block into one shared function and call it from each place.',
+    'The highlighted lines are this copy.',
+  ].join(' ');
+}
+
 export const DuplicationCard: CardBody = ({ r }) => (
   <>
-    <Stats>
-      {r.substantive_duplicate_pct != null && <Stat label="Duplicated code that does work">{pct(r.substantive_duplicate_pct)}</Stat>}
-      <Stat label="Blocks worth acting on">{num(r.blocks_excluding_imports_and_headers)} <Muted>of {num(r.blocks)}</Muted></Stat>
-      <Stat label="Lizard rate, boilerplate included">{pct(r.duplicate_rate_pct)}</Stat>
-    </Stats>
-    <H3>Largest duplicated blocks</H3>
-    <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">
-      Imports, file headers, declarations and registrations (add_action, register_rest_route, registerBlockType and
-      their option arrays) repeat by design and are left out; a block needs 3+ lines that do work.
+    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+      Code copied from one place to another, at least 3 lines that do work. Imports, file headers, declarations and
+      registrations (add_action, register_rest_route, registerBlockType and their option arrays) repeat by design and are left out.
     </p>
+    <Stats>
+      {r.substantive_duplicate_pct != null && <Stat label="Code that is copied">{share(r.substantive_duplicate_pct)}</Stat>}
+      <Stat label="Blocks worth acting on">{num(r.blocks_excluding_imports_and_headers)} <Muted>of {num(r.blocks)} found</Muted></Stat>
+    </Stats>
+    <H3>Largest copied blocks</H3>
+    <p className="mb-2 text-fine text-muted-foreground">Open a copy to see its lines and where the other copies are.</p>
     <SimpleTable
-      headers={['Lines', 'Copies', 'Locations']}
-      rows={(r.largest || []).map((b: Summary) => [num(b.lines), num(b.copies),
-        (b.locations as Summary[]).map((l, i) => <div key={i}><Path file={l.file} /> <Muted>{l.start}–{l.end}</Muted></div>)])}
-      text={[2]} wrap={[2]}
+      headers={['Block', 'Copies']}
+      rows={(r.largest || []).map((b: Summary) => [
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{num(b.lines)} lines × {num(b.copies)} copies</span>
+            <ToneBadge tone={worthExtracting(b) ? 'warn' : 'na'} title={worthExtracting(b) ? 'On the action list: 3 or more copies, or 40 or more lines' : 'Under the action list’s bar of 3 copies or 40 lines'}>
+              {worthExtracting(b) ? 'Worth extracting' : 'Small'}
+            </ToneBadge>
+          </div>
+        </div>,
+        <div className="space-y-1.5">
+          {(b.locations as Summary[]).map((l, i) => (
+            <Located key={i} name={l.function} file={l.file} at={{ line: l.start, end: l.end }} note={copyNote(b, l)} />
+          ))}
+          {b.copies > b.locations.length && <Muted>and {num(b.copies - b.locations.length)} more</Muted>}
+        </div>,
+      ])}
+      text={[1]} wrap={[0, 1]}
     />
   </>
 );
+
+/** The answer. Its urgency is Fix-first's own duplication item, so the card and the action list agree. */
+DuplicationCard.result = ({ r, s }) => {
+  const n = r.blocks_excluding_imports_and_headers;
+  if (!isNum(n)) return null;
+  if (n === 0) return { sentence: 'No copied blocks worth acting on', urgency: 'none', allClear: true };
+  const m = reportCard(s).cats.flatMap((cat) => cat.measures).find((x) => x.label === 'Duplicated code');
+  const fix = fixFirstItems(s).find((f) => f.rule === 'duplication');
+  return {
+    sentence: `${num(n)} copied ${plural(n, 'block')} worth acting on${isNum(r.substantive_duplicate_pct) ? `, ${share(r.substantive_duplicate_pct)} of the code` : ''}${m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : ''}`,
+    urgency: !fix ? 'none' : fix.prio === 1 ? 'now' : fix.prio === 2 ? 'next' : 'later',
+    allClear: false,
+    explanations: [
+      ...(isNum(r.duplicate_rate_pct) ? [`Lizard’s own rate, boilerplate included, is ${pct(r.duplicate_rate_pct)}; it is not graded.`] : []),
+      ...(fix ? [] : ['No block has 3 or more copies or 40 or more lines, so none makes the action list.']),
+    ],
+  };
+};
 
 // ---- code smells -------------------------------------------------------------------
 
