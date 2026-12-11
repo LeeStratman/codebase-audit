@@ -590,7 +590,21 @@ PhpmetricsCard.result = ({ r, s }) => {
 // The map is served by lib/dashboard.py from the run's raw/ folder (local only).
 const mapUrl = (s: Summary) => `/map/${encodeURIComponent(s.target)}/${encodeURIComponent(s.run)}`;
 /** A finding's code, as the viewer reports it (schema 5+): `to` is set on a link, the file it reaches. */
-type ArchLocation = { file: string; line: number; end: number; label: string; to?: string };
+type ArchLocation = { file: string; line: number; end: number; label: string; to?: string; also?: number[] };
+
+/** One entry per step of a loop: links from the same file to the same place, at the first one listed, the rest in `also`. */
+function steps(locations: ArchLocation[], loop: string[] = []): ArchLocation[] {
+  const by = new Map<string, ArchLocation>();
+  for (const l of locations) { // the viewer's order follows the loop
+    const key = `${l.file}|${l.to ?? l.label}`;
+    const first = by.get(key);
+    if (!first) by.set(key, { ...l, also: [] });
+    else if (l.line !== first.line && !first.also!.includes(l.line)) first.also!.push(l.line);
+  }
+  // In the loop's own order when the steps are files on it (a file cycle); else as the viewer listed them.
+  const at = (file: string) => { const n = loop.indexOf(file); return n < 0 ? loop.length : n; };
+  return [...by.values()].sort((a, b) => at(a.file) - at(b.file));
+}
 
 const shortName = (label: string) => label.split('\\').pop()!;
 /** "Circular dependency between files: a → b → a (part of …)" → "a → b → a". */
@@ -603,7 +617,7 @@ const ruleOf = (message: string) => message.replace(/\s*\([^)]*\)\s*$/, '');
 
 const ARCH_NOTE: Record<string, (i: Summary, l: ArchLocation) => string[]> = {
   cycle: (i, l) => [
-    `Line ${l.line} makes this file depend on ${l.to ?? l.label}.`,
+    `Line ${l.line} makes this file depend on ${l.to ?? l.label}${l.also?.length ? ` (so ${l.also.length === 1 ? 'does line' : 'do lines'} ${listed(l.also.map(String))})` : ''}.`,
     `It is one link in a loop between ${i.level === 'module' ? 'modules' : 'files'}: ${loopOf(i.message)}${groupOf(i.message) ? `, part of a group of ${groupOf(i.message)} that all depend on each other` : ''}.`,
     'Code in a loop can’t be changed, tested or understood one piece at a time.',
     'Break the loop at its weakest link: move what the two share into a third file, or pass the dependency in instead of reaching for it.',
@@ -666,7 +680,7 @@ function ArchFinding({ i }: { i: Summary }) {
         {i.kind === 'cycle'
           ? <div className="text-fine text-muted-foreground">{i.level === 'module' ? 'Between modules' : 'Between files'}{groupOf(i.message) ? `, part of a group of ${groupOf(i.message)}` : ''}</div>
           : <div>{ruleOf(i.message)}</div>}
-        {locations.map((l, n) => (
+        {steps(locations, i.kind === 'cycle' ? loopOf(i.message).split(' → ') : []).map((l, n) => (
           <div key={n} className="text-fine [overflow-wrap:anywhere]">
             <Path file={l.file} line={rangeOf(l)} note={archNote(i, l)} /> <Muted>→ {l.to ?? l.label}</Muted>
           </div>
@@ -753,13 +767,6 @@ const MMI_PREFIX: Record<string, string> = { modularity: '1.', hierarchy: '2.', 
 const mmiBand = (v: number | null | undefined): Band => (v == null ? 'na' : v >= 8 ? 'good' : v >= 4 ? 'warn' : 'bad');
 const VIOLATION: Record<string, string> = { interface: 'Bypassed interfaces', layering: 'Layer order', domainLayering: 'Domain module order', patterns: 'Pattern order' };
 
-function MmiValue({ c }: { c: Summary }) {
-  if (c.value == null) return <Muted>{c.missing_structure ? 'none' : 'not measured'}</Muted>;
-  if (c.unit === '%') return <>{pct(c.value)}</>;
-  if (c.unit === 'ratio') return <>{num(c.value, 2)}</>;
-  return <>{String(c.value)}</>;
-}
-
 const Out10 = ({ v }: { v: number | null | undefined }) => (v == null ? <>—</> : <>{num(v, 1)}<span className="text-sm font-normal text-muted-foreground"> / 10</span></>);
 
 const MODULE_RULES: [string, string][] = [['interface', 'Public interface'], ['hidden', 'Implementation hidden'], ['contained', 'Stays out of others']];
@@ -836,14 +843,55 @@ export const ModulesCard: CardBody = ({ r }) => {
   );
 };
 
+/** A reviewer's example, "path:line" or a bare path, as a file and line. */
+function refAt(ref: string): { file: string; line?: number } {
+  const m = ref.match(/^(.*?):(\d+)$/);
+  return m ? { file: m[1], line: Number(m[2]) } : { file: ref };
+}
+
+/** How a criterion's measured value reads, for its row. */
+function mmiValue(c: Summary): string | null {
+  if (c.value == null) return null;
+  if (c.unit === '%') return pct(c.value);
+  if (c.unit === 'ratio') return `ratio ${num(c.value, 2)}`;
+  if (c.unit === 'verdict') return null; // the score says it
+  return String(c.value);
+}
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+const refNote = (c: Summary) => [
+  `The reviewer cited this as an example for ${c.id} "${c.title}", scored ${num(c.score)}/10 (${c.value}): ${String(c.reason).replace(/\.?$/, '.')}`,
+  'Criteria marked reviewer come from an AI review of the code and can vary between runs.',
+].join(' ');
+
+const VIOLATION_WHY: Record<string, string> = {
+  interface: 'A module’s interface is the part other code may use; reaching past it ties the caller to the module’s insides, so they can’t change apart. Go through the interface, or make this part of it.',
+  layering: 'Layers may only depend on the layers below them, so a change in one stays there. Go through the layer the description allows, or, if it is out of date, change it.',
+  domainLayering: 'Domain modules depend on each other only in the declared order. Go through the module that order allows, or change the order if it is out of date.',
+  patterns: 'Patterns depend on each other only in the declared order. Move the reference behind the pattern that order allows.',
+};
+
+const violationNote = (kind: string, v: Summary) => [
+  `One of ${num(v.count)} ${plural(v.count, 'reference')} from ${v.from === '(outside)' ? 'outside the module' : v.from} into ${v.to} that break the ${(VIOLATION[kind] || kind).toLowerCase()} rule.`,
+  VIOLATION_WHY[kind] || '',
+  'The highlighted line is this example.',
+].filter(Boolean).join(' ');
+
 export const MmiCard: CardBody = ({ r }) => {
   const d = r.description || {};
   const named = (list: string[] | undefined) => (list?.length ? list.join(', ') : <Muted>none</Muted>);
   const worst = Object.entries((r.worst_violations || {}) as Record<string, Summary[]>).flatMap(([k, list]) => list.map((v) => [
-    VIOLATION[k] || k, `${v.from} → ${v.to}`, num(v.count), <Path file={v.location.path} line={v.location.startLine} />,
+    VIOLATION[k] || k, <>{v.from} → {v.to}</>, num(v.count),
+    <Path file={v.location.path} line={rangeOf({ line: v.location.startLine, end: v.location.endLine })} note={violationNote(k, v)} />,
   ]));
   return (
     <>
+      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
+        Lilienthal&rsquo;s Modularity Maturity Index scores how well the code holds the shape it was meant to have, from 0 to 10:
+        modularity counts 45%, hierarchy 30% and patterns 25%. Reported, not graded. Criteria marked <i>reviewer</i> come from an AI
+        review and can vary between runs; open one of its examples to see the code it points to.
+      </p>
       <Tiles>
         <MetricTile label="MMI" value={<Out10 v={r.mmi} />} band={mmiBand(r.mmi)}
           meaning={r.mmi == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
@@ -855,20 +903,37 @@ export const MmiCard: CardBody = ({ r }) => {
         <Fragment key={id}>
           <H3>{label} <span className="text-fine font-normal text-muted-foreground">{w}</span></H3>
           <SimpleTable
-            headers={['', 'Criterion', 'Value', 'Score', 'From', 'Why']}
-            rows={(r.criteria || []).filter((c: Summary) => c.id.startsWith(MMI_PREFIX[id])).map((c: Summary) => [
-              <Mono>{c.id}</Mono>, c.title, <MmiValue c={c} />,
-              c.score == null ? '—' : <ToneBadge tone={mmiBand(c.score) as Tone}>{num(c.score)}</ToneBadge>,
-              c.source === 'judgment' ? 'reviewer' : 'measured',
-              <>{c.reason}{(c.refs || []).length > 0 && <><br />{(c.refs as string[]).map((x, i) => <Fragment key={i}>{i > 0 && ' '}<Path file={x} /></Fragment>)}</>}</>,
-            ])}
-            text={[1, 5]} wrap={[1, 5]}
+            headers={['Criterion', 'Score']}
+            rows={(r.criteria || []).filter((c: Summary) => c.id.startsWith(MMI_PREFIX[id])).map((c: Summary) => {
+              // The reason usually states the value ("23.1% of 21,503 lines…"); show it only when there is none.
+              const value = c.reason ? null : c.value == null ? (c.missing_structure ? 'none declared' : 'not measured') : mmiValue(c);
+              return [
+                <div className="space-y-0.5">
+                  <div><Mono className="text-muted-foreground">{c.id}</Mono> <span className="font-semibold">{c.title}</span>{value && <Muted> · {value}</Muted>}</div>
+                  <div className="text-fine text-muted-foreground">{c.reason}</div>
+                  {(c.refs || []).length > 0 && (
+                    <div className="space-y-0.5 text-fine [overflow-wrap:anywhere]">
+                      {(c.refs as string[]).map((x, i) => {
+                        const at = refAt(x);
+                        return <div key={i}><Path file={at.file} line={at.line} note={refNote(c)} /></div>;
+                      })}
+                    </div>
+                  )}
+                </div>,
+                <span className="inline-flex flex-col items-end gap-1 whitespace-nowrap">
+                  {c.score == null ? '—' : <ToneBadge tone={mmiBand(c.score) as Tone}>{num(c.score)}</ToneBadge>}
+                  {c.source === 'judgment' && <span className="text-fine text-muted-foreground">reviewer</span>}
+                </span>,
+              ];
+            })}
+            wrap={[0]}
           />
         </Fragment>
       ))}
       {worst.length > 0 && (
         <>
           <H3>Heaviest violations</H3>
+          <p className="mb-2 text-fine text-muted-foreground">Open an example to see one of the references and why it breaks the rule.</p>
           <SimpleTable headers={['Boundary', 'From → to', 'References', 'Example']} rows={worst} text={[1, 3]} wrap={[1, 3]} />
         </>
       )}
@@ -879,6 +944,21 @@ export const MmiCard: CardBody = ({ r }) => {
       </Note>
     </>
   );
+};
+
+/** The answer: the index and where it loses most. Reported, not graded, with no Fix-first rule, so nothing to do. */
+MmiCard.result = ({ r }) => {
+  if (!Array.isArray(r.criteria)) return null;
+  // Measured criteria first: a structure nobody declared scores 0 too, but there is nothing in the code to look at.
+  const weakest = (r.criteria as Summary[]).filter((c) => isNum(c.score) && c.score < 10)
+    .sort((a, b) => a.score - b.score || Number(a.value == null) - Number(b.value == null))
+    .filter((c) => c.value != null).slice(0, 3);
+  const head = isNum(r.mmi) ? `MMI ${num(r.mmi, 1)} / 10` : `MMI incomplete (${(r.incomplete || []).join(', ')} not measured)`;
+  return {
+    sentence: weakest.length ? `${head}; weakest: ${weakest.map((c) => lowerFirst(c.title)).join('; ')}` : head,
+    urgency: 'none',
+    allClear: false,
+  };
 };
 
 // ---- where things live in the PHP code (design step) ------------------------------
