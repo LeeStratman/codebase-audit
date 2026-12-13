@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { StepCard, useRepo } from './parts';
 import { type RepoRoute, categoryRoute } from './repo-page';
 import { ActionItemsSection } from './summary-actions';
-import { NarrativeCard } from './summary-report';
+import { ArchitectureReviewCard, NarrativeCard } from './summary-report';
 
 const monthYear = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 
@@ -126,6 +126,7 @@ export function SummaryTab({ route, data }: { route: RepoRoute; data: Dataset })
       <Grid>
         <ActionItemsSection list={actions} open={route.section?.startsWith('action-') ? route.section.slice('action-'.length) : undefined} />
         {s.results?.narrative && <StepCard name="narrative" title="Plain-language review" body={NarrativeCard} wide />}
+        {s.results?.architecture_review && <StepCard name="architecture_review" title="Architecture review" body={ArchitectureReviewCard} wide />}
       </Grid>
       <GradeDetailDialog shown={shown} onClose={closeDetail} />
     </>

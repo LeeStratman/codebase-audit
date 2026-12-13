@@ -85,6 +85,87 @@ def _narrative(nv):
     return "\n".join(md)
 
 
+VERDICT_WORDS = {"drift": "has drifted from a sound design (restore it)",
+                 "mismatch": "uses the wrong pattern for what it does (replace it)",
+                 "unclear": "has no clear pattern yet"}
+
+
+def _architecture_review(ar):
+    """The architecture review: one part per app (or the whole repository), then how it was made."""
+    md = ["\n## Architecture review\n"]
+    if ar is None:
+        return ""  # older reports, and history snapshots, never ran it
+    if _status(ar):
+        return "\n".join([*md, _status(ar)])
+    many = len(ar["scopes"]) > 1
+    for scope in ar["scopes"]:
+        md += _scope_review(scope, many)
+    md.append(_review_footer(ar))
+    return "\n".join(md)
+
+
+def _scope_review(scope, many):
+    md = [f"\n### {scope['scope']}\n"] if many else []
+    if scope["status"] != "ok":
+        return [*md, f"_error: {scope.get('reason', '')}_\n"]
+    rv, cur = scope["review"], scope["review"]["current"]
+    md += [rv["overview"] + "\n", f"**Now:** {cur['style']}; it {VERDICT_WORDS[cur['verdict']]}. {cur['rationale']}\n"]
+    md += _claim_list("Parts and what they own", cur["modules"], lambda m: f"*Should not own:* {m['should_not_own']}")
+    md += _claim_list("Problems", cur["violations"], lambda v: f"*Why it matters:* {v['why_it_matters']}"
+                      + (f" *Explains:* {v['measured_as']}." if v.get("measured_as") else ""))
+    md += _claim_list("Leave alone", cur["healthy"])
+    md += _direction(rv["direction"])
+    md += _first_moves(rv["first_moves"])
+    if scope.get("dropped"):
+        md.append(f"_{len(scope['dropped'])} claims dropped: they did not point at real lines in this part._\n")
+    return md
+
+
+def _refs(refs):
+    return ", ".join(f"`{r}`" for r in refs)
+
+
+def _claim_list(title, claims, more=lambda c: ""):
+    if not claims:
+        return []
+    return [f"\n**{title}**\n", *(f"- **{c['title']}** ({_refs(c['refs'])}). {c['explanation']} {more(c)}".rstrip()
+                                  for c in claims), ""]
+
+
+def _direction(d):
+    md = [f"\n**Recommended direction:** {d['style']}. {d['rationale']}\n"]
+    md += [f"- {layer['name']}: owns {layer['owns']}; never {layer['never_owns']}" for layer in d["layers"]]
+    md += [f"- Rule: {rule}" for rule in d["dependency_rules"]]
+    if d["folders"]:
+        md.append("- Folders: " + "; ".join(f"`{f['path']}` ({f['role']})" for f in d["folders"]))
+    return [*md, ""]
+
+
+def _first_moves(moves):
+    md = ["\n**First moves**\n"]
+    for n, m in enumerate(moves, 1):
+        after = f" After move {', '.join(map(str, m['depends_on']))}." if m["depends_on"] else ""
+        skill = f" *Next:* `/lattice:{m['next_skill']}`." if m["next_skill"] else ""
+        md.append(f"{n}. **{m['title']}** ({_refs(m['refs'])}). {m['explanation']} *Why first:* {m['why_first']} "
+                  f"*Done when:* {m['done_when']}{skill}{after}")
+    return [*md, ""]
+
+
+def _review_footer(ar):
+    inferred = [s["scope"] for s in ar["scopes"] if s["team_context"] == "inferred"]
+    whole = ar["scope_source"] == "whole repository"
+    parts = ["Reviewed as one whole repository" if whole else f"Apps from {ar['scope_source']}",
+             *([f"left out (over max_apps): {', '.join(ar['left_out'])}"] if ar["left_out"] else []),
+             *([f"not reviewed, no production code: {', '.join(ar['no_code'])}"] if ar.get("no_code") else []),
+             *([f"team intent inferred, not described, for: {', '.join(inferred)}"] if inferred else []),
+             f"{ar['tool']}, {ar['model']}, ${ar['cost_usd']}", ar["note"]]
+    return "\n_" + ". ".join(p.rstrip(".") for p in parts) + "._\n"
+
+
+def _architecture_review_section(r):
+    return [_architecture_review(r.get("architecture_review"))]
+
+
 def _design(d):
     """The design step: where data access, input and outside calls live in the PHP code."""
     out = ["\n## Code organisation\n"]
@@ -885,7 +966,7 @@ def _pipeline_row(p):
 
 # Report order, after the header and scorecard.
 RESULT_SECTIONS = [
-    _narrative_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
+    _narrative_section, _architecture_review_section, _size, _complexity, _duplication, _smells, _comments, _phpcs, _phpstan, _phpmetrics,
     _architecture, _modules_section, _mmi_section, _design_section,
     _semgrep, _logging, _secrets, _webroot_section, _slim_section, _wpauth_section, _dependencies, _vendored_libs,
     _js_lint, _typecheck, _tests, _commit_health, _web, _a11y, _practices, _guidance,

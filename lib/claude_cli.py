@@ -20,10 +20,10 @@ FENCE_RE = re.compile(r"```.*?```", re.S)
 LONG_INLINE_RE = re.compile(r"`[^`\n]{60,}`")
 
 
-def lattice_version():
-    """Installed Lattice plugin version, or None."""
+def lattice_version(skill="review"):
+    """Version of the installed Lattice plugin that has `skill`, or None."""
     cache = Path.home() / ".claude" / "plugins" / "cache"
-    found = sorted(cache.glob("*/lattice/*/skills/review/SKILL.md"), key=lambda p: p.stat().st_mtime)
+    found = sorted(cache.glob(f"*/lattice/*/skills/{skill}/SKILL.md"), key=lambda p: p.stat().st_mtime)
     return found[-1].parents[2].name.split("-")[0] if found else None
 
 

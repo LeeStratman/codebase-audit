@@ -53,11 +53,11 @@ STEPS = [
     "size", "complexity", "duplication", "smells", "comments", "phpcs", "phpstan", "phpmetrics", "architecture", "design",
     "semgrep", "logging", "secrets", "webroot", "slim", "wpauth", "dependencies", "vendored_libs", "js_lint", "typecheck", "tests", "git_health",
     "web", "a11y",
-    "practices", "guidance", "modules", "mmi_review", "mmi", "subapps", "narrative",
+    "practices", "guidance", "modules", "mmi_review", "mmi", "subapps", "architecture_review", "narrative",
 ]
 
 WINDOW_DAYS = 365
-HISTORY_SKIP = {"web", "a11y", "architecture", "narrative"}
+HISTORY_SKIP = {"web", "a11y", "architecture", "architecture_review", "narrative"}
 # Run in history snapshots anyway for apps with an MMI description, so the MMI has a trend.
 HISTORY_MMI_STEPS = {"architecture", "mmi_review"}
 TICKET_RE = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b")
@@ -2325,7 +2325,7 @@ def s_mmi(ctx):
 
 
 def skipped_in_history(name, ctx):
-    """Live-site steps and the AI review are left out of trend snapshots; the code map and the MMI
+    """Live-site steps and the AI reviews are left out of trend snapshots; the code map and the MMI
     reviewer too, except for apps with an MMI description, whose trend needs them."""
     if name in HISTORY_MMI_STEPS:
         from mmi import mmi_description  # local module
@@ -2339,6 +2339,12 @@ def s_subapps(ctx):
     conf_path = ROOT / "config" / "smells.json"
     return run_subapps(ctx, smells_conf=json.loads(conf_path.read_text()) if conf_path.exists() else {},
                        commits=window_commits(ctx, git, WINDOW_DAYS))
+
+
+@step
+def s_architecture_review(ctx):
+    from architecture_review import run_architecture_review  # local module
+    return run_architecture_review(ctx)
 
 
 @step
@@ -2359,6 +2365,7 @@ STEP_FUNCS = {
     "mmi_review": s_mmi_review,
     "subapps": s_subapps,
     "mmi": s_mmi,
+    "architecture_review": s_architecture_review,
     "narrative": s_narrative,
 }
 

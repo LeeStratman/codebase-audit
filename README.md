@@ -355,6 +355,45 @@ a fix.
 
 `bin/audit <target> --only narrative` refreshes it.
 
+**Architecture review** (`architecture_review` step, runs after `subapps`). The
+architecture, design and modules steps count structural problems; this one
+says what the architecture is and where it should go, on the repository page
+and in `summary.md`: an overview; whether the code has *drifted* from a sound
+design (restore it) or uses the *wrong pattern* for what it does (replace it);
+its parts and what each owns; the problems, each naming the audit finding it
+explains; what to leave alone; a recommended direction (layers, dependency
+rules, folders); and up to three first moves, each with why it comes first,
+how you know it's done and which Lattice skill to use next.
+- **What it reviews:** each sub-app from `config/architecture/<target>.json`
+  (`subapps`, or `mmi.domainModules`), then the shared platform (code no app
+  claims), up to `max_apps`; a repository without sub-apps is reviewed whole.
+  A part with no production code in it isn't reviewed and doesn't count toward
+  the cap; both it and apps past the cap are named in the result.
+- **How:** `claude -p` in the exported tree with the Lattice plugin's
+  `architecture-compass` skill, unattended: no interview, no files written.
+  Read-only tools only (Read, Grep, Glob, Skill). The prompt carries the code
+  map's findings inside the scope (cycles, boundary violations, hidden
+  coupling, dead code, unmatched endpoints, complexity hotspots), the design and
+  modules findings there, the folder tree and the app's written description as
+  the team's intent; without one, the review says the intent was inferred.
+  Each scope's prompt is kept as `raw/architecture-review-<scope>-prompt.md`.
+- **What leaves the machine and what is committed:** as for the plain-language
+  review. Every claim must point at real lines, at least one inside the scope
+  it is about (references across the boundary are kept beside it); claims that
+  don't are dropped and counted. Claude's full reply stays in
+  `raw/architecture-review-<scope>.jsonl`.
+- **Cost and grading:** each scope is capped at `budget_usd` and `timeout_s`,
+  so a target costs at most `max_apps × budget_usd`. One app's failure doesn't
+  stop the others. It is advice, varies from run to run, and is not graded.
+  History snapshots skip it.
+- **Needs:** the `claude` CLI with a Lattice plugin that has
+  `architecture-compass`, and the code map (`architecture` step); without
+  them, the step is skipped. Tune per target with `"architecture_review":
+  {"max_apps": 4, "budget_usd": 2, "timeout_s": 900, "model": null}`, or
+  `"enabled": false` to turn it off.
+
+`bin/audit <target> --only architecture_review` refreshes it.
+
 ```sh
 bin/scorecard                      # reports/SCORECARD.md: latest run of every target, one row each
 ```
@@ -1093,6 +1132,7 @@ audit can't see, not a defect.
 | git_health | git log + `config/mailmap` | Activity, authors, bus factor, commit size, message quality, merge use, fix/revert ratio, hotspots (churn × complexity) |
 | mmi_review | Claude Code | MMI apps only: the five reviewer criteria as no/partial/yes with a reason and file:line refs |
 | mmi | application-viewer + lizard + `mmi_review` | MMI apps only: Modularity Maturity Index 0–10, its three categories and all 25 criteria. Not graded |
+| architecture_review | Claude Code + Lattice `architecture-compass` | Per app and the shared platform: current architecture, drift or wrong pattern, what to leave alone, a recommended direction and up to three first moves, with file:line. Not graded |
 | narrative | Claude Code + Lattice `review`/`clean-code` | Plain-language review of the most-flagged files: overview, strengths, findings by severity with file:line and a fix. Not graded |
 
 ## Known limits
