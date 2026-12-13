@@ -109,7 +109,7 @@ def _scope_review(scope, many):
     if scope["status"] != "ok":
         return [*md, f"_error: {scope.get('reason', '')}_\n"]
     rv, cur = scope["review"], scope["review"]["current"]
-    md += [rv["overview"] + "\n", f"**Now:** {cur['style']}; it {VERDICT_WORDS[cur['verdict']]}. {cur['rationale']}\n"]
+    md += [rv["overview"] + "\n", f"**Now:** {_sentence(cur['style'])} It {VERDICT_WORDS[cur['verdict']]}. {cur['rationale']}\n"]
     md += _claim_list("Parts and what they own", cur["modules"], lambda m: f"*Should not own:* {m['should_not_own']}")
     md += _claim_list("Problems", cur["violations"], lambda v: f"*Why it matters:* {v['why_it_matters']}"
                       + (f" *Explains:* {v['measured_as']}." if v.get("measured_as") else ""))
@@ -119,6 +119,11 @@ def _scope_review(scope, many):
     if scope.get("dropped"):
         md.append(f"_{len(scope['dropped'])} claims dropped: they did not point at real lines in this part._\n")
     return md
+
+
+def _sentence(text):
+    """`text` ending in exactly one full stop."""
+    return text.rstrip().rstrip(".") + "."
 
 
 def _refs(refs):
@@ -133,7 +138,7 @@ def _claim_list(title, claims, more=lambda c: ""):
 
 
 def _direction(d):
-    md = [f"\n**Recommended direction:** {d['style']}. {d['rationale']}\n"]
+    md = [f"\n**Recommended direction:** {_sentence(d['style'])} {d['rationale']}\n"]
     md += [f"- {layer['name']}: owns {layer['owns']}; never {layer['never_owns']}" for layer in d["layers"]]
     md += [f"- Rule: {rule}" for rule in d["dependency_rules"]]
     if d["folders"]:
@@ -159,7 +164,7 @@ def _review_footer(ar):
              *([f"not reviewed, no production code: {', '.join(ar['no_code'])}"] if ar.get("no_code") else []),
              *([f"team intent inferred, not described, for: {', '.join(inferred)}"] if inferred else []),
              f"{ar['tool']}, {ar['model']}, ${ar['cost_usd']}", ar["note"]]
-    return "\n_" + ". ".join(p.rstrip(".") for p in parts) + "._\n"
+    return "\n_" + " ".join(_sentence(p[:1].upper() + p[1:]) for p in parts) + "_\n"
 
 
 def _architecture_review_section(r):

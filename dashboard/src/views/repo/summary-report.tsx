@@ -68,6 +68,9 @@ export const NarrativeCard: CardBody = ({ r }) => {
 
 // ---- the architecture_review step: one review per app, in the report's order ----------
 
+/** `text` ending in exactly one full stop. */
+const sentence = (text: string) => `${text.trimEnd().replace(/\.+$/, '')}.`;
+
 const VERDICTS: Record<string, { badge: string; sentence: string; tone: Tone }> = {
   drift: { badge: 'Drifted', sentence: 'Drifted from a sound design: restore it', tone: 'warn' },
   mismatch: { badge: 'Wrong pattern', sentence: 'The wrong pattern for what it does: replace it', tone: 'bad' },
@@ -116,7 +119,7 @@ function Direction({ d }: { d: Summary }) {
   return (
     <div>
       <H3>Recommended direction</H3>
-      <p className="mb-2 max-w-[80ch] leading-normal"><strong>{d.style}.</strong> {d.rationale}</p>
+      <p className="mb-2 max-w-[80ch] leading-normal"><strong>{sentence(d.style)}</strong> {d.rationale}</p>
       {layers.length > 0 && <SimpleTable headers={['Layer', 'Owns', 'Never owns']} rows={layers.map((l) => [l.name, l.owns, l.never_owns])} text={[1, 2]} wrap={[1, 2]} />}
       {rules.length > 0 && <ul className="mt-2 max-w-[80ch] list-disc pl-5 leading-normal">{rules.map((rule, i) => <li key={i}>{rule}</li>)}</ul>}
       {folders.length > 0 && (
@@ -150,7 +153,7 @@ function ScopeReview({ sc }: { sc: Summary }) {
   return (
     <>
       <p className="mb-1 max-w-[80ch] text-sm leading-relaxed">{overview}</p>
-      <p className="max-w-[80ch] leading-normal"><ToneBadge tone={verdict.tone}>{verdict.sentence}</ToneBadge> {cur.style}. {cur.rationale}</p>
+      <p className="max-w-[80ch] leading-normal"><ToneBadge tone={verdict.tone}>{verdict.sentence}</ToneBadge> {sentence(cur.style)} {cur.rationale}</p>
       <Claims heading="Parts and what they own" list={cur.modules || []} extra={(m) => [['Should not own', m.should_not_own]]} />
       <Claims heading="Problems" list={cur.violations || []} extra={(v) => [['Why it matters', v.why_it_matters], ['Explains', v.measured_as]]} />
       <Claims heading="Leave alone" list={cur.healthy || []} />

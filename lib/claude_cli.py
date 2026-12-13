@@ -21,10 +21,34 @@ LONG_INLINE_RE = re.compile(r"`[^`\n]{60,}`")
 
 
 def lattice_version(skill="review"):
-    """Version of the installed Lattice plugin that has `skill`, or None."""
-    cache = Path.home() / ".claude" / "plugins" / "cache"
+    """Version of a Lattice plugin Claude Code loads that has `skill`, or None: one installed from a
+    marketplace (plugins/cache/<marketplace>/lattice/<version>/) or one synced from claude.ai
+    (plugins/synced/<account>/<id>/, named by its manifest)."""
+    plugins = Path.home() / ".claude" / "plugins"
+    return _installed_version(plugins / "cache", skill) or _synced_version(plugins / "synced", skill)
+
+
+def _installed_version(cache, skill):
     found = sorted(cache.glob(f"*/lattice/*/skills/{skill}/SKILL.md"), key=lambda p: p.stat().st_mtime)
     return found[-1].parents[2].name.split("-")[0] if found else None
+
+
+def _synced_version(synced, skill):
+    for skill_file in synced.glob(f"*/*/skills/{skill}/SKILL.md"):
+        manifest = _manifest(skill_file.parents[2])
+        if manifest.get("name") == "lattice":
+            return manifest.get("version") or "synced"
+    return None
+
+
+def _manifest(root):
+    """A plugin's manifest (.claude-plugin/plugin.json, else plugin.json), or {}."""
+    for name in (".claude-plugin/plugin.json", "plugin.json"):
+        try:
+            return json.loads((root / name).read_text())
+        except (OSError, ValueError):
+            continue
+    return {}
 
 
 def clean_text(text):

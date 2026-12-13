@@ -71,7 +71,7 @@ class ArchitectureReviewReportTest(unittest.TestCase):
     def test_the_verdict_is_said_in_words(self):
         md = report._architecture_review(result(scope_review()))
 
-        self.assertIn("it has drifted from a sound design (restore it)", md)
+        self.assertIn("It has drifted from a sound design (restore it).", md)
 
     def test_a_problem_names_the_audit_finding_it_explains(self):
         md = report._architecture_review(result(scope_review()))
@@ -82,6 +82,14 @@ class ArchitectureReviewReportTest(unittest.TestCase):
         md = report._architecture_review(result(scope_review()))
 
         self.assertIn("*Next:* `/lattice:refactor-safely`. After move 1.", md)
+
+    def test_a_style_that_ends_in_a_full_stop_gets_only_one(self):
+        sr = scope_review()
+        sr["review"]["current"]["style"] = "Layered by convention."
+
+        md = report._architecture_review(result(sr))
+
+        self.assertIn("**Now:** Layered by convention. It has", md)
 
     def test_a_first_move_without_a_known_skill_names_none(self):
         sr = scope_review()
@@ -94,14 +102,14 @@ class ArchitectureReviewReportTest(unittest.TestCase):
     def test_the_footer_names_apps_with_no_code(self):
         md = report._architecture_review(result(scope_review(), no_code=["Shared platform"]))
 
-        self.assertIn("not reviewed, no production code: Shared platform", md)
+        self.assertIn("Not reviewed, no production code: Shared platform.", md)
 
     def test_the_footer_names_apps_left_out_and_inferred_intent(self):
         inferred = scope_review(team_context="inferred")
 
         md = report._architecture_review(result(inferred, left_out=["Shared platform"]))
 
-        self.assertIn("left out (over max_apps): Shared platform. team intent inferred, not described, for: Billing", md)
+        self.assertIn("Left out (over max_apps): Shared platform. Team intent inferred, not described, for: Billing.", md)
 
 
 if __name__ == "__main__":
