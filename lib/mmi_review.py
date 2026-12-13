@@ -15,7 +15,7 @@ import json
 import shutil
 
 from mmi import mmi_description
-from narrative import ask_claude, clean_text
+from claude_cli import ask_claude, clean_text
 
 DEFAULTS = {"budget_usd": 2.0, "timeout_s": 900, "model": None}
 ANSWERS = ["no", "partial", "yes"]

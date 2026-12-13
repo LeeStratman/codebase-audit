@@ -16,12 +16,10 @@ Advice, not a measurement: the result varies from run to run and is not graded.
 
 from __future__ import annotations
 
-import json
-import re
 import shutil
-import subprocess
 from collections import defaultdict
-from pathlib import Path
+
+from claude_cli import ask_claude, clean_text, lattice_version
 
 DEFAULTS = {
     "max_files": 10,
@@ -101,18 +99,6 @@ Rules for the JSON you return:
   shared repository; the source is not.
 """
 
-# Any code that slips into prose: fenced blocks, and long inline spans.
-FENCE_RE = re.compile(r"```.*?```", re.S)
-LONG_INLINE_RE = re.compile(r"`[^`\n]{60,}`")
-
-
-def lattice_version():
-    """Installed Lattice plugin version, or None."""
-    cache = Path.home() / ".claude" / "plugins" / "cache"
-    found = sorted(cache.glob("*/lattice/*/skills/review/SKILL.md"), key=lambda p: p.stat().st_mtime)
-    return found[-1].parents[2].name.split("-")[0] if found else None
-
-
 def pick_files(results, src, settings):
     """Rank production files by the signals the audit already has.
 
@@ -175,11 +161,6 @@ def pick_files(results, src, settings):
     return picked, left_out
 
 
-def clean_text(text):
-    text = FENCE_RE.sub("[code removed]", text or "")
-    return LONG_INLINE_RE.sub("[code removed]", text).strip()
-
-
 def validate(raw, picked, src):
     """Keep findings that name a reviewed file and lines inside it; strip code."""
     lengths = {p["file"]: p["lines"] for p in picked}
@@ -195,55 +176,6 @@ def validate(raw, picked, src):
         kept.append(f)
     kept.sort(key=lambda f: SEVERITIES.index(f["severity"]))
     return kept, dropped
-
-
-def parse_stream(out):
-    """(result envelope, skills Claude loaded) from claude -p stream-json output."""
-    envelope, skills = None, []
-    for line in out.splitlines():
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if msg.get("type") == "result":
-            envelope = msg
-        for block in (msg.get("message") or {}).get("content") or []:
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill":
-                skills.append((block.get("input") or {}).get("skill"))
-    return envelope, list(dict.fromkeys(s for s in skills if s))
-
-
-def ask_claude(ctx, prompt, schema, settings, raw_name, tools):
-    """Run `claude -p` read-only in the export and return {envelope, raw, skills}, or a step error dict.
-
-    stream-json: the last line is the result; the others show which skills ran.
-    The full output goes to raw/<raw_name> (gitignored).
-    """
-    claude = shutil.which("claude")
-    cmd = [claude, "-p", prompt, "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
-           "--tools", tools, "--allowedTools", tools, "--permission-mode", "dontAsk",
-           "--no-session-persistence", "--max-budget-usd", str(settings["budget_usd"])]
-    if settings.get("model"):
-        cmd += ["--model", settings["model"]]
-    try:
-        proc = subprocess.run(cmd, cwd=ctx.src, capture_output=True, timeout=settings["timeout_s"])
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "reason": f"claude -p took longer than {settings['timeout_s']}s"}
-    out = proc.stdout.decode("utf-8", "replace")
-    (ctx.raw / raw_name).write_text(out)
-    envelope, skills = parse_stream(out)
-    if envelope is None:
-        err = proc.stderr.decode("utf-8", "replace").strip()
-        return {"status": "error", "reason": f"claude -p exit {proc.returncode}: {(err or out)[:300]}"}
-    if envelope.get("is_error"):
-        return {"status": "error", "reason": f"claude -p: {envelope.get('subtype')}: {str(envelope.get('result'))[:300]}"}
-    raw = envelope.get("structured_output")
-    if raw is None:
-        try:
-            raw = json.loads(envelope.get("result") or "")
-        except json.JSONDecodeError:
-            return {"status": "error", "reason": "claude -p returned no structured output"}
-    return {"envelope": envelope, "raw": raw, "skills": skills}
 
 
 def run_narrative(ctx):
