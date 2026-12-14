@@ -224,5 +224,17 @@ class BriefTest(unittest.TestCase):
         self.assertIn(ar.NO_TEAM_CONTEXT, prompt)
 
 
+class ScopesTest(unittest.TestCase):
+    DESC = {"apps": [{"name": "Billing", "include": ["app/billing/**"], "tests": []}], "rest": "Shared platform"}
+
+    def test_the_shared_scope_names_the_app_paths_as_left_out(self):
+        (_, _), (shared, in_shared) = ar.scopes(self.DESC)
+
+        self.assertEqual(shared["paths"], "every file that is not in an app; leave out `app/billing/**`, "
+                                          "which are reviewed on their own")
+        self.assertTrue(in_shared(SHARED_DB))
+        self.assertFalse(in_shared(INVOICE))
+
+
 if __name__ == "__main__":
     unittest.main()
