@@ -519,7 +519,9 @@ def scopes(desc: dict | None) -> list[tuple[Scope, InScope]]:
     all_globs = ", ".join(f"`{g}`" for app in desc["apps"] for g in app["include"])
     found = [(_scope(app["name"], ", ".join(f"`{g}`" for g in app["include"])), _member(app_of, app["name"]))
              for app in desc["apps"]]
-    found.append((_scope(desc["rest"], f"all code outside the apps ({all_globs})"), _member(app_of, desc["rest"])))
+    # Say what to leave out as such: given in brackets, the apps' globs read as the scope itself.
+    found.append((_scope(desc["rest"], f"every file that is not in an app; leave out {all_globs}, "
+                                       "which are reviewed on their own"), _member(app_of, desc["rest"])))
     return found
 
 
