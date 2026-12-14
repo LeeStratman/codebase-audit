@@ -740,11 +740,42 @@ function ArchFinding({ i }: { i: Summary }) {
   );
 }
 
+/** The audit's coverage status, from the architecture facts; nothing for a run made before coverage was recorded. */
+interface CoverageStatus {
+  state: 'not-configured' | 'snapshot' | 'missing' | 'not-read' | 'unusable' | 'used';
+  sources: { path: string; generated_at: string }[];
+  warnings: string[];
+  change_risk: number | null;
+}
+
+const COVERAGE_NOT_MEASURED: Record<Exclude<CoverageStatus['state'], 'used'>, string> = {
+  'not-configured': 'no coverage file is configured for this repo (targets.json coverage)',
+  snapshot: 'this is a past-commit snapshot, which today’s coverage doesn’t describe',
+  missing: 'the configured coverage file wasn’t found in the repo',
+  'not-read': 'coverage was found, but the map wasn’t built to read it',
+  unusable: 'the coverage file had nothing for this repo’s code',
+};
+
+/** Where change-risk (CRAP) scores came from, or why there are none. */
+function CoverageNote({ c }: { c?: CoverageStatus }) {
+  if (!c) return null;
+  const said = c.state === 'used'
+    ? `Change risk (CRAP) uses coverage from ${c.sources.map((x) => `${x.path}, generated ${x.generated_at.slice(0, 10)}`).join('; ')}.`
+    : `Change risk (CRAP) isn’t measured: ${COVERAGE_NOT_MEASURED[c.state]}.`;
+  return (
+    <Note>
+      {said}
+      {c.warnings.map((w, n) => <div key={n} className="text-fine">{w}</div>)}
+    </Note>
+  );
+}
+
 export const ArchitectureCard: CardBody = ({ r, s }) => {
   const issues = (r.top_issues || []) as Summary[];
   const groups = ARCH_GROUPS.map((g) => ({ ...g, items: issues.filter((i) => i.kind === g.kind) })).filter((g) => g.items.length);
   const counted: Record<string, number | undefined> = {
     cycle: r.cycles, 'boundary-violation': r.boundary_violations, 'unmatched-endpoint': r.unmatched_endpoints, 'dead-code': r.dead_code, 'test-only': r.test_only,
+    'change-risk': r.coverage?.change_risk ?? undefined,
   };
   return (
     <>
@@ -771,6 +802,7 @@ export const ArchitectureCard: CardBody = ({ r, s }) => {
       {r.complexity_hotspots > 0 && (
         <Note>The map also flags {num(r.complexity_hotspots)} complex {plural(r.complexity_hotspots, 'function')}; the Complexity card lists them with lizard&rsquo;s numbers, which are the audit&rsquo;s.</Note>
       )}
+      <CoverageNote c={r.coverage} />
       {issues.some((i) => !i.locations) && <Note>Findings without links come from a run made before locations were recorded. Audit the repo again to link them.</Note>}
       <CouplingSection c={r.coupling} />
       <Note>Config: {r.config_source}</Note>

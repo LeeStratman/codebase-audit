@@ -41,8 +41,8 @@ export async function main(args: readonly string[], output: CliOutput, dependenc
 
 /** For other tools (e.g. a code quality audit): stable field names, versioned separately from the report's data */
 /** 2: adds `structure` when the config has an "mmi" section. 3: adds `coupling`. 4: adds `test-only` issues and `unmatchedNames`.
- *  5: adds each issue's `locations` */
-export const SUMMARY_JSON_SCHEMA_VERSION = 5;
+ *  5: adds each issue's `locations`. 6: adds `coverage` and `coverageDiagnostics` */
+export const SUMMARY_JSON_SCHEMA_VERSION = 6;
 
 function summaryJson(summary: RunSummary): string {
   return JSON.stringify({ schemaVersion: SUMMARY_JSON_SCHEMA_VERSION, ...summary });

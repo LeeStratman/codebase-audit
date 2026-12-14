@@ -158,6 +158,7 @@ class Ctx:
         known = set(self.test_files)
         self.test_files += sorted(colocated - known)
         self.results = {}
+        self.coverage = stage_coverage(repo, src, [], history=False)  # main() stages the target's own files
         self.local_app = None  # serve.LocalApp once web.serve has started the target
         self.local_error = None
         # Folders the audit itself installed into src (composer install for
@@ -1081,8 +1082,89 @@ def viewer_config(ctx):
         cfg = {"include": include}
         source = "targets.json paths (no config/architecture file: module grouping and dead code are untuned)"
     cfg["exclude"] = list(dict.fromkeys([*cfg.get("exclude", []), *excludes]))
-    cfg.update(output=VIEWER_REPORT_NAME, thresholds=VIEWER_THRESHOLDS, coverage=[], coupling=VIEWER_COUPLING)
+    cfg.update(output=VIEWER_REPORT_NAME, thresholds=VIEWER_THRESHOLDS, coverage=ctx.coverage["copied"],
+               coupling=VIEWER_COUPLING)
     return cfg, source
+
+
+def stage_coverage(repo, src, configured, history):
+    """Copy the target's coverage files (targets.json `coverage`, paths relative to its repo) from the live repo into
+    the audit's export, where the viewer reads them. They are usually git-ignored, so the export doesn't have them.
+
+    A history snapshot audits a past commit, which today's coverage doesn't describe: nothing is copied. A path that
+    leaves the repo, or isn't a file there, is missing, never read. Returns {configured, copied, missing, history}."""
+    staged = {"configured": list(configured), "copied": [], "missing": [], "history": bool(history)}
+    if history:
+        return staged
+    root = Path(repo).resolve()
+    for rel in configured:
+        live = (root / rel).resolve()
+        if not live.is_relative_to(root) or not live.is_file():
+            staged["missing"].append(rel)
+            continue
+        dest = Path(src) / live.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(live, dest)
+        staged["copied"].append(str(live.relative_to(root)))
+    return staged
+
+
+def set_commit_times(repo, sha, src):
+    """Give each exported file the time it last changed in git at `sha`. A checkout stamps every file with the time
+    of the run, which the viewer would read as "edited after the coverage was recorded" for every file it covers."""
+    code, out, _ = run(["git", "-C", repo, "log", "--format=%x00%ct", "--name-only", "--no-renames", sha])
+    if code:
+        return
+    seen = set()
+    for chunk in out.split("\0")[1:]:
+        stamp, _, names = chunk.partition("\n")
+        when = int(stamp.strip())
+        for name in names.splitlines():
+            if not name or name in seen:
+                continue
+            seen.add(name)  # git log is newest first: the first time a path appears is its last change
+            path = Path(src) / name
+            if path.is_file() and not path.is_symlink():
+                os.utime(path, (when, when))
+
+
+def coverage_status(staged, viewer):
+    """What the audit's coverage was: the staging result plus the viewer's summary (None when the viewer didn't run).
+
+    state: not-configured | snapshot | missing (no configured file found) | not-read (found, but the viewer didn't
+    run) | unusable (read, but nothing in it matched this repo's code) | used."""
+    warnings = [f"{rel}: not found in the repo" for rel in staged["missing"]]
+    if viewer is not None:
+        warnings += [f"{d['path']}: {d['message']}" for d in viewer.get("coverageDiagnostics", [])]
+    sources = [{"path": c["path"], "generated_at": c["generatedAt"]} for c in (viewer or {}).get("coverage", [])]
+    if not staged["configured"]:
+        state = "not-configured"
+    elif staged["history"]:
+        state = "snapshot"
+    elif not staged["copied"]:
+        state = "missing"
+    elif viewer is None:
+        state = "not-read"
+    else:
+        state = "used" if sources else "unusable"
+    change_risk = viewer["issueCounts"].get("change-risk", 0) if state == "used" else None
+    return {"state": state, "sources": sources, "warnings": warnings, "change_risk": change_risk}
+
+
+def coverage_sentence(status):
+    """The coverage status in one sentence, for the tests facts and the markdown report."""
+    state, warnings = status["state"], status["warnings"]
+    extra = f" ({len(warnings)} warning{'s' * (len(warnings) != 1)}: {'; '.join(warnings)})" if warnings else ""
+    if state == "used":
+        files = ", ".join(f"{s['path']}, generated {s['generated_at'][:10]}" for s in status["sources"])
+        return f"used: {files}; {status['change_risk']} change-risk (CRAP) findings{extra}"
+    return {
+        "not-configured": "not measured: no coverage file configured for this target (targets.json `coverage`)",
+        "snapshot": "not measured: past-commit snapshot, which today's coverage doesn't describe",
+        "missing": "not measured: the configured coverage file was not found",
+        "not-read": "not measured: coverage was found, but the architecture step didn't run to read it",
+        "unusable": "not measured: the coverage file had nothing for this repo's code",
+    }[state] + extra
 
 
 def change_history(ctx) -> dict | None:
@@ -1218,6 +1300,7 @@ def s_architecture(ctx):
         shutil.move(report, map_path)
 
     counts, issues = data["issueCounts"], data["issues"]
+    coverage = coverage_status(ctx.coverage, data)
     cycles = [i for i in issues if i["kind"] == "cycle"]
     rank = {k: n for n, k in enumerate(VIEWER_KIND_ORDER)}
     # Hidden coupling has its own table under "coupling"; listing it here too would push other findings off the list.
@@ -1251,8 +1334,9 @@ def s_architecture(ctx):
         **acd_facts(data),
         "coupling": coupling_facts(data),
         "note": ("Boundary violations check only the layer rules in the target's own config, so they compare over time, "
-                 "not across repos. Complexity hotspots are listed for the map; the audit's complexity numbers are lizard's. "
-                 "No coverage, so no change-risk (CRAP) findings."),
+                 "not across repos. Complexity hotspots are listed for the map; the audit's complexity numbers are lizard's."
+                 + ("" if coverage["state"] == "used" else " No coverage, so no change-risk (CRAP) findings.")),
+        "coverage": coverage,
     }
 
 
@@ -1925,7 +2009,8 @@ def s_tests(ctx):
         "js_test_cases_approx": js_cases,
         "test_sloc": tsloc,
         "test_to_prod_sloc_ratio": round(tsloc / ctx.sloc(), 2) if ctx.sloc() else None,
-        "coverage": "not measured: coverage needs the project's Docker WordPress stack",
+        "coverage": coverage_sentence(ctx.results.get("architecture", {}).get("coverage")
+                                      or coverage_status(ctx.coverage, None)),
     }
 
 
@@ -2536,6 +2621,9 @@ def main():
         if same:
             out = same[-1]
     ctx = Ctx(args.target, cfg, repo, sha, sha, src, out, workdir)
+    if label != "worktree" and cfg.get("coverage") and not args.history:
+        set_commit_times(repo, sha, src)  # so the viewer's stale-coverage check compares real edit times
+    ctx.coverage = stage_coverage(repo, src, cfg.get("coverage", []), history=args.history)
     if args.history:
         ctx.history = True
         ctx.as_of = dt.date.fromisoformat(commit_date.strip())

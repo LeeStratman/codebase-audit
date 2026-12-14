@@ -335,8 +335,8 @@ describe('run with a coverage file', () => {
 
     const helper = data.elements.find((element) => element.id === UNUSED_HELPER);
     assert.deepEqual(
-      { coverageUsed: summary.coverageUsed, sources: data.run.coverage?.map((source) => source.path), lineCoverage: helper?.metrics.lineCoverage, crap: helper?.metrics.crap },
-      { coverageUsed: true, sources: ['lcov.info'], lineCoverage: 0, crap: 2 },
+      { coverageUsed: summary.coverageUsed, sources: data.run.coverage?.map((source) => source.path), summarySources: summary.coverage.map((source) => source.path), lineCoverage: helper?.metrics.lineCoverage, crap: helper?.metrics.crap },
+      { coverageUsed: true, sources: ['lcov.info'], summarySources: ['lcov.info'], lineCoverage: 0, crap: 2 },
     );
   });
 
@@ -344,8 +344,8 @@ describe('run with a coverage file', () => {
     const { summary, data } = await runWithCoverage(['missing.xml'], {});
 
     assert.deepEqual(
-      { coverageUsed: summary.coverageUsed, warning: data.diagnostics.find((diagnostic) => diagnostic.path === 'missing.xml')?.message },
-      { coverageUsed: false, warning: 'Could not read this coverage file (ENOENT); CRAP scores were not computed from it' },
+      { coverageUsed: summary.coverageUsed, warning: data.diagnostics.find((diagnostic) => diagnostic.path === 'missing.xml')?.message, summaryWarnings: summary.coverageDiagnostics.map((diagnostic) => diagnostic.message) },
+      { coverageUsed: false, warning: 'Could not read this coverage file (ENOENT); CRAP scores were not computed from it', summaryWarnings: ['Could not read this coverage file (ENOENT); CRAP scores were not computed from it'] },
     );
   });
 });

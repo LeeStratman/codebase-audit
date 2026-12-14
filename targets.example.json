@@ -20,6 +20,7 @@
       "note": "A WordPress plugin: WordPress Coding Standards, with its own prefixes and text domain.",
       "paths": ["example-plugin.php", "includes", "src"],
       "test_paths": ["tests"],
+      "coverage": ["build/logs/clover.xml"],
       "php": {
         "prefixes": ["Example_Plugin", "example_plugin"],
         "text_domain": "example-plugin",

@@ -1084,6 +1084,17 @@ to `config/architecture/<target>.json` and edit it: entry points, composition
 roots, module grouping, layer rules, and the `mmi` domain modules and layers.
 The format is in [tools/application-viewer](tools/application-viewer)'s README.
 
+`coverage` lists the coverage files the target's own test run writes, relative
+to its repo: Clover XML (PHPUnit `--coverage-clover`, Jest/Istanbul `clover`)
+or LCOV (`lcov.info`), e.g. `"coverage": ["build/logs/clover.xml"]`. The audit
+doesn't run the tests: run them with coverage first, then audit. The files are
+read from the repo as it is on disk (they're usually git-ignored, so the
+audited commit doesn't have them) and give each function a CRAP score
+(complexity² × (1 − line coverage)³ + complexity); above 30 is a change-risk
+finding on the Architecture card. The card names the file and when it was
+generated, and warns when code changed after the tests ran. History snapshots
+leave coverage out, since today's tests don't describe a past commit.
+
 `prod_exclude` lists directory names left out of production code only, for a
 component that keeps its tests inside a production path. Lockfiles are audited
 wherever a production path has one beside its manifest, so a monorepo's plugins
@@ -1159,7 +1170,10 @@ audit can't see, not a defect.
   is ahead of or behind the audited commit (uncommitted dependency upgrades),
   the types tsc sees are the checkout's. A repo with a loose tsconfig reports
   fewer errors, since its own compiler settings are used.
-- **Coverage** is not measured; it needs each project's Docker WordPress stack.
+- **Coverage** is not run by the audit; it needs each project's Docker WordPress
+  stack. A target that names the coverage files its own test run writes gets
+  CRAP change-risk findings from them (see Adding a target). Their numbers are
+  as fresh as that test run: the map warns when files changed after it.
 - **WordPress entry points** are read from code. The `wpauth` step counts a
   check the handler makes itself, and one made by a helper the handler calls
   — one function deep, with the helper named on the entry. It does not follow
