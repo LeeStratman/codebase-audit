@@ -8,7 +8,7 @@ import type { ManifestFile } from '../adapters/manifests/manifest-reader.ts';
 import type { ScopedAliases, TsModuleAliases, WorkspacePackage } from '../adapters/analyzers/ts/module-resolution.ts';
 import { readCoverage } from '../adapters/coverage/coverage-reader.ts';
 import { readChangeHistory } from '../adapters/history/history-reader.ts';
-import type { CoverageData } from '../adapters/coverage/coverage-reader.ts';
+import type { CoverageData, CoverageSource } from '../adapters/coverage/coverage-reader.ts';
 import { createReportRenderer, GENERATOR_META } from '../adapters/renderer/html-renderer.ts';
 import type { ReportData, ViewerAssets } from '../adapters/renderer/types.ts';
 import { loadViewerAssets } from '../adapters/renderer/viewer-assets.ts';
@@ -43,6 +43,10 @@ export interface RunSummary {
   diagnosticsCount: number;
   /** coverage data was read, so CRAP scores and change-risk findings exist */
   coverageUsed: boolean;
+  /** the coverage files the scores came from, each with when its tests ran; empty when none was used */
+  coverage: CoverageSource[];
+  /** the coverage files' warnings (missing, unrelated to this repo, older than the code it scores), also counted in diagnosticsCount */
+  coverageDiagnostics: ParseDiagnostic[];
   /** every issue in the report, in the report's order, with where its code (or each of its links) is written */
   issues: readonly LocatedIssue[];
   toolVersion: string;
@@ -142,6 +146,7 @@ export async function run(repoRoot: string, dependencies: RunDependencies = DEFA
   await writeReport(reportPath, renderReport(createReportRenderer(await dependencies.loadViewerAssets()), data, discovery.files.length));
   return {
     reportPath, issueCounts: countByKind(issues), diagnosticsCount: diagnostics.length, coverageUsed: coverage.sources.length > 0,
+    coverage: coverage.sources, coverageDiagnostics: coverage.diagnostics,
     issues: withLocations(model, issues), toolVersion, configFingerprint: fingerprint, ...(structure && { structure }),
     dependencyMetrics: dependencyMetrics(model, config.compositionRoots),
     modules,
