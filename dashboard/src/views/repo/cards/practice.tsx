@@ -1,7 +1,5 @@
 // Standards, testing, delivery and size step cards: PHPCS, tests, CI and
 // repository practices, AI steering and docs, and size.
-import { Fragment } from 'react';
-
 import { Fold, H3, Mono, Muted, Note, Tiles, Tip, ToneBadge, num, pct, plural } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
 import { SimpleTable } from '@/components/simple-table';
@@ -10,7 +8,6 @@ import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats, kv, isNum } from '../parts';
 
-const yesNo = (v: boolean | null | undefined) => (v == null ? '—' : v ? 'yes' : 'no');
 const highBand = (good: number, warn: number) => (v: number): Band => (v >= good ? 'good' : v >= warn ? 'warn' : 'bad');
 const Plain = ({ children }: { children: React.ReactNode }) => <Badge variant="secondary" className="font-semibold">{children}</Badge>;
 
@@ -44,33 +41,34 @@ export const TestsCard: CardBody = ({ r }) => (
   </>
 );
 
-/** A practices-shaped checklist, one table per group, failures first. `ungraded`
- *  names what graded=false means here ("not graded", "not counted"). */
+/** A practices-shaped checklist: what is missing in one table, what is in place (or doesn't apply) folded
+ *  under it. Each check names its group and explains itself on hover. `ungraded` names what
+ *  graded=false means here ("not graded", "not counted"). */
 function Checklist({ checks, heading, ungraded }: { checks: Summary[] | undefined; heading: string; ungraded: string }) {
-  const mark = (ok: boolean | null) => (ok === true ? <ToneBadge tone="good">yes</ToneBadge> : ok === false ? <ToneBadge tone="bad">no</ToneBadge> : <Plain>n/a</Plain>);
-  const order = (ok: boolean | null) => (ok === false ? 0 : ok == null ? 1 : 2);
   const list = checks || [];
   const groups = [...new Set(list.map((k) => k.group as string))];
+  const byGroup = (a: Summary, b: Summary) => groups.indexOf(a.group) - groups.indexOf(b.group);
+  const missing = list.filter((k) => k.ok === false).sort((a, b) => Number(!a.graded) - Number(!b.graded) || byGroup(a, b));
+  const rest = list.filter((k) => k.ok !== false).sort(byGroup);
+  const row = (k: Summary) => [
+    <>
+      <Tip title={k.label} body={k.why + (k.graded ? '' : `\n\nShown for information; ${ungraded}.`)}>
+        <span tabIndex={0} className="cursor-help underline decoration-dotted decoration-muted-foreground/60 underline-offset-2 outline-none">{k.label}</span>
+      </Tip>
+      {k.ok == null && <> <Plain>n/a</Plain></>}
+      <div className="text-fine text-muted-foreground">{k.group}{k.graded ? '' : ` · ${ungraded}`}</div>
+    </>,
+    <Muted>{k.evidence}</Muted>,
+  ];
   return (
     <>
-      {groups.map((g) => (
-        <Fragment key={g}>
-          <H3>{g}</H3>
-          <SimpleTable
-            headers={[heading, '', 'Evidence']}
-            rows={list.filter((k) => k.group === g).sort((a, b) => order(a.ok) - order(b.ok)).map((k) => [
-              <>
-                <Tip title={k.label} body={k.why + (k.graded ? '' : `\n\nShown for information; ${ungraded}.`)}>
-                  <span tabIndex={0} className="cursor-help underline decoration-dotted decoration-muted-foreground/60 underline-offset-2 outline-none">{k.label}</span>
-                </Tip>
-                {!k.graded && <> <Muted>({ungraded})</Muted></>}
-              </>,
-              mark(k.ok), <Muted>{k.evidence}</Muted>,
-            ])}
-            text={[2]} wrap={[2]}
-          />
-        </Fragment>
-      ))}
+      <H3>Missing</H3>
+      <SimpleTable headers={[heading, 'Evidence']} rows={missing.map(row)} text={[1]} wrap={[0, 1]} empty="Nothing missing." />
+      {rest.length > 0 && (
+        <Fold label={`${num(rest.filter((k) => k.ok).length)} in place${rest.some((k) => k.ok == null) ? `, ${num(rest.filter((k) => k.ok == null).length)} not applicable` : ''}`}>
+          <SimpleTable headers={[heading, 'Evidence']} rows={rest.map(row)} text={[1]} wrap={[0, 1]} limit={null} />
+        </Fold>
+      )}
     </>
   );
 }
@@ -81,21 +79,20 @@ export const PracticesCard: CardBody = ({ r }) => {
   const c = r.ci || {};
   const kinds = (list: string[] | undefined) => (list?.length
     ? <span className="inline-flex flex-wrap gap-1">{list.map((k) => <Plain key={k}>{CHECK_KIND[k] || k}</Plain>)}</span> : <Muted>none</Muted>);
-  const pipes = ((c.systems || []) as Summary[]).flatMap((sys) => ((sys.pipelines || []) as Summary[]).map((p) => [
-    <><Mono>{p.trigger}</Mono>{!p.automatic && <> <Muted>(by hand)</Muted></>}</>, sys.system, kinds(p.checks),
+  const systems = (c.systems || []) as Summary[];
+  // One CI system goes in the heading; several get a column.
+  const several = systems.length > 1;
+  const pipes = systems.flatMap((sys) => ((sys.pipelines || []) as Summary[]).map((p) => [
+    <><Mono>{p.trigger}</Mono>{!p.automatic && <> <Muted>(by hand)</Muted></>}</>, ...(several ? [sys.system] : []), kinds(p.checks),
     p.deploys ? (p.deploy_gated ? <ToneBadge tone="good">after checks</ToneBadge> : <ToneBadge tone="bad">no checks first</ToneBadge>) : <Muted>—</Muted>,
   ]));
   return (
     <>
-      <Stats>
-        <Stat label="CI checks">{num(c.ci_check_count)} of 3</Stat>
-        <Stat label="On every push or PR">{(c.checks_on_change || []).length ? c.checks_on_change.join(', ') : 'none'}</Stat>
-        <Stat label="Production branch">{c.production_branch || '—'}</Stat>
-        <Stat label="Deploy waits on checks">{yesNo(c.production_deploy_gated)}</Stat>
-        <Stat label="Checklist">{num(r.passed)} of {num(r.applicable)}</Stat>
-      </Stats>
-      <H3>Pipelines</H3>
-      <SimpleTable headers={['Runs on', 'System', 'Checks', 'Deploys']} rows={pipes} text={[1, 2, 3]} empty="No CI configuration found in the repository." />
+      <H3>Pipelines{systems.length === 1 && <span className="text-fine font-normal text-muted-foreground"> {systems[0].system}</span>}</H3>
+      <SimpleTable
+        headers={['Runs on', ...(several ? ['System'] : []), 'Checks', 'Deploys']} rows={pipes}
+        text={several ? [1, 2, 3] : [1, 2]} empty="No CI configuration found in the repository."
+      />
       <Checklist checks={r.checks} heading="Practice" ungraded="not graded" />
     </>
   );
@@ -150,6 +147,22 @@ export const SizeCard: CardBody = ({ r }) => {
 };
 
 // ---- results: the answer each card leads with --------------------------------
+
+/** The answer: what CI checks, whether production waits for them, and how much of the checklist is in
+ *  place. Its urgency is the CI part's, as the Fix-first list ranks it: an ungated production deploy next,
+ *  missing checks later. The .env and basics items have Fix-first rules of their own, which the card links to. */
+PracticesCard.result = ({ r }) => {
+  const c = r.ci;
+  if (!c || !isNum(c.ci_check_count) || !isNum(r.passed) || !isNum(r.applicable)) return null;
+  const gated = c.production_deploy_gated;
+  const prod = c.production_branch ? `production (${c.production_branch})` : 'production';
+  const deploy = gated === false ? `, and ${prod} deploys without waiting for them` : gated ? `, and ${prod} deploys only after them` : '';
+  return {
+    sentence: `${num(c.ci_check_count)} of 3 CI checks (lint, static analysis, tests) run automatically${deploy}; ${num(r.passed)} of ${num(r.applicable)} repository practices in place`,
+    urgency: gated === false ? 'next' : c.ci_check_count < 3 ? 'later' : 'none',
+    allClear: false,
+  };
+};
 
 PhpcsCard.result = ({ r }) => {
   if (!isNum(r.errors) || !isNum(r.warnings)) return null;
