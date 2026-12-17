@@ -2,6 +2,7 @@
 // dependency advisories and copied-in libraries. Files that may hold a secret
 // (a key, .env, a hard-coded credential) are shown as text, never opened.
 import { Fold, H3, Mono, Muted, Note, type Tone, ToneBadge, type Urgency, num, plural } from '@/components/kit';
+import { ShowMore } from '@/components/show-more';
 import { SimpleTable } from '@/components/simple-table';
 import type { Summary } from '@/lib/store';
 
@@ -145,31 +146,90 @@ const SLIM_KINDS: Record<string, string> = {
   fat_route_closure: 'Long route closure', cors_any_origin: 'CORS for any origin',
 };
 
+/** What a kind means, for kinds whose findings each carry their own reason (route, method or count).
+ *  Kinds whose findings share one reason (lib/slim.py WHY) use that reason. */
+const SLIM_KIND_WHY: Record<string, string> = {
+  app_without_auth: 'No route has auth middleware, and the bootstrap runs no login code. If the server doesn\'t require a login for the app\'s path, anyone can call it.',
+  route_without_auth: 'Routes with no auth middleware in an app whose other routes have it. Medium when the route can change data (POST, PUT, PATCH, DELETE or any method).',
+  middleware_after_error: 'Middleware added after the error middleware runs outside it, so exceptions it throws skip the error handler. Add the error middleware last.',
+  inline_auth_only: 'The route relies on a check inside its handler, not middleware: easy to leave out of the next route.',
+  fat_route_closure: 'Long closures in the routes file: move each to a controller.',
+  json_without_content_type: 'JSON written with no Content-Type set where it is written: it goes out as text/html unless something later adds it.',
+};
+
+type SlimGroup = { severity: string; kind: string; items: Summary[] };
+
+/** Findings of one severity and kind together, in the report's order (severity, then kind). */
+function slimGroups(detail: Summary[]): SlimGroup[] {
+  const groups: SlimGroup[] = [];
+  for (const x of detail) {
+    const last = groups[groups.length - 1];
+    if (last && last.severity === x.severity && last.kind === x.kind) last.items.push(x);
+    else groups.push({ severity: x.severity, kind: x.kind, items: [x] });
+  }
+  return groups;
+}
+
+/** One row per kind: where it is (each location opens with its own reason) and what it means. */
+function SlimFindings({ groups, byKind }: { groups: SlimGroup[]; byKind: Record<string, number> }) {
+  const count = (g: SlimGroup) => Math.max(byKind[g.kind] ?? 0, g.items.length);
+  const why = (g: SlimGroup) => (g.items.every((x) => x.why === g.items[0].why) ? g.items[0].why : SLIM_KIND_WHY[g.kind] || g.items[0].why);
+  return (
+    <SimpleTable
+      headers={['What', 'Where']}
+      rows={groups.map((g) => [
+        <div className="space-y-1">
+          <div>
+            <ToneBadge tone={SEVERITY_TONE[g.severity]} className="mr-1.5">{g.severity}</ToneBadge>
+            <FindingWhat label={`${SLIM_KINDS[g.kind] || g.kind}${count(g) > 1 ? ` (${num(count(g))})` : ''}`} c={g.items[0].concern} />
+          </div>
+          <p className="max-w-[60ch] text-fine">{why(g)}</p>
+        </div>,
+        <>
+          <ShowMore items={g.items} mode={{ kind: 'all', cap: 3 }}>
+            {(shown) => shown.map((x, i) => <div key={i} className="[overflow-wrap:anywhere]"><Path file={x.file} line={x.line ?? null} note={x.why} /></div>)}
+          </ShowMore>
+          {count(g) > g.items.length && <div className="text-fine text-muted-foreground">The report lists {num(g.items.length)} of {num(count(g))}.</div>}
+        </>,
+      ])}
+      text={[1]} wrap={[0, 1]}
+    />
+  );
+}
+
 // Slim 4 apps: which routes a login protects, and Slim-specific findings.
 export const SlimCard: CardBody = ({ r }) => {
-  const sev = r.by_severity || {};
-  const apps = ((r.apps || []) as Summary[]).map((a) => [
-    <Path file={a.bootstrap} line={a.line} />,
-    <ToneBadge tone={!a.routes ? 'na' : a.routes_protected === a.routes ? 'good' : a.routes_protected ? 'warn' : 'bad'}>{num(a.routes_protected)} / {num(a.routes)}</ToneBadge>,
-    a.auth ? <Mono>{a.auth}</Mono> : <Muted>none found</Muted>,
-    ((a.middleware || []) as Summary[]).map((m) => m.names.join(', ')).join(' → ') || '—',
-  ]);
+  const groups = slimGroups((r.detail || []) as Summary[]);
+  const main = groups.filter((g) => g.severity !== 'low');
+  const low = groups.filter((g) => g.severity === 'low');
+  const lowListed = low.reduce((n, g) => n + g.items.length, 0);
+  const lowCount = Math.max(r.by_severity?.low ?? 0, lowListed);
+  const byKind = (r.by_kind || {}) as Record<string, number>;
+  // Apps with the most unprotected routes first: those are the ones to check.
+  const apps = ((r.apps || []) as Summary[]).slice()
+    .sort((a, b) => (b.routes - b.routes_protected) - (a.routes - a.routes_protected) || String(a.bootstrap).localeCompare(b.bootstrap))
+    .map((a) => [
+      <div className="[overflow-wrap:anywhere]">
+        <Path file={a.bootstrap} line={a.line} />
+        <div className="text-fine text-muted-foreground" title="App middleware, in the order added">{((a.middleware || []) as Summary[]).map((m) => m.names.join(', ')).join(' → ') || 'no app middleware'}</div>
+      </div>,
+      <ToneBadge tone={!a.routes ? 'na' : a.routes_protected === a.routes ? 'good' : a.routes_protected ? 'warn' : 'bad'}>{num(a.routes_protected)} / {num(a.routes)}</ToneBadge>,
+      a.auth ? <Mono className="[overflow-wrap:anywhere]">{a.auth}</Mono> : <Muted>none found</Muted>,
+    ]);
   const routes = ((r.routes || []) as Summary[]).map((x) => [
     <Mono>{x.methods.join(' ')}</Mono>, <Mono>{x.path}</Mono>, <Path file={x.file} line={x.line} />,
     x.auth ? x.auth : <ToneBadge tone="warn">none</ToneBadge>,
   ]);
   return (
     <>
-      <Stats>
-        <Stat label="High">{num(sev.high)}</Stat>
-        <Stat label="Medium">{num(sev.medium)}</Stat>
-        <Stat label="Low">{num(sev.low)}</Stat>
-        <Stat label="Apps">{num((r.apps || []).length)}</Stat>
-        <Stat label="Routes with no auth">{num(r.routes_unprotected)} / {num(r.routes_total)}</Stat>
-      </Stats>
-      <SeverityTables detail={r.detail || []} bySeverity={sev} kinds={SLIM_KINDS} where="Where" />
-      <H3>Apps</H3>
-      <SimpleTable headers={['Bootstrap', 'Routes protected', 'Auth', 'App middleware, in the order added']} rows={apps} text={[2, 3]} wrap={[3]} empty="No bootstrap found." />
+      {main.length > 0 && <SlimFindings groups={main} byKind={byKind} />}
+      {low.length > 0 && (
+        <Fold label={`${num(lowCount)} low`}>
+          <SlimFindings groups={low} byKind={byKind} />
+        </Fold>
+      )}
+      <H3>Apps, least protected first</H3>
+      <SimpleTable headers={['App and its middleware', 'Protected', 'Auth']} rows={apps} text={[2]} wrap={[0]} empty="No bootstrap found." />
       {routes.length > 0 && (
         <Fold label={`${num(routes.length)} routes`}>
           <SimpleTable headers={['Methods', 'Path', 'Defined in', 'Protected by']} rows={routes} text={[1, 2, 3]} />
@@ -372,6 +432,26 @@ WebrootCard.result = ({ r }) => {
     urgency: sev.high ? 'now' : 'next',
     allClear: false,
     explanations: sev.high ? ['Check each high finding against the server or with a request to staging before acting on it.'] : [],
+  };
+};
+
+/** The answer: high and medium findings, and how many routes no login protects. As the Fix-first
+ *  list ranks them: a high finding is a live exposure (now), medium next, low later. */
+SlimCard.result = ({ r }) => {
+  const sev = r.by_severity;
+  const apps = (r.apps || []).length;
+  if (!isNum(sev?.high) || !isNum(sev?.medium) || !isNum(sev?.low) || !isNum(r.routes_total)) return null;
+  const across = `across ${num(apps)} ${plural(apps, 'app')}`;
+  const unprotected = isNum(r.routes_unprotected) && r.routes_unprotected
+    ? `; ${num(r.routes_unprotected)} of ${num(r.routes_total)} routes have no login check` : '';
+  if (!sev.high && !sev.medium && !sev.low) return { sentence: `No Slim findings ${across}`, urgency: 'none', allClear: true };
+  const parts = [sev.high && `${num(sev.high)} high`, sev.medium && `${num(sev.medium)} medium`].filter(Boolean).join(' and ');
+  return {
+    sentence: parts
+      ? `${parts} ${plural(sev.high + sev.medium, 'finding')} ${across}${unprotected}`
+      : `Nothing high or medium ${across}; ${num(sev.low)} low${unprotected}`,
+    urgency: sev.high ? 'now' : sev.medium ? 'next' : 'later',
+    allClear: false,
   };
 };
 
