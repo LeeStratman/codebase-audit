@@ -1,9 +1,9 @@
 // Standards, testing, delivery and size step cards: PHPCS, tests, CI and
 // repository practices, AI steering and docs, and size.
-import { Fold, H3, Mono, Muted, Note, Tip, ToneBadge, num, plural } from '@/components/kit';
+import { Fold, H3, Mono, Muted, Note, Tip, ToneBadge, type Urgency, num, plural } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import { Badge } from '@/components/ui/badge';
-import { METRICS } from '@/lib/grading';
+import { METRICS, gpaLetter, metric, reportCard } from '@/lib/grading';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats, kv, isNum } from '../parts';
@@ -29,16 +29,28 @@ export const PhpcsCard: CardBody = ({ r }) => {
   );
 };
 
-export const TestsCard: CardBody = ({ r }) => (
-  <>
-    <Stats>
-      <Stat label="Test:prod lines">{num(r.test_to_prod_sloc_ratio, 2)}</Stat>
-      <Stat label="PHP test files">{num(r.php_test_files)}</Stat><Stat label="PHP test cases">{num(r.php_test_cases_approx)}</Stat>
-      <Stat label="JS test files">{num(r.js_test_files)}</Stat><Stat label="JS test cases">{num(r.js_test_cases_approx)}</Stat>
-    </Stats>
-    {r.coverage && <Note>Coverage: {r.coverage}</Note>}
-  </>
-);
+/** Test files and approximate cases by language; an older record has only a file count. */
+export const TestsCard: CardBody = ({ r, s }) => {
+  const ratio = metric('tests')(s);
+  const byLang = isNum(r.php_test_files) || isNum(r.js_test_files);
+  const files = byLang ? (r.php_test_files || 0) + (r.js_test_files || 0) : r.test_files || 0;
+  if (!files) return null;
+  return (
+    <>
+      <Stats>
+        <Stat label="Test lines per production line" title="PHP and JavaScript only, as graded">{ratio == null ? '—' : num(ratio, 2)}</Stat>
+        {byLang ? (
+          <>
+            {!!r.php_test_files && <Stat label="PHP tests">{num(r.php_test_files)} {plural(r.php_test_files, 'file')} <Muted>· ~{num(r.php_test_cases_approx)} cases</Muted></Stat>}
+            {!!r.js_test_files && <Stat label="JS tests">{num(r.js_test_files)} {plural(r.js_test_files, 'file')} <Muted>· ~{num(r.js_test_cases_approx)} cases</Muted></Stat>}
+          </>
+        ) : <Stat label="Test files">{num(r.test_files)}</Stat>}
+        <Stat label="Test lines">{num(r.test_sloc)}</Stat>
+      </Stats>
+      {r.coverage && <Note>Coverage: {r.coverage}</Note>}
+    </>
+  );
+};
 
 /** A practices-shaped checklist: what is missing in one table, what is in place (or doesn't apply) folded
  *  under it. Each check names its group and explains itself on hover. `ungraded` names what
@@ -151,6 +163,27 @@ export const SizeCard: CardBody = ({ r }) => {
 };
 
 // ---- results: the answer each card leads with --------------------------------
+
+/** The report card's measure for this step, as model.ts labels it. */
+const TESTS_MEASURE = 'PHP/JS test lines per production line';
+// By the grade's points (4 = A … 0 = F): C and below are worth adding tests for later; A and B leave nothing to do.
+const TESTS_URGENCY: Urgency[] = ['later', 'later', 'later', 'none', 'none'];
+
+/** The answer: how much test code there is beside the production code, and its grade. */
+TestsCard.result = ({ r, s }) => {
+  const ratio = metric('tests')(s);
+  if (!isNum(r.test_sloc)) return null;
+  const files = isNum(r.php_test_files) || isNum(r.js_test_files) ? (r.php_test_files || 0) + (r.js_test_files || 0) : r.test_files || 0;
+  const m = reportCard(s).cats.flatMap((cat) => cat.measures).find((x) => x.label === TESTS_MEASURE);
+  const grade = m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : '';
+  if (!files || !r.test_sloc) return { sentence: `No automated tests found${grade}`, urgency: ratio == null ? 'none' : 'later', allClear: false };
+  return {
+    sentence: `${ratio == null ? 'Tests found, but no PHP or JavaScript production code to compare them with'
+      : `${num(ratio, 2)} lines of test code per line of production code`}${grade}; ${num(files)} test ${plural(files, 'file')}`,
+    urgency: m?.pts != null ? TESTS_URGENCY[m.pts] : 'none',
+    allClear: false,
+  };
+};
 
 /** Passed and applicable graded checks in one group: the counts behind ai_pct and docs_pct. */
 const groupScore = (checks: Summary[], group: string) => {
