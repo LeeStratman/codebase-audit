@@ -1,14 +1,16 @@
 // Maintainability step cards: complexity, duplication, smells, comments,
 // phpmetrics, the architecture map, detected modules, the Modularity Maturity
 // Index and design.
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 
-import { H3, Mono, Muted, Note, Tip, ToneBadge, Tiles, type Tone, type Urgency, num, pct, plural } from '@/components/kit';
+import { Fold, H3, Mono, Muted, Note, ToneBadge, Tiles, type Tone, type Urgency, num, pct, plural } from '@/components/kit';
 import { type Band, MetricTile } from '@/components/metric-tile';
+import { ShowMore } from '@/components/show-more';
 import { SimpleTable } from '@/components/simple-table';
 import { gpaLetter, reportCard } from '@/lib/grading';
 import { classGroups, classJobs, fixFirstItems, isBigClass } from '@/lib/grading/fix-first';
 import type { Summary } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 import { type CardBody, Path, Stat, Stats, isNum } from '../parts';
 import { CouplingSection } from './coupling';
@@ -211,7 +213,7 @@ const SMELLS = [
   { id: 'long_function', label: 'Long functions', why: 'Hard to read, test and reuse. Split into smaller functions that each do one thing.' },
   { id: 'large_class', label: 'Large classes', why: 'A class doing too many jobs. Every change touches it, and it is hard to test alone. Extract the separate responsibilities.' },
   { id: 'long_parameter_list', label: 'Long parameter lists', why: 'Callers have to know too much, and arguments get passed in the wrong order. Group them into a parameter object or pass the object they come from.' },
-  { id: 'data_clump', label: 'Data clumps', why: 'The same values always travel together: a concept that has no name yet. Introduce a value object (e.g. a Donor or Address) and pass that.' },
+  { id: 'data_clump', label: 'Data clumps', why: 'The same values always travel together: a concept that has no name yet. Introduce a value object (e.g. a Donor or Address) and pass that. Framework-imposed signatures (WordPress hooks, Slim handlers) are listed in config/smells.json.' },
   { id: 'mysterious_name', label: 'Mysterious names', why: 'A name that doesn\'t say what it holds makes the reader work it out, and makes the code harder to search. Rename it.' },
   { id: 'change_coupling', label: 'Change coupling', why: 'Files in different folders that nearly always change together (shotgun surgery): one change needs edits in several places. Move what they share together, or make one own it.' },
 ];
@@ -284,7 +286,9 @@ const SMELL_ROWS: Record<string, (r: Summary[]) => React.ReactNode> = {
     <SimpleTable
       headers={['Parameters that travel together', 'Functions', 'For example']}
       rows={r.map((c) => [<Mono>{c.params.join(', ')}</Mono>, <>{num(c.functions)} <Muted>in {num(c.files)} {plural(c.files, 'file')}</Muted></>,
-        (c.examples as Summary[]).slice(0, 3).map((e, i) => <Located key={i} name={e.function} file={e.file} at={e} note={note(SMELL_NOTE.data_clump(c, e))} />)])}
+        <ShowMore items={(c.examples as Summary[]).slice(0, 3)} mode={{ kind: 'all', cap: 1 }}>
+          {(shown) => shown.map((e, i) => <Located key={i} name={e.function} file={e.file} at={e} note={note(SMELL_NOTE.data_clump(c, e))} />)}
+        </ShowMore>])}
       text={[2]} wrap={[0, 2]}
     />
   ),
@@ -303,14 +307,39 @@ const SMELL_ROWS: Record<string, (r: Summary[]) => React.ReactNode> = {
 
 /** A titled list inside the smells and comments cards, with why it matters. */
 function Smell({ title, aside, why, children, shown, count }: {
-  title: string; aside: React.ReactNode; why: string; children: React.ReactNode; shown: number; count: number;
+  title: string; aside: React.ReactNode; why?: string; children: React.ReactNode; shown: number; count: number;
 }) {
   return (
     <div className="mt-4">
-      <H3>{title} <span className="text-fine font-normal text-muted-foreground">{aside}</span></H3>
-      <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">{why}</p>
+      <H3>{title} <span className="text-fine font-normal text-muted-foreground">{aside}{count > shown && ` · the report lists ${num(shown)}`}</span></H3>
+      {why && <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">{why}</p>}
       {children}
-      {count > shown && <Note>The report lists {num(shown)} of these {num(count)}.</Note>}
+    </div>
+  );
+}
+
+/** Each kind of smell with its count; the one picked shows its list below. Kinds with none listed can't be picked. */
+function SmellPicker({ counts, listed, picked, onPick }: {
+  counts: Record<string, number>; listed: (id: string) => boolean; picked: string | undefined; onPick: (id: string) => void;
+}) {
+  return (
+    <div role="group" aria-label="Kinds of smell" className="mb-1 grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2">
+      {SMELLS.map((k) => {
+        const on = k.id === picked;
+        return (
+          <button
+            key={k.id} type="button" aria-pressed={on} disabled={!listed(k.id)} onClick={() => onPick(k.id)}
+            className={cn(
+              'rounded-md border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+              on ? 'border-foreground/60 bg-muted' : 'enabled:cursor-pointer enabled:hover:bg-muted/60',
+              'disabled:border-dashed disabled:opacity-60',
+            )}
+          >
+            <span className="block text-label text-muted-foreground">{k.label}</span>
+            <span className="font-semibold tabular-nums">{num(counts[k.id])}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -318,53 +347,35 @@ function Smell({ title, aside, why, children, shown, count }: {
 export const SmellsCard: CardBody = ({ r }) => {
   const c = r.counts || {};
   const th = r.thresholds || {};
-  const kinds = SMELLS.filter((k) => (r.top?.[k.id] || []).length);
-  const hubs: Summary[] = r.top?.hub_files || [];
+  const listed = (id: string) => (r.top?.[id] || []).length > 0;
+  const [picked, setPicked] = useState(() => SMELLS.find((k) => listed(k.id))?.id);
+  const k = SMELLS.find((x) => x.id === picked);
   const accepted: Summary[] = r.top?.accepted_data_clump || [];
-  const also: React.ReactNode[] = [
-    r.also?.duplicated_code != null && `Duplicated code (graded under Duplication): ${num(r.also.duplicated_code)} blocks.`,
-    r.also?.lazy_class ? `${num(r.also.lazy_class)} lazy class${r.also.lazy_class === 1 ? '' : 'es'} (one method of ≤5 lines), listed but not counted.` : null,
-    hubs.length > 0 && (
-      <>Left out of change coupling as hub files (in over a quarter of commits): {hubs.map((h, i) => (
-        <Fragment key={h.file}>{i > 0 && ', '}<Mono>{h.file}</Mono> {pct(h.share_pct)}</Fragment>
-      ))}.</>
-    ),
-    ...Object.entries(r.not_measured || {}).map(([k, v]) => `Not measured: ${k.replace(/_/g, ' ')} (${v}).`),
-  ].filter(Boolean);
   return (
     <>
-      <Stats>
-        {SMELLS.map((k) => (
-          <Tip key={k.id} title={k.label} body={`${th[k.id] ? `Counted: ${th[k.id]}.` : ''}\n\n${k.why}`}>
-            <div tabIndex={0} className="cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-              <dt className="text-label text-muted-foreground">{k.label}</dt>
-              <dd className="font-semibold tabular-nums">{num(c[k.id])}</dd>
-            </div>
-          </Tip>
-        ))}
-        <Stat label="Functions with a smell">{pct(r.functions_with_smell_pct)}</Stat>
-      </Stats>
-      {kinds.length ? kinds.map((k) => (
-        <Smell key={k.id} title={k.label} aside={`${num(c[k.id])} · ${th[k.id] || ''}`} why={k.why} shown={r.top[k.id].length} count={c[k.id]}>
-          {SMELL_ROWS[k.id](r.top[k.id])}
-        </Smell>
-      )) : <Note>No smells found by these heuristics.</Note>}
+      <SmellPicker counts={c} listed={listed} picked={picked} onPick={setPicked} />
+      <p className="text-fine text-muted-foreground">{pct(r.functions_with_smell_pct)} of functions have a smell. Pick a kind to see its list.</p>
+      {k ? (
+        <div>
+          <Smell title={k.label} aside={num(c[k.id])} why={`${th[k.id] ? `Counted: ${th[k.id]}. ` : ''}${k.why}`} shown={r.top[k.id].length} count={c[k.id]}>
+            {SMELL_ROWS[k.id](r.top[k.id])}
+          </Smell>
+        </div>
+      ) : <Note>No smells found by these heuristics.</Note>}
       {accepted.length > 0 && (
-        <Smell title="Data clumps accepted for this repo" aside={`${num(accepted.length)} · listed, not counted`}
-          why="Reviewed and kept on purpose, for the reason given. To list one as a smell again, remove it from accepted_data_clumps in config/smells.json."
-          shown={accepted.length} count={accepted.length}>
-          <SimpleTable
-            headers={['Parameters', 'Functions', 'Why it stays']}
-            rows={accepted.map((c) => [<Mono>{c.params.join(', ')}</Mono>, num(c.functions), c.reason])}
-            text={[2]} wrap={[0, 2]}
-          />
-        </Smell>
+        <div className="mt-4">
+          <Fold label={`${num(accepted.length)} ${plural(accepted.length, 'data clump')} accepted for this repo: listed, not counted`}>
+            <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">
+              Reviewed and kept on purpose, for the reason given. To list one as a smell again, remove it from accepted_data_clumps in config/smells.json.
+            </p>
+            <SimpleTable
+              headers={['Parameters', 'Functions', 'Why it stays']}
+              rows={accepted.map((c) => [<Mono>{c.params.join(', ')}</Mono>, num(c.functions), c.reason])}
+              text={[2]} wrap={[0, 2]}
+            />
+          </Fold>
+        </div>
       )}
-      {also.length > 0 && <Note>{also.map((a, i) => <Fragment key={i}>{i > 0 && ' '}{a}</Fragment>)}</Note>}
-      <Note>
-        Hook callbacks and framework-imposed signatures (WordPress hooks, Slim handlers) are left out of data clumps, and so is a
-        value object&rsquo;s own constructor; the framework list is in <code>config/smells.json</code>.
-      </Note>
     </>
   );
 };
@@ -381,6 +392,21 @@ SmellsCard.about = () => (
   </>
 );
 
+/** What else the step found or left out, for the card's footer. */
+function smellsAlso(r: Summary): React.ReactNode[] {
+  const hubs: Summary[] = r.top?.hub_files || [];
+  return [
+    r.also?.duplicated_code != null && `Duplicated code (graded under Duplication): ${num(r.also.duplicated_code)} blocks.`,
+    r.also?.lazy_class ? `${num(r.also.lazy_class)} lazy ${plural(r.also.lazy_class, 'class', 'classes')} (one method of ≤5 lines), listed but not counted.` : null,
+    hubs.length > 0 && (
+      <>Left out of change coupling as hub files (in over a quarter of commits): {hubs.map((h, i) => (
+        <Fragment key={h.file}>{i > 0 && ', '}<Mono>{h.file}</Mono> {pct(h.share_pct)}</Fragment>
+      ))}.</>
+    ),
+    ...Object.entries(r.not_measured || {}).map(([k, v]) => `Not measured: ${k.replace(/_/g, ' ')} (${v}).`),
+  ].filter(Boolean);
+}
+
 /** The answer: how many smells, their density and its grade. The lists stay unless there are none. */
 SmellsCard.result = ({ r, s }) => {
   if (!isNum(r.total)) return null;
@@ -390,6 +416,7 @@ SmellsCard.result = ({ r, s }) => {
     sentence: `${num(r.total)} ${plural(r.total, 'smell')}${isNum(r.per_kloc) ? `, ${num(r.per_kloc, 2)} per 1,000 lines` : ''}${m?.pts != null ? ` (grade ${gpaLetter(m.pts)})` : ''}`,
     urgency: m?.pts != null ? SMELLS_URGENCY[m.pts] : 'later',
     allClear: false,
+    explanations: smellsAlso(r),
   };
 };
 
