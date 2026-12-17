@@ -1,14 +1,13 @@
 // Standards, testing, delivery and size step cards: PHPCS, tests, CI and
 // repository practices, AI steering and docs, and size.
-import { Fold, H3, Mono, Muted, Note, Tiles, Tip, ToneBadge, num, pct, plural } from '@/components/kit';
-import { type Band, MetricTile } from '@/components/metric-tile';
+import { Fold, H3, Mono, Muted, Note, Tip, ToneBadge, num, plural } from '@/components/kit';
 import { SimpleTable } from '@/components/simple-table';
 import { Badge } from '@/components/ui/badge';
+import { METRICS } from '@/lib/grading';
 import type { Summary } from '@/lib/store';
 
 import { type CardBody, Path, Stat, Stats, kv, isNum } from '../parts';
 
-const highBand = (good: number, warn: number) => (v: number): Band => (v >= good ? 'good' : v >= warn ? 'warn' : 'bad');
 const Plain = ({ children }: { children: React.ReactNode }) => <Badge variant="secondary" className="font-semibold">{children}</Badge>;
 
 export const PhpcsCard: CardBody = ({ r }) => {
@@ -108,17 +107,22 @@ export const GuidanceCard: CardBody = ({ r }) => {
   const inv: Summary[] = r.inventory || [];
   return (
     <>
-      <Tiles>
-        <MetricTile label="AI steering" value={pct(r.ai_pct)} band={r.ai_pct == null ? 'na' : highBand(80, 40)(r.ai_pct)} meaning="of checks pass" />
-        <MetricTile label="Docs" value={pct(r.docs_pct)} band={r.docs_pct == null ? 'na' : highBand(80, 50)(r.docs_pct)} meaning="of checks that apply" />
-        <MetricTile label="AI guidance files" value={num(inv.length)} meaning="instructions, skills, config" />
-      </Tiles>
-      <H3>What steers AI here</H3>
-      <SimpleTable
-        headers={['Kind', 'Path', 'Scope', 'Detail']}
-        rows={inv.map((i) => [GUIDANCE_KIND[i.kind] || i.kind, <Path file={i.path} />, i.scope, <Muted>{i.detail}</Muted>])}
-        text={[0, 1, 2, 3]} wrap={[3]} empty="No CLAUDE.md, AGENTS.md, .claude/ configuration or editor rules found."
-      />
+      {inv.length > 0 && (
+        <>
+          <H3>What steers AI here</H3>
+          <SimpleTable
+            headers={['File', 'What it holds']}
+            rows={inv.map((i) => [
+              <div className="[overflow-wrap:anywhere]">
+                <Path file={i.path} />
+                <div className="text-fine text-muted-foreground">{GUIDANCE_KIND[i.kind] || i.kind}{i.scope && i.scope !== 'root' ? ` · for ${i.scope}` : ''}</div>
+              </div>,
+              <Muted>{i.detail}</Muted>,
+            ])}
+            text={[1]} wrap={[0, 1]}
+          />
+        </>
+      )}
       <Checklist checks={r.checks} heading="Check" ungraded="not counted" />
     </>
   );
@@ -147,6 +151,29 @@ export const SizeCard: CardBody = ({ r }) => {
 };
 
 // ---- results: the answer each card leads with --------------------------------
+
+/** Passed and applicable graded checks in one group: the counts behind ai_pct and docs_pct. */
+const groupScore = (checks: Summary[], group: string) => {
+  const cs = checks.filter((k) => k.group === group && k.graded && k.ok != null);
+  return { passed: cs.filter((k) => k.ok).length, applicable: cs.length };
+};
+
+/** The answer: whether AI assistants get instructions, and how much of each checklist passes. Not graded,
+ *  so it asks for a fix only when a share is in its measure's red band (the bands the tiles elsewhere use). */
+GuidanceCard.result = ({ r }) => {
+  const checks = (r.checks || []) as Summary[];
+  if (!checks.length || !isNum(r.ai_pct) || !isNum(r.docs_pct)) return null;
+  const ai = groupScore(checks, 'AI steering');
+  const docs = groupScore(checks, 'Documentation');
+  const instructions = checks.find((k) => k.id === 'ai_instructions')?.ok !== false;
+  const bad = (id: string, v: number) => METRICS.find((m) => m.id === id)?.band?.(v) === 'bad';
+  return {
+    sentence: `${instructions ? `${num(ai.passed)} of ${num(ai.applicable)} AI steering checks pass` : 'No instructions for AI assistants (CLAUDE.md, AGENTS.md or editor rules)'}; `
+      + `${num(docs.passed)} of ${num(docs.applicable)} documentation checks that apply pass`,
+    urgency: bad('ai', r.ai_pct) || bad('docs', r.docs_pct) ? 'later' : 'none',
+    allClear: false,
+  };
+};
 
 /** The answer: what CI checks, whether production waits for them, and how much of the checklist is in
  *  place. Its urgency is the CI part's, as the Fix-first list ranks it: an ungated production deploy next,
