@@ -50,12 +50,13 @@ export function ReleaseDefects({ r }: { r: Summary }) {
   );
 }
 
-export function ReleaseTable({ list }: { list: Summary[] }) {
+/** Releases, newest first as given; the first `limit` (default 20) before "Show all". */
+export function ReleaseTable({ list, limit = 20 }: { list: Summary[]; limit?: number | null }) {
   return (
     <SimpleTable
       headers={['Released', 'Repository', 'RFC', 'Commits', 'Lead time (days)', 'Defects shipped']}
       rows={list.map((r) => [r.date, repoLink(r.repo), <Mono>{r.rfc || '—'}</Mono>, num(r.commits), num(r.lead_time_days), <ReleaseDefects r={r} />])}
-      text={[2, 5]} wrap={[2, 5]} empty="No releases match."
+      text={[2, 5]} wrap={[2, 5]} empty="No releases match." limit={limit}
     />
   );
 }

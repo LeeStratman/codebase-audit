@@ -9,7 +9,8 @@ import type { Dataset } from '@/lib/store';
 export type { Source, Confidence, BugItem, LeadScope, LeadTally } from '@/lib/lead-count';
 export { items, leadCount, tally } from '@/lib/lead-count';
 
-export const SHOW = 300;
+/** Leads the queue shows at a time. */
+export const BUGS_PAGE = 50;
 export const DETECTORS: Record<string, string> = {
   'clone-divergence': 'Copy missed a fix',
   'fix-propagation': 'Fixed code still elsewhere',

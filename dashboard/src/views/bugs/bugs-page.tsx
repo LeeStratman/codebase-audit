@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { chipClass as chip } from '@/components/chip';
 import { MetricTile } from '@/components/metric-tile';
 import { PageHeader } from '@/components/page-header';
+import { ShowMore } from '@/components/show-more';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -15,7 +16,7 @@ import type { Dataset } from '@/lib/store';
 
 import { ByRepoCard, ReliabilityCard, SuggestionsCard } from './detail-cards';
 import { LeadRow } from './lead-row';
-import { SHOW, filter, items, latestRun } from './model';
+import { BUGS_PAGE, filter, items, latestRun } from './model';
 
 const ALL = '__all__';
 
@@ -66,7 +67,6 @@ function Queue({ filters, data }: { filters: BugFilters; data: Dataset }) {
   };
 
   const rows = filter(all, f);
-  const shown = rows.slice(0, SHOW);
   const triageHidden = f.repos?.length && (!f.sources?.length || f.sources.includes('triage'));
   const pickRepo = (repo: string) => {
     update({ ...f, repos: [repo] });
@@ -127,11 +127,14 @@ function Queue({ filters, data }: { filters: BugFilters; data: Dataset }) {
         </div>
         <p className="mt-2 mb-1 text-fine text-muted-foreground" aria-live="polite">
           {rows.length.toLocaleString()} lead{rows.length === 1 ? '' : 's'}
-          {rows.length > shown.length && `, showing the first ${shown.length}`}
           {triageHidden ? '. Jira candidates aren’t tied to a repository, so a repository filter hides them' : ''}.
         </p>
-        {shown.length
-          ? <div className="[&>*:first-child]:border-t-0">{shown.map((b) => <LeadRow key={`${b.source}:${b.id}`} item={b} run={latestRun(data, b.repo)} />)}</div>
+        {rows.length
+          ? (
+            <ShowMore items={rows} mode={{ kind: 'paged', page: BUGS_PAGE }} resetKey={JSON.stringify(f)}>
+              {(shown) => <div className="[&>*:first-child]:border-t-0">{shown.map((b) => <LeadRow key={`${b.source}:${b.id}`} item={b} run={latestRun(data, b.repo)} />)}</div>}
+            </ShowMore>
+          )
           : <p className="py-2 text-sm text-muted-foreground">No leads match these filters.</p>}
       </Card>
 
