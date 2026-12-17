@@ -379,20 +379,59 @@ export const DependenciesCard: CardBody = ({ r }) => {
   );
 };
 
+type LibCopies = { library: string; version: string; advisories: string[]; files: string[] };
+
+/** Copies of the same library and version together, those with the most advisories first. */
+function libCopies(libs: Summary[]): LibCopies[] {
+  const by = new Map<string, LibCopies>();
+  for (const l of libs) {
+    const key = `${l.library}\u0000${l.version}`;
+    const g: LibCopies = by.get(key) ?? { library: l.library, version: l.version, advisories: l.advisories || [], files: [] };
+    g.files.push(l.file);
+    by.set(key, g);
+  }
+  return [...by.values()].sort((a, b) => b.advisories.length - a.advisories.length || a.library.localeCompare(b.library) || a.version.localeCompare(b.version));
+}
+
 export const VendoredCard: CardBody = ({ r }) => (
   <SimpleTable
-    headers={['Library', 'Version', 'File', 'Advisories']}
-    rows={((r.libraries || []) as Summary[]).map((l) => [
-      l.library, l.version, <Path file={l.file} />,
-      (l.advisories || []).length
-        ? <span className="inline-flex flex-wrap gap-1">{(l.advisories as string[]).map((a) => <ToneBadge key={a} tone="bad">{a}</ToneBadge>)}</span>
+    headers={['Library', 'Known advisories']}
+    rows={libCopies((r.libraries || []) as Summary[]).map((g) => [
+      <div className="[overflow-wrap:anywhere]">
+        <span className="font-semibold">{g.library} {g.version}</span>
+        {g.files.length > 1 && <Muted> · {num(g.files.length)} copies</Muted>}
+        <ShowMore items={g.files} mode={{ kind: 'all', cap: 3 }}>
+          {(shown) => shown.map((f) => <div key={f} className="text-fine"><Path file={f} /></div>)}
+        </ShowMore>
+      </div>,
+      g.advisories.length
+        ? <span className="inline-flex flex-wrap gap-1">{g.advisories.map((a) => <ToneBadge key={a} tone="bad" className="h-auto whitespace-normal text-left">{a}</ToneBadge>)}</span>
         : <ToneBadge tone="good">none known</ToneBadge>,
     ])}
-    text={[2, 3]} wrap={[3]} empty="No copied-in libraries detected."
+    text={[1]} wrap={[0, 1]} empty="No copied-in libraries detected."
   />
 );
 
 // ---- results: the answer each card leads with --------------------------------
+
+/** The answer: how many copies have known advisories, and which versions. As the Fix-first list
+ *  ranks them, a copied-in library with a known vulnerability is a live exposure (now). */
+VendoredCard.result = ({ r }) => {
+  const libs = r.libraries as Summary[] | undefined;
+  if (!Array.isArray(libs)) return null;
+  if (!libs.length) return { sentence: 'No copied-in PHPMailer, Braintree PHP SDK or jQuery found', urgency: 'none', allClear: true };
+  const bad = libs.filter((l) => (l.advisories || []).length);
+  const copies = `${num(libs.length)} copied-in ${plural(libs.length, 'library', 'libraries')}`;
+  if (!bad.length) return { sentence: `${copies}, none with known vulnerabilities`, urgency: 'none', allClear: false };
+  const names = libCopies(bad).map((g) => `${g.library} ${g.version}`);
+  const listed = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${num(names.length - 3)} more` : names.join(', ');
+  return {
+    sentence: `${bad.length === libs.length ? copies : `${num(bad.length)} of ${copies}`} ${bad.length === 1 ? 'has' : 'have'} known vulnerabilities: ${listed}`,
+    urgency: 'now',
+    allClear: false,
+    explanations: ['A copied-in library never gets security updates, and no package audit sees it. Replace it with the package manager’s version, or update the copy by hand.'],
+  };
+};
 
 SecretsCard.result = ({ r }) => {
   if (!isNum(r.findings)) return null;
