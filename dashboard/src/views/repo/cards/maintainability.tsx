@@ -67,10 +67,6 @@ function functionNote(f: ComplexFunction): string {
 
 export const ComplexityCard: CardBody = ({ r }) => (
   <>
-    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-      Complexity (cyclomatic, CCN) counts the paths through a function: each if, loop, case, && or || adds one.
-      Up to {CCN_LIMIT} is easy to read and test; over {CCN_LIMIT} is worth simplifying; over {CCN_SPLIT} should be split.
-    </p>
     <Stats>
       <Stat label={`Over ${CCN_LIMIT}`}>{num(r.functions_ccn_gt_10)} <Muted>({pct(r.pct_ccn_gt_10)})</Muted></Stat>
       <Stat label={`Over ${CCN_SPLIT}`}>{num(r.functions_ccn_gt_20)}</Stat>
@@ -93,6 +89,14 @@ export const ComplexityCard: CardBody = ({ r }) => (
       })}
       wrap={[0]}
     />
+  </>
+);
+
+/** What the card measures, for its footer. */
+ComplexityCard.about = () => (
+  <>
+    Complexity (cyclomatic, CCN) counts the paths through a function: each if, loop, case, && or || adds one.
+    Up to {CCN_LIMIT} is easy to read and test; over {CCN_LIMIT} is worth simplifying; over {CCN_SPLIT} should be split.
   </>
 );
 
@@ -141,10 +145,6 @@ function copyNote(b: Summary, l: Summary): string {
 
 export const DuplicationCard: CardBody = ({ r }) => (
   <>
-    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-      Code copied from one place to another, at least 3 lines that do work. Imports, file headers, declarations and
-      registrations (add_action, register_rest_route, registerBlockType and their option arrays) repeat by design and are left out.
-    </p>
     <Stats>
       {r.substantive_duplicate_pct != null && <Stat label="Code that is copied">{share(r.substantive_duplicate_pct)}</Stat>}
       <Stat label="Blocks worth acting on">{num(r.blocks_excluding_imports_and_headers)} <Muted>of {num(r.blocks)} found</Muted></Stat>
@@ -171,6 +171,14 @@ export const DuplicationCard: CardBody = ({ r }) => (
       ])}
       text={[1]} wrap={[0, 1]} className="[&_td:first-child]:w-[11rem]"
     />
+  </>
+);
+
+/** What the card measures, for its footer. */
+DuplicationCard.about = () => (
+  <>
+    Code copied from one place to another, at least 3 lines that do work. Imports, file headers, declarations and
+    registrations (add_action, register_rest_route, registerBlockType and their option arrays) repeat by design and are left out.
   </>
 );
 
@@ -302,7 +310,7 @@ function Smell({ title, aside, why, children, shown, count }: {
       <H3>{title} <span className="text-fine font-normal text-muted-foreground">{aside}</span></H3>
       <p className="mb-2 max-w-[85ch] text-fine text-muted-foreground">{why}</p>
       {children}
-      {count > shown && <Note>Showing {num(shown)} of {num(count)}.</Note>}
+      {count > shown && <Note>The report lists {num(shown)} of these {num(count)}.</Note>}
     </div>
   );
 }
@@ -325,10 +333,6 @@ export const SmellsCard: CardBody = ({ r }) => {
   ].filter(Boolean);
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
-        Open a file to see the code and why it is listed.
-      </p>
       <Stats>
         {SMELLS.map((k) => (
           <Tip key={k.id} title={k.label} body={`${th[k.id] ? `Counted: ${th[k.id]}.` : ''}\n\n${k.why}`}>
@@ -368,6 +372,14 @@ export const SmellsCard: CardBody = ({ r }) => {
 // By the grade's own points for smells per 1,000 lines (4 = A … 0 = F): C and below are quality
 // debt to fix later; A and B leave nothing to do. As the PHPStan card.
 const SMELLS_URGENCY: Urgency[] = ['later', 'later', 'later', 'none', 'none'];
+
+/** What the card measures, for its footer. */
+SmellsCard.about = () => (
+  <>
+    Smells are design weaknesses, not bugs (Fowler and Beck, <i>Refactoring</i>): each is a prompt to look, and some will be deliberate.
+    Open a file to see the code and why it is listed.
+  </>
+);
 
 /** The answer: how many smells, their density and its grade. The lists stay unless there are none. */
 SmellsCard.result = ({ r, s }) => {
@@ -460,10 +472,6 @@ export const CommentsCard: CardBody = ({ r }) => {
   ].filter(Boolean);
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        Comments that cost readers time: old code kept in comments, TODO markers left behind, and doc comments that describe the wrong
-        parameters. Shown for context; none of this is graded. Open a file to see the comment and why it is listed.
-      </p>
       <Stats>
         <Stat label="Commented-out lines">{num(co.lines)}</Stat>
         <Stat label="Markers">{num(mk.total)}{kindNote && <> <Muted>{kindNote}</Muted></>}</Stat>
@@ -487,6 +495,14 @@ const markerKind = (byKind: Record<string, number> | undefined) => {
   const present = Object.entries(byKind || {}).filter(([, n]) => n);
   return present.length === 1 ? `${present[0][0]} ` : '';
 };
+
+/** What the card measures, for its footer. */
+CommentsCard.about = () => (
+  <>
+    Comments that cost readers time: old code kept in comments, TODO markers left behind, and doc comments that describe the wrong
+    parameters. Shown for context; none of this is graded. Open a file to see the comment and why it is listed.
+  </>
+);
 
 /** The answer: what was found. Not graded, so only mismatched doc comments, which tell readers the wrong thing, ask for a fix. */
 CommentsCard.result = ({ r }) => {
@@ -586,10 +602,6 @@ function classNote(c: Summary): string {
 
 export const PhpmetricsCard: CardBody = ({ r }) => (
   <>
-    <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-      phpmetrics&rsquo; maintainability index (MI) scores each PHP class from its size, complexity and comments: under 65 is hard to
-      maintain, 65 to 85 moderate, 85 and over good. Classes only, so procedural code isn&rsquo;t covered.
-    </p>
     <Stats>
       <Stat label="Classes">{num(r.classes)}</Stat>
       <Stat label="Mean MI">{num(r.mi_mean, 1)}</Stat>
@@ -612,6 +624,14 @@ export const PhpmetricsCard: CardBody = ({ r }) => (
       wrap={[0]}
     />
     {(r.lowest_mi || []).some((c: Summary) => !c.file) && <Note>A class without a file comes from a run made before files were recorded. Audit the repo again to link it.</Note>}
+  </>
+);
+
+/** What the card measures, for its footer. */
+PhpmetricsCard.about = () => (
+  <>
+    phpmetrics&rsquo; maintainability index (MI) scores each PHP class from its size, complexity and comments: under 65 is hard to
+    maintain, 65 to 85 moderate, 85 and over good. Classes only, so procedural code isn&rsquo;t covered.
   </>
 );
 
@@ -770,7 +790,7 @@ function CoverageNote({ c }: { c?: CoverageStatus }) {
   );
 }
 
-export const ArchitectureCard: CardBody = ({ r, s }) => {
+export const ArchitectureCard: CardBody = ({ r }) => {
   const issues = (r.top_issues || []) as Summary[];
   const groups = ARCH_GROUPS.map((g) => ({ ...g, items: issues.filter((i) => i.kind === g.kind) })).filter((g) => g.items.length);
   const counted: Record<string, number | undefined> = {
@@ -779,11 +799,6 @@ export const ArchitectureCard: CardBody = ({ r, s }) => {
   };
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        How the code depends on itself, from the application-viewer&rsquo;s map: loops between files, the layer rules in the architecture
-        config, code nothing calls, and REST routes and calls that don&rsquo;t match. Open a finding to see the line behind it.
-        {r.has_map && <> <a href={mapUrl(s)} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">Open the architecture map ↗</a></>}
-      </p>
       <Tiles>
         <MetricTile label="Cycles" value={num(r.cycles)} band={r.cycles ? 'warn' : 'na'} meaning={`${num(r.module_cycles)} between modules, ${num(r.file_cycles)} between files`} />
         <MetricTile label="Layer rules broken" value={r.rules ? num(r.boundary_violations) : '—'} band={r.boundary_violations ? 'bad' : 'na'}
@@ -809,6 +824,15 @@ export const ArchitectureCard: CardBody = ({ r, s }) => {
     </>
   );
 };
+
+/** What the card measures, for its footer. */
+ArchitectureCard.about = ({ r, s }) => (
+  <>
+    How the code depends on itself, from the application-viewer&rsquo;s map: loops between files, the layer rules in the architecture
+    config, code nothing calls, and REST routes and calls that don&rsquo;t match. Open a finding to see the line behind it.
+    {r.has_map && <> <a href={mapUrl(s)} target="_blank" rel="noopener" className="text-link underline-offset-4 hover:underline">Open the architecture map ↗</a></>}
+  </>
+);
 
 /** The answer. Its urgency is the most urgent of Fix-first's own architecture items, so the card and the action list agree. */
 ArchitectureCard.result = ({ r, s }) => {
@@ -864,12 +888,6 @@ export const ModulesCard: CardBody = ({ r }) => {
   const reached = reachedUnits((r.worst_breaks || []) as Break[]);
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        A module is a part of the code that names itself as one: a composer autoload prefix, a package or a declared folder. Each is
-        checked on three rules, from 0 to 10: it shows the rest of the code a small <i>public interface</i>, other code goes through
-        that interface rather than <i>reaching into its implementation</i>, and it <i>stays out of other modules</i>&rsquo; insides.
-        The repository&rsquo;s figure weights each module by its lines. Reported, not graded.
-      </p>
       <Tiles>
         <MetricTile label="Encapsulation" value={<Out10 v={r.grade} />} band={mmiBand(r.grade)}
           meaning={r.grade == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
@@ -933,6 +951,16 @@ export const ModulesCard: CardBody = ({ r }) => {
     </>
   );
 };
+
+/** What the card measures, for its footer. */
+ModulesCard.about = () => (
+  <>
+    A module is a part of the code that names itself as one: a composer autoload prefix, a package or a declared folder. Each is
+    checked on three rules, from 0 to 10: it shows the rest of the code a small <i>public interface</i>, other code goes through
+    that interface rather than <i>reaching into its implementation</i>, and it <i>stays out of other modules</i>&rsquo; insides.
+    The repository&rsquo;s figure weights each module by its lines. Reported, not graded.
+  </>
+);
 
 /** The answer: the grade and its weakest rule. Reported, not graded, with no Fix-first rule, so nothing to do. */
 ModulesCard.result = ({ r }) => {
@@ -1034,11 +1062,6 @@ export const MmiCard: CardBody = ({ r }) => {
   ]));
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        Lilienthal&rsquo;s Modularity Maturity Index scores how well the code holds the shape it was meant to have, from 0 to 10:
-        modularity counts 45%, hierarchy 30% and patterns 25%. Reported, not graded. Criteria marked <i>reviewer</i> come from an AI
-        review and can vary between runs; open one of its examples to see the code it points to.
-      </p>
       <Tiles>
         <MetricTile label="MMI" value={<Out10 v={r.mmi} />} band={mmiBand(r.mmi)}
           meaning={r.mmi == null ? `incomplete: ${(r.incomplete || []).join(', ')} not measured` : 'reported, not graded'} />
@@ -1092,6 +1115,15 @@ export const MmiCard: CardBody = ({ r }) => {
     </>
   );
 };
+
+/** What the card measures, for its footer. */
+MmiCard.about = () => (
+  <>
+    Lilienthal&rsquo;s Modularity Maturity Index scores how well the code holds the shape it was meant to have, from 0 to 10:
+    modularity counts 45%, hierarchy 30% and patterns 25%. Reported, not graded. Criteria marked <i>reviewer</i> come from an AI
+    review and can vary between runs; open one of its examples to see the code it points to.
+  </>
+);
 
 /** The answer: the index and where it loses most. Reported, not graded, with no Fix-first rule, so nothing to do. */
 MmiCard.result = ({ r }) => {
@@ -1191,11 +1223,6 @@ export const DesignCard: CardBody = ({ r }) => {
   const rules = [...(r.structure_rules || []), ...(r.rule_docs || [])] as string[];
   return (
     <>
-      <p className="mb-3 max-w-[85ch] text-body text-muted-foreground">
-        Where the PHP code keeps its database queries, request input and outside calls, and whether files with one job stay on it:
-        {wp ? ' templates only display, bootstrap files only load the rest,' : ''} constructors only build their object and no state is shared through globals.
-        Read from the code with patterns, so a finding is worth a look rather than proof. Open a file to see the lines and what to do.
-      </p>
       {!wp && <Note>Not WordPress code, so templates and functions.php aren’t checked: an index.php here is a front controller.</Note>}
       {found.map((f) => (
         <Smell key={f.id} title={f.title} aside={`${num(f.count)} ${plural(f.count, f.unit, f.unit === 'class' ? 'classes' : undefined)}`} why={f.why} shown={f.shown} count={f.count}>{f.body}</Smell>
@@ -1296,6 +1323,15 @@ function designFindings(r: Summary): DesignFinding[] {
 }
 
 const DESIGN_RULES = ['logicInTemplates', 'scatteredData', 'bloatedBootstrap', 'hooksInConstructors', 'customGlobals'];
+
+/** What the card measures, for its footer. */
+DesignCard.about = ({ r }) => (
+  <>
+    Where the PHP code keeps its database queries, request input and outside calls, and whether files with one job stay on it:
+    {r.wordpress ? ' templates only display, bootstrap files only load the rest,' : ''} constructors only build their object and no state is shared through globals.
+    Read from the code with patterns, so a finding is worth a look rather than proof. Open a file to see the lines and what to do.
+  </>
+);
 
 /** The answer: what the checks found, or where data lives when they found nothing. Urgency follows the step's Fix-first rules. */
 DesignCard.result = ({ r, s }) => {

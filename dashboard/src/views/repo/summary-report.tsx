@@ -41,21 +41,20 @@ export const NarrativeCard: CardBody = ({ r }) => {
   const dropped = (r.findings_dropped || []).length;
   const groups = GROUPS.map(([key, label, tone]) => {
     const list = ((r.findings || []) as Summary[]).filter((f) => f.severity === key);
-    return list.length ? (
-      <div key={key}>
-        <H3><ToneBadge tone={tone}>{num(list.length)}</ToneBadge> {label}</H3>
-        {list.map((f, i) => <Finding key={i} f={f} open={key === 'fix_soon'} />)}
-      </div>
-    ) : null;
+    if (!list.length) return null;
+    const findings = list.map((f, i) => <Finding key={i} f={f} open={key === 'fix_soon'} />);
+    // Minor findings start folded: the review leads with what to fix.
+    return key === 'minor'
+      ? <Fold key={key} label={<><ToneBadge tone={tone}>{num(list.length)}</ToneBadge> {label}</>}>{findings}</Fold>
+      : <div key={key}><H3><ToneBadge tone={tone}>{num(list.length)}</ToneBadge> {label}</H3>{findings}</div>;
   }).filter(Boolean);
   return (
     <>
       <p className="mb-1 max-w-[80ch] text-sm leading-relaxed">{r.overview}</p>
       {(r.strengths || []).length > 0 && (
-        <>
-          <H3>Doing well</H3>
+        <Fold label={`Doing well (${num(r.strengths.length)})`}>
           <ul className="max-w-[80ch] list-disc pl-5 leading-normal">{(r.strengths as string[]).map((x, i) => <li key={i}>{x}</li>)}</ul>
-        </>
+        </Fold>
       )}
       {groups.length ? groups : <p className="text-fine text-muted-foreground">No findings.</p>}
       <Fold label={`Reviewed ${num(reviewed.length)} files the other steps flagged most${leftOut ? `; ${num(leftOut)} left out as too large` : ''}${dropped ? `; ${num(dropped)} findings dropped` : ''}`}>

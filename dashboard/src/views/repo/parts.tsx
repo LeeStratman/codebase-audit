@@ -4,7 +4,8 @@
 import { createContext, useContext } from 'react';
 
 import { FileLink } from '@/components/file-link';
-import { Link, ResultLine, Section, UrgencyTag, type Urgency } from '@/components/kit';
+import { Fold, Link, ResultLine, Section, UrgencyTag, type Urgency } from '@/components/kit';
+import { TableCap } from '@/components/simple-table';
 import { format } from '@/lib/router';
 import { step } from '@/lib/grading';
 import type { RepoRecord, Summary } from '@/lib/store';
@@ -50,22 +51,42 @@ export interface CardResult {
  *  the frame then treats the card as having no result definition. */
 export type CardResultFn = (p: { r: Summary; s: Summary }) => CardResult | null;
 
-/** A step card's body, plus an optional result definition that puts the answer first. */
-export type CardBody = ((p: { r: Summary; s: Summary }) => React.ReactNode) & { result?: CardResultFn };
+/** The card's "what this measures" text, shown in the footer instead of the body. */
+export type CardAboutFn = (p: { r: Summary; s: Summary }) => React.ReactNode;
+
+/** A step card's body, plus an optional result definition that puts the answer first
+ *  and an optional about text for the footer. */
+export type CardBody = ((p: { r: Summary; s: Summary }) => React.ReactNode) & { result?: CardResultFn; about?: CardAboutFn };
+
+/** skipped: not run, skipped or errored. all-clear: the answer says nothing was found.
+ *  quiet: nothing to do and nothing on the action list, so the detail folds. normal: the rest. */
+export type CardState = 'skipped' | 'all-clear' | 'quiet' | 'normal';
+export function cardState(r: Summary | undefined, result: CardResult | null, onList: ActionItem[]): CardState {
+  if (!r || (r.status && r.status !== 'ok')) return 'skipped';
+  if (result?.allClear) return 'all-clear';
+  if (result?.urgency === 'none' && !onList.length) return 'quiet';
+  return 'normal';
+}
+
+/** Rows a table inside a card shows before "Show all". */
+export const CARD_TABLE_CAP = 5;
 
 /** One audit step's card: why it didn't run, or its answer (when the card has a
- *  result definition), its body (left out when all clear), then a footer of
- *  explanations, the step's tool and its note. */
+ *  result definition), its body (left out when all clear, folded when quiet),
+ *  then a footer: what the card measures, explanations, the step's tool and its note.
+ *  Tables in the body show CARD_TABLE_CAP rows before "Show all". */
 export function StepCard({ name, title, wide, body: Body }: { name: string; title: string; wide?: boolean; body: CardBody }) {
   const { repo, s, actions } = useRepo();
   const r = s.results?.[name];
   const onList = actions.items.filter((i) => i.source === name);
+  const result = r && (!r.status || r.status === 'ok') ? Body.result?.({ r, s }) ?? null : null;
+  const state = cardState(r, result, onList);
   let inner: React.ReactNode;
   if (!r) inner = <Skipped>Not run.</Skipped>;
-  else if (r.status && r.status !== 'ok') inner = <Skipped>{r.status === 'skipped' ? 'Skipped' : 'Error'}: {r.reason || 'no reason given'}</Skipped>;
+  else if (state === 'skipped') inner = <Skipped>{r.status === 'skipped' ? 'Skipped' : 'Error'}: {r.reason || 'no reason given'}</Skipped>;
   else {
-    const result = Body.result?.({ r, s }) ?? null;
-    const footer = [...(result && !result.allClear ? result.explanations || [] : []), r.tool, r.note].filter(Boolean);
+    const footer = [Body.about?.({ r, s }), ...(state !== 'all-clear' ? result?.explanations || [] : []), r.tool, r.note].filter(Boolean);
+    const body = <TableCap.Provider value={CARD_TABLE_CAP}><Body r={r} s={s} /></TableCap.Provider>;
     inner = (
       <>
         {(result || onList.length > 0) && (
@@ -75,7 +96,8 @@ export function StepCard({ name, title, wide, body: Body }: { name: string; titl
             <CardActionMarker repo={repo.name} items={onList} />
           </div>
         )}
-        {!result?.allClear && <Body r={r} s={s} />}
+        {state === 'normal' && body}
+        {state === 'quiet' && <Fold label="Details">{body}</Fold>}
         <CardFooter items={footer} />
       </>
     );
